@@ -57,3 +57,10 @@ it('includes national jobs and filters multiple categories', () => {
  expect(filterJobs(jobs, {state:'Bihar', includeNational:true, categories:['Police','SSC']}).map(j=>j.id)).toEqual(['2','1']);
  expect(filterJobs(jobs, {state:'Bihar', categories:['SSC']})).toHaveLength(0);
 });
+
+it('hides closed and expired statuses while retaining result and admit card', () => {
+  const statuses = ['closed', 'expired', 'result', 'admit_card'] as const;
+  const entries = statuses.map(status => ({...base, id: status, status: status as JobPosting['status'], lastDate: '2000-01-01'}));
+  expect(filterJobs(entries, {hideExpired: true}).map(job => job.id).sort()).toEqual(['admit_card', 'result']);
+  expect(filterJobs(entries.map(job => ({...job, lastDate: ''})), {hideExpired: true}).map(job => job.id).sort()).toEqual(['admit_card', 'result']);
+});

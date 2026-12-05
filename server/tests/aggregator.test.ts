@@ -370,11 +370,13 @@ it('advances past unsupported and temporarily incomplete enrichment candidates',
   try {
     await syncAllPortals();
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/articles/cooldown-'))).toHaveLength(15);
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.now() + 6 * 60 * 1000);
     await syncAllPortals();
     const articleCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/articles/cooldown-'));
-    expect(articleCalls).toHaveLength(16);
+    expect(articleCalls).toHaveLength(30);
     expect(String(articleCalls[15][0])).toContain('cooldown-15');
-  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+  } finally { vi.useRealTimers(); read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('includes relevant article prose in the bounded LLM input', async () => {
@@ -388,4 +390,10 @@ it('includes relevant article prose in the bounded LLM input', async () => {
     expect(spy.mock.calls[0][0]).toContain('The last date to apply is 7 December 2099.');
     expect(spy.mock.calls[0][0].length).toBeLessThanOrEqual(1600);
   } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('retains enriched organization and publication date for unchanged listings', () => {
+  const [base] = parseHtmlToJobs('<a href="https://example.com/preserved">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const old = {...base, dateModified: 'same', enrichedAt: 'previous', organization: 'Official organization', postedAt: '2020-01-01'};
+  expect(mergeSyncedJobs([old], [{...base, dateModified: 'same', organization: 'Fallback', postedAt: '2099-01-01'}])[0]).toMatchObject({organization: old.organization, postedAt: old.postedAt});
 });
