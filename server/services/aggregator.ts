@@ -31,15 +31,15 @@ const states: [RegExp, string][] = [
   [/\b(?:kerala)\b/i, 'Kerala'], [/\b(?:assam|apsc)\b/i, 'Assam'],
 ];
 const categories: [RegExp, ExamCategory, string][] = [
-  [/\b(?:upsc|union public service commission)\b/i, 'UPSC', 'UPSC'],
-  [/\b(?:ssc|staff selection commission)\b/i, 'SSC', 'SSC'],
-  [/\b(?:ibps|sbi|rbi|bank(?:ing)?)\b/i, 'Banking', 'Banking'],
+  [/\b(?:court|judiciary|judicial)\b/i, 'Judiciary', 'Judiciary'],
+  [/\b(?:stet|tre|tet|teacher|teaching|lecturer|kvs|nvs)\b/i, 'Teaching', 'Teaching'],
+  [/\b(?:bssc|ssc|staff selection commission)\b/i, 'SSC', 'SSC'],
+  [/\b(?:csbc|bpssc|police|constable|si|sub[ -]inspector|daroga|home guard)\b/i, 'Police', 'Police'],
+  [/\b(?:bpsc|uppsc|mppsc|rpsc|mpsc|a edo|aedo|psc|civil services)\b/i, 'State PSC', 'State PSC'],
   [/\b(?:railway|railways|rrb|rrc)\b/i, 'Railways', 'Railways'],
+  [/\b(?:ibps|sbi|rbi|bank(?:ing)?)\b/i, 'Banking', 'Banking'],
+  [/\b(?:upsc|nda|cds|ias|union public service commission)\b/i, 'UPSC', 'UPSC'],
   [/\b(?:army|navy|air force|agniveer|defence|defense)\b/i, 'Defence', 'Defence'],
-  [/\b(?:police|constable|home guard)\b/i, 'Police', 'Police'],
-  [/\b(?:teacher|teaching|tet|kvs|nvs)\b/i, 'Teaching', 'Teaching'],
-  [/\b(?:judiciary|judicial|high court|district court)\b/i, 'Judiciary', 'Judiciary'],
-  [/\b(?:psc|uppsc|bpsc|mppsc|rpsc|mpsc|civil services)\b/i, 'State PSC', 'State PSC'],
   [/\b(?:psu|ntpc|ongc|bhel|sail|recruitment|vacanc(?:y|ies)|posts?|jobs?)\b/i, 'PSU', 'Recruitment'],
 ];
 
@@ -57,10 +57,12 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     if (!['http:', 'https:'].includes(url.protocol)) return;
     if ($(element).closest('nav, header, footer, [role="navigation"]').length) return;
     if (/\b(?:corrigendum|tender|menu|navigation|contact|about us)\b/i.test(title)) return;
-    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|admit\s*cards?|results?|constable|sub[ -]inspector|daroga|cgl|inter[ -]level|je|anm|teacher|tre|stet|deo)\b/i.test(title)) return;
+    if (/^(?:sarkari result|exam pattern|interview results|latest notifications|govt jobs without exam|freejobalert\.com.*|all india govt jobs|(?:8th|10th|12th) pass govt jobs)$/i.test(title)) return;
+    if (/^(?:\/|.*\/(?:sarkariresult|exam-pattern|interview-results|latest-notifications|government-jobs-without-exams|admit-card|syllabus|answer-key|cut-off)\/?)$/i.test(url.pathname)) return;
+    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|admit\s*cards?|results?)\b/i.test(title)) return;
     if (/^(?:admit\s*cards?\s*[|/]\s*results?|results?\s*[|/]\s*admit\s*cards?)$/i.test(title)) return;
     const categoryMatch = categories.find(([pattern]) => pattern.test(title));
-    const portalCategory = /^(?:CSBC|BPSSC)$/i.test(portalName) ? categories[5] : /^(?:BPSC|BSSC)$/i.test(portalName) ? categories[8] : /^(?:BTSC|SHSB|BELTRON)$/i.test(portalName) ? categories[9] : /upsc/i.test(portalName) ? categories[0] : /\bssc\b/i.test(portalName) ? categories[1] : undefined;
+    const portalCategory = /^(?:CSBC|BPSSC)$/i.test(portalName) ? categories[3] : /^BPSC$/i.test(portalName) ? categories[4] : /^BSSC$/i.test(portalName) ? categories[2] : /^(?:BTSC|SHSB|BELTRON)$/i.test(portalName) ? categories[9] : /upsc/i.test(portalName) ? categories[7] : /\bssc\b/i.test(portalName) ? categories[2] : undefined;
     // Generic portal navigation and unrelated news are not job postings.
     if (!categoryMatch && !portalCategory && !bihar) return;
     const match = portalCategory && /\bcivil services\b/i.test(title) ? portalCategory : categoryMatch ?? portalCategory ?? categories[9];
@@ -75,7 +77,12 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
       examCenters: [], postingLocations: [], status: /\badmit\s*cards?\b/i.test(title) ? 'admit_card' : /\bresults?\b/i.test(title) ? 'result' : 'unverified', applyUrl: url.href, notificationUrl: url.href,
       sourcePortal: portalName, sourceUrl: baseUrl, summary: '', selectionProcess: [], postedAt: '' });
   });
-  return deduplicateJobs(jobs);
+  const signal = (job: JobPosting) =>
+    (/\b(?:recruitment|advertisements?|vacanc(?:y|ies)|posts?|forms?)\b/i.test(job.title) ? 4 : 0) +
+    (/\b(?:notices?|notifications?)\b/i.test(job.title) ? 2 : 0) +
+    (/\b20\d{2}\b/.test(job.title) ? 1 : 0);
+  const unique = deduplicateJobs(jobs);
+  return unique.length > 60 ? unique.sort((a, b) => signal(b) - signal(a)).slice(0, 60) : unique;
 }
 
 export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
