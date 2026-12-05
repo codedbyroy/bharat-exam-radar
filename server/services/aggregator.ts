@@ -220,7 +220,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     if (!old) return job;
     const merged = {...job, id: old.id};
     const newerEnrichment = Boolean(old.enrichedAt && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0) && (job.dateModified === old.dateModified || (syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt)));
-    if (!(job.dateModified && job.dateModified !== (old.dateModified ?? ''))) {
+    if ((old.dateModified ?? '') === (job.dateModified ?? '') || !job.dateModified) {
       const keys = ['qualification', 'vacancies', 'summary', 'lastDate', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode', 'enrichedAt'] as const;
       for (const key of keys) {
         const value = old[key];
@@ -426,11 +426,13 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
           else if (/official (?:website|site)/i.test(label)) enriched.officialSiteUrl = link.href;
         } catch { /* Ignore invalid links. */ }
     });
+    let extractionCompleted = true;
     if (!enriched.summary || !enriched.lastDate || !enriched.qualification.length || (!enriched.applyUrl && !enriched.notificationUrl)) {
       const externalLinks = $('a[href]').toArray().flatMap(el => { try { const u = new URL($(el).attr('href')!, url); return /^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com|whatsapp\.com|t\.me)$/i.test(u.hostname) ? [`${text(el)}: ${u.href}`] : []; } catch { return []; } }).slice(0,20).join(' ');
       const sections = $('table').toArray().filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
       const core = `${jobStructured.join(' ')} ${sections} ${externalLinks}`.replace(/\s+/g, ' ').slice(0, 1600);
       const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined});
+      extractionCompleted = extracted !== null;
       if (extracted?.isNewJob) {
         enriched.summary ||= extracted.summary;
         enriched.lastDate ||= extracted.lastDate;
@@ -454,7 +456,7 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
       }
     }
     enriched.summary ||= `${enriched.organization} published ${enriched.title}.${enriched.lastDate ? ` The application deadline is ${enriched.lastDate}.` : ''}`;
-    enriched.enrichedAt = new Date().toISOString();
+    if (extractionCompleted) enriched.enrichedAt = new Date().toISOString();
     updateStatus(enriched);
     return enriched;
   } catch { return job; } finally { clearTimeout(timeout); }

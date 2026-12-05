@@ -120,6 +120,7 @@ it('enriches article structured data, tables and official links', async () => {
     const result = await enrichJobDetail(job);
     expect(result).toMatchObject({organization:'Commission', summary:'Apply today', postedAt:'2026-01-01T00:00:00.000Z', startDate:'2026-06-01', lastDate:'2026-06-30', vacancies:48, feeGeneral:'500', feeReserved:'250', minAge:18, maxAge:37, qualification:['12th','Diploma'], selectionProcess:['Written exam','Interview'], applyUrl:'https://official.gov.in/apply', notificationUrl:'https://official.gov.in/notice.pdf'});
     expect(result.importantDates).toHaveLength(2);
+    expect(result.enrichedAt).toBeTruthy();
   } finally { vi.unstubAllGlobals(); }
 });
 
@@ -333,4 +334,19 @@ it('retains sparse stage-one details unless the modification date changes', asyn
     await syncAllPortals();
     expect(latest.jobs.find(job => job.sourceUrl === base.sourceUrl)).toMatchObject({enrichedAt: 'concurrent', summary: 'Concurrent detail'});
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+
+it('leaves enrichment retryable when the bridge cannot extract incomplete details', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/retry">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<p>Incomplete article</p>')));
+  try { expect((await enrichJobDetail(job)).enrichedAt).toBeUndefined(); }
+  finally { vi.unstubAllGlobals(); }
+});
+
+it('preserves concurrent enrichment for the same modified version', () => {
+  const [base] = parseHtmlToJobs('<a href="https://example.com/version">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const old = {...base, dateModified:'2026-12-06', enrichedAt:'2026-12-06T12:00:00Z', vacancies:42};
+  const fresh = {...base, dateModified:'2026-12-06', vacancies:10};
+  expect(mergeSyncedJobs([old], [fresh], Date.parse('2026-12-06T11:00:00Z'))[0]).toMatchObject({vacancies:42, enrichedAt:old.enrichedAt});
 });

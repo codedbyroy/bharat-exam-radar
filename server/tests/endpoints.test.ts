@@ -58,7 +58,7 @@ it('enriches and persists article details on first request', async () => {
   expect(json.mock.lastCall?.[0].lastDate).toBe('2027-01-01')
   expect(state.jobs[0].importantDates).toHaveLength(1)
   await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
-  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(fetch).toHaveBeenCalledTimes(2)
  } finally { state.jobs = []; vi.unstubAllGlobals() }
 })
 
@@ -95,4 +95,24 @@ it('shares overlapping sync and retains existing enriched and missing jobs', asy
   expect(state.jobs[0].title).toBe('enriched')
   expect(a.mock.calls[0][0]).toEqual(b.mock.calls[0][0])
  } finally { spy.mockRestore(); state.jobs=[] }
+})
+
+
+it('preserves concurrent store changes during detail extraction', async () => {
+ const { parseHtmlToJobs } = await import('../services/aggregator.js')
+ const [job] = parseHtmlToJobs('<a href="/articles/race">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
+ state.jobs = [job]
+ let resolve!: (response: Response) => void
+ vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(r => { resolve = r })))
+ try {
+  const json=vi.fn(), next=vi.fn()
+  const pending=handlers.get('/api/jobs/:id')!({params:{id:job.id}}, {json}, next)
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+  state.jobs[0]={...job, title:'Concurrent title', dateModified:'2099-01-01'}
+  resolve(new Response('<p>Last Date: 01/01/2027</p>'))
+  await pending
+  expect(next).not.toHaveBeenCalled()
+  expect(state.jobs[0]).toMatchObject({title:'Concurrent title',dateModified:'2099-01-01'})
+  expect(json.mock.lastCall?.[0]).toEqual(state.jobs[0])
+ } finally { state.jobs=[]; vi.unstubAllGlobals() }
 })
