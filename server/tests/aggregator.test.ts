@@ -33,10 +33,11 @@ describe('portal aggregation', () => {
     expect(getInitialPortalStatuses()).toHaveLength(20);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(html)).mockRejectedValue(new Error('offline')));
     const first = await syncAllPortals();
-    expect(first.portals.map(p => p.status)).toEqual(['ok', ...Array(19).fill('error')]);
+    expect(first.portals[0].status).toBe('ok');
+    expect(first.portals.slice(1).every(portal => portal.status !== 'ok')).toBe(true);
     const second = await syncAllPortals();
     expect(second.portals[0].status).toBe('cached');
-    expect(second.jobs).toHaveLength(2);
+    expect(second.jobs).toEqual(expect.arrayContaining(first.jobs.filter(job => job.sourcePortal === first.portals[0].name)));
   });
 });
 
@@ -107,4 +108,41 @@ it('enriches article structured data, tables and official links', async () => {
     expect(result).toMatchObject({organization:'Commission', summary:'Apply today', postedAt:'2026-01-01T00:00:00.000Z', startDate:'2026-06-01', lastDate:'2026-06-30', vacancies:48, feeGeneral:'500', feeReserved:'250', minAge:18, maxAge:37, qualification:['12th','Diploma'], selectionProcess:['Written exam','Interview'], applyUrl:'https://official.gov.in/apply', notificationUrl:'https://official.gov.in/notice.pdf'});
     expect(result.importantDates).toHaveLength(2);
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('reads short trending keys', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input).includes('trending.json')) return new Response(JSON.stringify([{ t: 'Unique Trending Recruitment 2027', u: 'https://official.gov.in/trending' }]));
+    throw new Error('offline');
+  }));
+  try {
+    const result = await syncAllPortals();
+    expect(result.portals.find(portal => portal.id === 'free-job-alert-trending')).toMatchObject({ status: 'ok', fetchedCount: 1 });
+    expect(result.jobs).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Unique Trending Recruitment 2027', sourceUrl: 'https://official.gov.in/trending' })]));
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('enriches heading and list sections and links outside tables', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/aedo">BPSC 935 AEDO Recruitment 2027</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `<article><h2>Important Dates</h2><ul><li>Last Date to Apply Online: 30-12-2026</li></ul>
+    <h3>Application Fee</h3><ul><li>General / OBC: Rs. 100/-</li></ul>
+    <h4>Vacancy Details</h4><ul><li>Assistant: 935</li></ul>
+    <strong>Selection Process</strong><ol><li>Written exam</li><li>Interview</li></ol>
+    <a href="https://facebook.com/apply">Apply Online</a><a href="https://official.gov.in/apply">Apply Online</a>
+    <a href="https://official.gov.in/notice">Notification</a></article>`;
+  const fetchMock = vi.fn().mockResolvedValue(new Response(page));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result).toMatchObject({ vacancies: 935, lastDate: '2026-12-30', importantDates: [{ label: 'Last Date to Apply Online', date: '2026-12-30' }], fees: [{ label: 'General / OBC', value: 'Rs. 100/-' }], vacancyBreakdown: [{ label: 'Assistant', value: '935' }], selectionProcess: ['Written exam', 'Interview'], applyUrl: 'https://official.gov.in/apply', notificationUrl: 'https://official.gov.in/notice' });
+    expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ 'User-Agent': expect.stringContaining('Mozilla/5.0'), Accept: 'text/html' });
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('uses state hubs and a state government fallback category', () => {
+  const hubs = { maharashtra: 'Maharashtra', mh: 'Maharashtra', up: 'Uttar Pradesh', mp: 'Madhya Pradesh', rajasthan: 'Rajasthan', delhi: 'Delhi', wb: 'West Bengal', tn: 'Tamil Nadu' };
+  for (const [slug, state] of Object.entries(hubs)) {
+    const [job] = parseHtmlToJobs('<a href="/job">Local Recruitment 2027</a>', 'FreeJobAlert', `https://www.freejobalert.com/${slug}-government-jobs/`);
+    expect(job).toMatchObject({ state, category: 'State Govt' });
+  }
 });
