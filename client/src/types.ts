@@ -9,9 +9,9 @@ export interface Job { id: string | number; title: string; organization: string;
 export interface Profile { homeState: string; preferredCenters: string[]; age: number | ''; qualification: string; targetExams: string[] }
 export interface Portal { name: string; status?: string; lastSynced?: string }
 export interface Meta { examCenters?: string[]; activeOpenings?: number; totalVacancies?: number; statesCovered?: number; portalsSynced?: number; portals?: Portal[] }
-export interface Filters { search: string; level: Level; state: string; category: string; centers: string[]; qualification: string; age: string; status: string; sort: string; bookmarked: boolean }
+export interface Filters { search: string; level: Level; state: string; category: string; categories: string[]; includeNational: boolean; centers: string[]; qualification: string; age: string; status: string; sort: string; bookmarked: boolean }
 export const emptyProfile: Profile = { homeState: '', preferredCenters: [], age: '', qualification: '', targetExams: [] }
-export const defaultFilters: Filters = { search: '', level: 'All', state: '', category: '', centers: [], qualification: '', age: '', status: '', sort: 'Latest', bookmarked: false }
+export const defaultFilters: Filters = { search: '', level: 'All', state: '', category: '', categories: [], includeNational: true, centers: [], qualification: '', age: '', status: '', sort: 'Latest', bookmarked: false }
 export const states = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal']
 export const categories = ['UPSC','SSC','Banking','Railways','Defence','State PSC','Police','Teaching','PSU','Judiciary']
 export const centers = ['Delhi NCR','Patna','Lucknow','Jaipur','Mumbai','Bengaluru','Chennai','Kolkata','Hyderabad','Bhopal','Chandigarh','Guwahati']
