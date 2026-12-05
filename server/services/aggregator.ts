@@ -129,7 +129,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     // Generic portal navigation and unrelated news are not job postings.
 
     const match = portalCategory && /\bcivil services\b/i.test(title) ? portalCategory : categoryMatch ?? portalCategory ?? categories.find(c => c[1] === 'State Govt')!;
-    const national = /\b(?:upsc|ssc|ibps|sbi|rbi|rrb|railway|crpf|bsf|cisf|itbp|nda|cds|agniveer|army|navy|air force|isro|drdo|neet|gate|supreme court|all india|central)\b/i.test(title);
+    const national = /\b(?:ippb|nafbid|aiims|iit|nit|csir|barc|iocl|bel|hal|upsc|ssc|ibps|sbi|rbi|rrb|railway|crpf|bsf|cisf|itbp|nda|cds|agniveer|army|navy|air force|isro|drdo|neet|gate|supreme court|all india|central)\b/i.test(title);
     const hubState: Record<string,string> = {UP:'Uttar Pradesh', MAHARASHTRA:'Maharashtra', MH:'Maharashtra', RAJASTHAN:'Rajasthan', DELHI:'Delhi', MP:'Madhya Pradesh', WB:'West Bengal', TN:'Tamil Nadu'};
     const slug = new URL(baseUrl).pathname.match(/^\/(maharashtra|mh|up|mp|rajasthan|delhi|wb|tn)-government-jobs\/?$/i)?.[1].toUpperCase();
     const state = national ? 'All India' : states.find(([pattern]) => pattern.test(title))?.[1] ?? (bihar ? 'Bihar' : hubState[slug ?? portalName.replace(/^FreeJobAlert\s+/i,'').toUpperCase()] ?? 'All India');
@@ -153,6 +153,16 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
   return unique.length > 60 ? unique.sort((a, b) => signal(b) - signal(a)).slice(0, 60) : unique;
 }
 
+function qualificationsFromText(value: string): JobPosting['qualification'] {
+  const patterns: [JobPosting['qualification'][number], RegExp][] = [
+    ['10th', /\b10th\b/i], ['12th', /\b12th\b/i],
+    ['Graduate', /\b(?:any graduate|graduate|b\.?sc\.?|ca|llb|mbbs)\b/i],
+    ['Post-Graduate', /\b(?:post[ -]?graduate|m\.?sc\.?|mba)\b/i],
+    ['B.Tech', /\b(?:b\.?tech|b\.?e)\b/i], ['Diploma', /\b(?:diploma|iti)\b/i],
+  ];
+  return patterns.filter(([, pattern]) => pattern.test(value)).map(([name]) => name);
+}
+
 export function parseLatestTableRows(html:string, portalName='FreeJobAlert', baseUrl='https://www.freejobalert.com/latest-notifications/'): JobPosting[] {
   const $ = cheerio.load(html);
   const jobs:JobPosting[] = [];
@@ -169,15 +179,18 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     const markup = cheerio.load('<a></a>'); markup('a').attr('href',href).text(title);
     const job = parseHtmlToJobs(markup.html(),portalName,baseUrl)[0];
     if (!job) return;
+    if (hasLeadingDate) job.postedAt = new Date(`${parseDate(values[0])}T00:00:00Z`).toISOString();
     job.organization = values[offset] || job.organization;
+    if (/\b(?:ippb|nafbid|aiims|iit|nit|csir|barc|iocl|bel|hal)\b/i.test(`${job.organization} ${job.title}`)) { job.level = 'national'; job.state = 'All India'; }
     job.shortName = job.organization;
     const rest = values.slice(offset + 2).filter(value => !/^(?:get details|click here|view)$/i.test(value));
     job.lastDate = rest.map(parseDate).find(Boolean) || '';
-    const qualification = rest.find(value => /10th|12th|graduate|b\.tech|diploma/i.test(value)) || '';
-    job.qualification = (['10th','12th','Graduate','Post-Graduate','B.Tech','Diploma'] as const).filter(q => qualification.toLowerCase().includes(q.toLowerCase()));
+    const qualification = rest.find(value => /10th|12th|graduate|b\.?tech|diploma|m\.?sc|b\.?sc|b\.?e\b|iti|\bca\b|mba|llb|mbbs/i.test(value)) || '';
+    job.qualification = qualificationsFromText(qualification);
     const vacancy = rest.find(value => /^[\d,]+$/.test(value));
     if (vacancy) job.vacancies = Number(vacancy.replace(/,/g, ''));
-    if (cells.length === 6 && hasLeadingDate && !/^(?:get details|click here|view)$/i.test(values[5])) job.advtNo = values[4];
+    const advt = values[offset + 3];
+    if (advt && !parseDate(advt) && !/^(?:get details|click here|view|[-–—])$/i.test(advt)) job.advtNo = advt;
     const facts = [job.vacancies ? `${job.vacancies} vacancies` : '', qualification ? `qualification: ${qualification}` : ''].filter(Boolean);
     job.summary = `${job.organization} published ${job.title}.${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).length ? ` ${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).join('; ')}.` : ''}`;
     updateStatus(job); if (!expired(job)) jobs.push(job);
@@ -236,7 +249,10 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
         const markup = cheerio.load('<main></main>');
         links.forEach(link => markup('main').append(markup('<a></a>').attr('href',link.url).text(link.title)));
         jobs = parseHtmlToJobs(markup.html(), portal.name, portal.url);
-      } else jobs = deduplicateJobs([...parseLatestTableRows(body, portal.name, response.url || portal.url), ...parseHtmlToJobs(body, portal.name, response.url || portal.url)]);
+      } else {
+        const rows = parseLatestTableRows(body, portal.name, response.url || portal.url);
+        jobs = portal.id === 'free-job-alert' && rows.length ? rows : deduplicateJobs([...rows, ...parseHtmlToJobs(body, portal.name, response.url || portal.url)]);
+      }
       if (!jobs.length) throw new Error('No job listings found');
       cache.set(portal.id, jobs);
       return { jobs, status: { ...portal, status: 'ok' as const, fetchedCount: jobs.length, lastSyncedAt: new Date().toISOString() } };
@@ -250,17 +266,28 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
   const jobs = deduplicateJobs(results.flatMap(result => result.jobs).map(job => {
     const old = previous.get(job.sourceUrl);
     if (!old) return job;
-    if (job.dateModified && job.dateModified !== old.dateModified) return {...job, id:old.id};
-    const merged = {...job, ...old};
-    merged.summary ||= job.summary;
-    if (merged.applyUrl === merged.sourceUrl) merged.applyUrl = '';
-    if (merged.notificationUrl === merged.sourceUrl) merged.notificationUrl = '';
+    const merged = {...job, id: old.id};
+    if (job.dateModified === old.dateModified) {
+      const keys = ['enrichedAt', 'importantDates', 'vacancyBreakdown', 'fees', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'selectionProcess', 'minAge', 'maxAge', 'salary', 'examDate'] as const;
+      for (const key of keys) {
+        const value = old[key];
+        if (value && (!Array.isArray(value) || value.length)) Object.assign(merged, { [key]: value });
+      }
+    }
     return merged;
   }));
+  const retained = jobs.filter(job => !expired(job));
+  const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card').sort((a,b) => Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
+  for (let i = 0; i < candidates.length; i += 2) {
+    if (i) await new Promise(resolve => setTimeout(resolve, 350));
+    const enriched = await Promise.all(candidates.slice(i, i + 2).map(enrichJobDetail));
+    for (let j = 0; j < enriched.length; j++) Object.assign(candidates[i + j], enriched[j]);
+  }
+  await updateStore(store => { store.jobs = retained.filter(job => !expired(job)); });
   const trending = results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
   trendingItems = trending;
   for (const job of jobs) { const item = trending.find(t => t.url === job.sourceUrl); if (item) { job.isTrending = true; job.trendingScore = item.views; } }
-  return { jobs, portals: results.map(result => result.status), trending };
+  return { jobs: retained.filter(job => !expired(job)), portals: results.map(result => result.status), trending };
 }
 
 export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
@@ -274,12 +301,15 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
     if (!response.ok) return job;
     const $ = cheerio.load(await response.text());
     const enriched: JobPosting = { ...job, applyUrl: job.applyUrl === job.sourceUrl ? '' : job.applyUrl, notificationUrl: job.notificationUrl === job.sourceUrl ? '' : job.notificationUrl };
+    const jobStructured: string[] = [];
     $('script[type="application/ld+json"]').each((_, el) => {
       try {
         const visit = (item: any): void => {
           if (Array.isArray(item)) return item.forEach(visit);
           if (!item || typeof item !== 'object') return;
-          if (['NewsArticle', 'JobPosting'].some(type => [item['@type']].flat().includes(type))) {
+          if ([item['@type']].flat().includes('JobPosting')) {
+            jobStructured.push(JSON.stringify(item));
+            if (typeof item.hiringOrganization?.sameAs === 'string') { try { const u = new URL(item.hiringOrganization.sameAs); if (/^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com)$/i.test(u.hostname)) enriched.officialSiteUrl = u.href; } catch { /* Ignore invalid URL. */ } }
             if (typeof item.dateModified === 'string') enriched.dateModified = item.dateModified;
             if (typeof item.validThrough === 'string' && !enriched.lastDate && parseDate(item.validThrough)) enriched.lastDate = parseDate(item.validThrough);
             if (item.datePublished && !isNaN(Date.parse(item.datePublished))) enriched.postedAt = new Date(item.datePublished).toISOString();
@@ -378,14 +408,15 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
         try {
           const link = new URL($(el).attr('href')!, url);
           if (!/^https?:$/.test(link.protocol) || /(^|\.)(freejobalert\.com|sarkariresult\.com|facebook\.com|twitter\.com|whatsapp\.com|telegram\.me|t\.me)$/i.test(link.hostname)) return;
-          if (/apply online/i.test(label)) enriched.applyUrl = link.href;
+          if (/apply|application|registration|portal/i.test(label) && !/\.pdf(?:$|[?#])/i.test(link.href) && !/notification|advertisement/i.test(text(el))) enriched.applyUrl = link.href;
           else if (/notification|official pdf|advertisement/i.test(label) || /\.pdf(?:$|[?#])/i.test(link.href)) enriched.notificationUrl = link.href;
           else if (/official (?:website|site)/i.test(label)) enriched.officialSiteUrl = link.href;
         } catch { /* Ignore invalid links. */ }
     });
     if (!enriched.summary || !enriched.lastDate || !enriched.qualification.length || (!enriched.applyUrl && !enriched.notificationUrl)) {
       const externalLinks = $('a[href]').toArray().flatMap(el => { try { const u = new URL($(el).attr('href')!, url); return /^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com|whatsapp\.com|t\.me)$/i.test(u.hostname) ? [`${text(el)}: ${u.href}`] : []; } catch { return []; } }).slice(0,20).join(' ');
-      const core = `${$('script[type="application/ld+json"], table, article p, main p').toArray().map(el => text(el)).join(' ').replace(/\s+/g,' ').slice(0,1500)} ${externalLinks.slice(0,500)}`;
+      const sections = $('table').toArray().filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
+      const core = `${jobStructured.join(' ')} ${sections} ${externalLinks}`.replace(/\s+/g, ' ').slice(0, 1600);
       const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined});
       if (extracted?.isNewJob) {
         enriched.summary ||= extracted.summary;
@@ -402,8 +433,10 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
         // Only accept links already present on the article.
         const links = new Set($('a[href]').toArray().flatMap(el => { try { return [new URL($(el).attr('href')!,url).href]; } catch { return []; } }));
         const official = (link?:string) => { try { const u = new URL(link || ''); return /^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com|whatsapp\.com|t\.me)$/i.test(u.hostname) && links.has(u.href) ? u.href : ''; } catch { return ''; } };
-        enriched.applyUrl ||= official(extracted.officialApplyUrl);
-        enriched.notificationUrl ||= official(extracted.officialNotificationPdf);
+        const candidateApply = official(extracted.officialApplyUrl);
+        const candidatePdf = official(extracted.officialNotificationPdf);
+        if (candidateApply && !/\.pdf(?:$|[?#])/i.test(candidateApply) && /apply|application|registration|portal/i.test(candidateApply)) enriched.applyUrl ||= candidateApply;
+        if (candidatePdf && /\.pdf(?:$|[?#])|advertisement/i.test(candidatePdf)) enriched.notificationUrl ||= candidatePdf;
         enriched.officialSiteUrl ||= official(extracted.officialSiteUrl) || undefined;
       }
     }

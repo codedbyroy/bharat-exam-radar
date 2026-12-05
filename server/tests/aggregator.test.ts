@@ -7,6 +7,14 @@ const html = `<ul><li><a href="/jobs/bpsc">BPSC Bihar Teacher Recruitment 2025 -
 
 describe('portal aggregation', () => {
   afterEach(() => vi.unstubAllGlobals());
+  it('parses seven-cell dates, advertisement and qualifications', () => {
+    const row = `<table><tr><td>01/12/2026</td><td>IPPB</td><td><a href="/articles/ippb">IPPB Recruitment 2026</a></td><td>Any Graduate, Post Graduate, M.Sc, B.Sc, B.E, ITI, CA, MBA, LLB, MBBS</td><td>ADV 42</td><td>31/12/2026</td><td>Get Details</td></tr></table>`;
+    expect(parseLatestTableRows(row)[0]).toMatchObject({ postedAt: '2026-12-01T00:00:00.000Z', advtNo: 'ADV 42', qualification: ['Graduate', 'Post-Graduate', 'B.Tech', 'Diploma'] });
+  });
+  it.each(['IPPB', 'AIIMS', 'IIT', 'BARC', 'HAL'])('classifies %s as national even in a state hub', org => {
+    const [job] = parseHtmlToJobs(`<a href="/articles/job">${org} Bihar Recruitment 2026</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
+    expect(job).toMatchObject({ level: 'national', state: 'All India' });
+  });
   it('parses job links and infers details', () => {
     const jobs = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/latest');
     expect(jobs).toHaveLength(2);
