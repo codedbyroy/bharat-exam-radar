@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { eligibilityMatches, matchesProfile } from './App'
 import { JobCard } from './components/JobCard'
-import { JobDetailModal } from './components/JobDetailModal'
+import { JobDetailModal, destinationLabel } from './components/JobDetailModal'
 import { SyncStatusBar } from './components/SyncStatusBar'
 import { emptyProfile, type Job } from './types'
 
@@ -32,9 +32,9 @@ describe('notice presentation', () => {
   const enriched = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, advtNo: 'A/1', salary: '₹20,000', applyMode: 'Online', fees: [{ label: 'General', value: '₹100' }] }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
   for (const value of ['Quick snapshot', 'A/1', '₹20,000', 'Online', '₹100']) expect(enriched).toContain(value)
   expect(dated).toContain('<span>Last date to apply</span><strong>Unknown</strong>')
-  expect(detail).toContain('Official Notification PDF')
-  expect(detail).toContain('Apply Online')
-  expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('Apply Online')
+  expect(detail).toContain('Notification PDF on example.org')
+  expect(detail).toContain('Apply on example.org')
+  expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('Apply on example.org')
  })
  it('distinguishes failed syncs and displays last successful sync', () => {
   const html = renderToStaticMarkup(createElement(SyncStatusBar, { meta: { portals: [ { name: 'A', status: 'cached', error: 'failed', lastSynced: '2026-01-01T00:00:00Z' }, { name: 'B', status: 'error' }, { name: 'C', status: 'cached' } ] }, sync: () => {}, syncing: false }))
@@ -57,4 +57,10 @@ it('loads and maps enriched job details', async () => {
   expect(fetchMock).toHaveBeenCalledWith('/api/jobs/a%2Fb', expect.any(Object))
   expect(detail).toMatchObject({ level: 'National', status: 'active', salary: '20000', advtNo: 'A1', applyMode: 'Online', importantDates: [{ label: 'Exam', date: '2026-12-31' }], fees: [{ label: 'General', value: '100' }] })
  } finally { vi.unstubAllGlobals() }
+})
+
+it('labels aggregator and official destinations safely', () => {
+ expect(destinationLabel('https://www.freejobalert.com/notice', 'Apply')).toBe('View notice on www.freejobalert.com')
+ expect(destinationLabel('https://ibpsreg.ibps.in/apply', 'Apply')).toBe('Apply on ibpsreg.ibps.in')
+ expect(destinationLabel('javascript:alert(1)', 'Apply')).toBe('')
 })

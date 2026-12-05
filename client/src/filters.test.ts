@@ -74,4 +74,6 @@ it('matches status labels and API values', () => {
  expect(statusMatches({ ...job, status: 'active' }, 'Active')).toBe(true)
  expect(statusMatches({ ...job, lastDate: '2026-12-10' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(true)
  expect(statusMatches(job, 'Result')).toBe(false)
+ expect(statusMatches({ ...job, lastDate: '2026-12-06' }, 'closing_soon', Date.parse('2026-12-06T18:00:00'))).toBe(true)
+ expect(statusMatches({ ...job, status: 'closing_soon', lastDate: '2026-12-01' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(false)
 })
