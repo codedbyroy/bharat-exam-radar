@@ -269,7 +269,7 @@ it('deduplicates retained jobs and preserves newer concurrent enrichment', () =>
   const fresh = {...base, dateModified: 'same', enrichedAt: '2026-12-06T11:00:00Z', vacancies: 10};
   const duplicate = {...base, id: 'duplicate', sourceUrl: 'https://example.com/b'};
   expect(mergeSyncedJobs([old, duplicate], [fresh])).toMatchObject([{id: 'stable', vacancies: 42, enrichedAt: old.enrichedAt}]);
-  expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}], Date.parse('2026-12-06T11:30:00Z'))[0].vacancies).toBe(10);
+  expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}], Date.parse('2026-12-06T11:30:00Z'))[0]).toMatchObject({vacancies: 42, enrichedAt: old.enrichedAt});
   expect(mergeSyncedJobs([{...old, dateModified: undefined}], [{...fresh, dateModified: 'changed'}])[0]).toMatchObject({vacancies: 10, enrichedAt: fresh.enrichedAt});
 });
 
@@ -321,18 +321,21 @@ it('retains sparse stage-one details unless the modification date changes', asyn
  it('preserves enrichment written during sync', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/concurrent">Concurrent Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
-  const saved = {jobs: [{...base, dateModified: 'same'}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const saved = {jobs: [{...base, dateModified: 'old'}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
   const latest = {...saved, jobs: [...saved.jobs]};
   const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
   let calls = 0;
   const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => {
-    if (++calls === 2) latest.jobs = [{...base, dateModified: 'same', enrichedAt: 'concurrent', summary: 'Concurrent detail'}];
+    if (++calls === 2) latest.jobs = [{...base, dateModified: 'old', enrichedAt: new Date().toISOString(), summary: 'Concurrent detail'}];
     fn(latest); return latest;
   });
-  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/feed/')) return new Response(`<rss><channel><item><title>Concurrent Recruitment 2099</title><link>${base.sourceUrl}</link><updated>changed</updated></item></channel></rss>`);
+    throw new Error('offline');
+  }));
   try {
     await syncAllPortals();
-    expect(latest.jobs.find(job => job.sourceUrl === base.sourceUrl)).toMatchObject({enrichedAt: 'concurrent', summary: 'Concurrent detail'});
+    expect(latest.jobs.find(job => job.sourceUrl === base.sourceUrl)).toMatchObject({dateModified: 'changed', enrichedAt: expect.any(String), summary: 'Concurrent detail'});
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -349,4 +352,40 @@ it('preserves concurrent enrichment for the same modified version', () => {
   const old = {...base, dateModified:'2026-12-06', enrichedAt:'2026-12-06T12:00:00Z', vacancies:42};
   const fresh = {...base, dateModified:'2026-12-06', vacancies:10};
   expect(mergeSyncedJobs([old], [fresh], Date.parse('2026-12-06T11:00:00Z'))[0]).toMatchObject({vacancies:42, enrichedAt:old.enrichedAt});
+});
+
+it('advances past unsupported and temporarily incomplete enrichment candidates', async () => {
+  const store = await import('../services/store.js');
+  const makeJob = (id: number, url: string) => ({...parseHtmlToJobs(`<a href="${url}">Unique ${id} Recruitment 2099</a>`, 'UPSC Latest', 'https://example.com')[0], postedAt: new Date(2000000000000 - id * 1000).toISOString()});
+  const unsupported = Array.from({length: 16}, (_, i) => makeJob(i, `https://example.com/job-${i}`));
+  const supported = Array.from({length: 16}, (_, i) => makeJob(i + 16, `https://www.freejobalert.com/articles/cooldown-${i}`));
+  const saved = {jobs: [...unsupported, ...supported], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
+  const fetchMock = vi.fn(async (input: string | URL | Request) => {
+    if (String(input).includes('/articles/cooldown-')) return new Response('<article><p>Incomplete article</p></article>');
+    throw new Error('offline');
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    await syncAllPortals();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/articles/cooldown-'))).toHaveLength(15);
+    await syncAllPortals();
+    const articleCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/articles/cooldown-'));
+    expect(articleCalls).toHaveLength(16);
+    expect(String(articleCalls[15][0])).toContain('cooldown-15');
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('includes relevant article prose in the bounded LLM input', async () => {
+  const bridge = await import('../services/llmBridge.js');
+  const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValue(null);
+  const [job] = parseHtmlToJobs('<a href="/articles/prose">Prose Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<article><h2>Eligibility</h2><p>Applicants must hold a recognized degree.</p><p>The last date to apply is 7 December 2099.</p></article>')));
+  try {
+    await enrichJobDetail(job);
+    expect(spy.mock.calls[0][0]).toContain('Applicants must hold a recognized degree.');
+    expect(spy.mock.calls[0][0]).toContain('The last date to apply is 7 December 2099.');
+    expect(spy.mock.calls[0][0].length).toBeLessThanOrEqual(1600);
+  } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
 });
