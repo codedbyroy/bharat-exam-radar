@@ -3,6 +3,14 @@ import * as cheerio from 'cheerio';
 import type { JobPosting, PortalStatus, ExamCategory, JobLevel } from '../types.js';
 
 const portals = [
+  { id: 'free-job-alert-bihar', name: 'FreeJobAlert Bihar', url: 'https://www.freejobalert.com/bihar-government-jobs/' },
+  { id: 'bpsc', name: 'BPSC', url: 'https://bpsc.bihar.gov.in/' },
+  { id: 'bssc', name: 'BSSC', url: 'https://bssc.bihar.gov.in/NoticeBoard.htm' },
+  { id: 'csbc', name: 'CSBC', url: 'https://csbc.bihar.gov.in/' },
+  { id: 'bpssc', name: 'BPSSC', url: 'https://bpssc.bihar.gov.in/' },
+  { id: 'btsc', name: 'BTSC', url: 'https://btsc.bihar.gov.in/' },
+  { id: 'shsb', name: 'SHSB', url: 'https://shs.bihar.gov.in/' },
+  { id: 'beltron', name: 'BELTRON', url: 'https://bsedc.bihar.gov.in/' },
   { id: 'sarkari-result', name: 'Sarkari Result', url: 'https://www.sarkariresult.com/latestjob.php' },
   { id: 'free-job-alert', name: 'FreeJobAlert', url: 'https://www.freejobalert.com/government-jobs/' },
   { id: 'rojgar-result', name: 'Rojgar Result', url: 'https://www.rojgarresult.com/' },
@@ -38,7 +46,9 @@ const categories: [RegExp, ExamCategory, string][] = [
 export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string): JobPosting[] {
   const $ = cheerio.load(html);
   const jobs: JobPosting[] = [];
-  $('a[href]').each((_, element) => {
+  const bihar = /^(?:FreeJobAlert Bihar|BPSC|BSSC|CSBC|BPSSC|BTSC|SHSB|BELTRON)$/i.test(portalName);
+  const selector = /freejobalert/i.test(portalName) ? 'table a[href], article a[href], main a[href], a[href]' : /^(?:BPSC|BSSC|CSBC|BPSSC|BTSC|SHSB|BELTRON)$/i.test(portalName) ? 'table a[href], li a[href], p a[href], a[href]' : 'a[href]';
+  $(selector).each((_, element) => {
     const title = $(element).text().replace(/\s+/g, ' ').trim();
     const href = $(element).attr('href')?.trim();
     if (!href || title.length < 12 || /^(?:#|javascript:|mailto:|tel:)/i.test(href)) return;
@@ -46,14 +56,15 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     try { url = new URL(href, baseUrl); } catch { return; }
     if (!['http:', 'https:'].includes(url.protocol)) return;
     if ($(element).closest('nav, header, footer, [role="navigation"]').length) return;
-    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|admit\s*cards?|results?)\b/i.test(title)) return;
+    if (/\b(?:corrigendum|tender|menu|navigation|contact|about us)\b/i.test(title)) return;
+    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|admit\s*cards?|results?|constable|sub[ -]inspector|daroga|cgl|inter[ -]level|je|anm|teacher|tre|stet|deo)\b/i.test(title)) return;
     if (/^(?:admit\s*cards?\s*[|/]\s*results?|results?\s*[|/]\s*admit\s*cards?)$/i.test(title)) return;
     const categoryMatch = categories.find(([pattern]) => pattern.test(title));
-    const portalCategory = /upsc/i.test(portalName) ? categories[0] : /\bssc\b/i.test(portalName) ? categories[1] : undefined;
+    const portalCategory = /^(?:CSBC|BPSSC)$/i.test(portalName) ? categories[5] : /^(?:BPSC|BSSC)$/i.test(portalName) ? categories[8] : /^(?:BTSC|SHSB|BELTRON)$/i.test(portalName) ? categories[9] : /upsc/i.test(portalName) ? categories[0] : /\bssc\b/i.test(portalName) ? categories[1] : undefined;
     // Generic portal navigation and unrelated news are not job postings.
-    if (!categoryMatch && !(portalCategory && /\b(?:examination|exam|notification|notice|advertisement)\b/i.test(title))) return;
-    const match = portalCategory && /\bcivil services\b/i.test(title) ? portalCategory : categoryMatch ?? portalCategory!;
-    const state = states.find(([pattern]) => pattern.test(title))?.[1] ?? 'All India';
+    if (!categoryMatch && !portalCategory && !bihar) return;
+    const match = portalCategory && /\bcivil services\b/i.test(title) ? portalCategory : categoryMatch ?? portalCategory ?? categories[9];
+    const state = bihar ? 'Bihar' : states.find(([pattern]) => pattern.test(title))?.[1] ?? 'All India';
     const level: JobLevel = state === 'All India' ? 'national' : 'state';
     const vacancyMatch = title.match(/\b([\d,]+)\s*(?:posts?|vacanc(?:y|ies))\b/i);
     const vacancies = vacancyMatch ? Number(vacancyMatch[1].replace(/,/g, '')) : 0;
@@ -61,7 +72,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const id = createHash('sha256').update(`${portalName}\0${url.href}\0${title}`).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate: '',
-      examCenters: [], postingLocations: [], status: 'active', applyUrl: url.href, notificationUrl: url.href,
+      examCenters: bihar ? ['Patna'] : [], postingLocations: [], status: 'active', applyUrl: url.href, notificationUrl: url.href,
       sourcePortal: portalName, sourceUrl: baseUrl, summary: '', selectionProcess: [], postedAt: '' });
   });
   return deduplicateJobs(jobs);
