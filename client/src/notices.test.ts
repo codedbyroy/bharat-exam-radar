@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { api } from './api'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { eligibilityMatches, matchesProfile } from './App'
@@ -15,7 +16,7 @@ describe('notice presentation', () => {
   expect(matchesProfile(job, { ...emptyProfile, age: 25 })).toBe(true)
   expect(matchesProfile({ ...job, minAge: 18, maxAge: 30 }, { ...emptyProfile, age: 25 })).toBe(true)
  })
- it('labels unknown details and suppresses a duplicate application link', () => {
+ it('labels unknown details and displays distinct link actions', () => {
   const card = renderToStaticMarkup(createElement(JobCard, { job, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
   const detail = renderToStaticMarkup(createElement(JobDetailModal, { job, close: () => {}, bookmarked: false, onBookmark: () => {} }))
   expect(card).toContain('Location: All India')
@@ -28,10 +29,12 @@ describe('notice presentation', () => {
   expect(detail).toContain('Unverified lead')
   const dated = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, importantDates: [{ label: 'Exam date', date: '2026-12-31' }] }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
   expect(dated).toContain('Exam date')
+  const enriched = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, advtNo: 'A/1', salary: '₹20,000', applyMode: 'Online', fees: [{ label: 'General', value: '₹100' }] }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
+  for (const value of ['Quick snapshot', 'A/1', '₹20,000', 'Online', '₹100']) expect(enriched).toContain(value)
   expect(dated).toContain('<span>Last date to apply</span><strong>Unknown</strong>')
-  expect(detail).toContain('View source notice')
-  expect(detail).not.toContain('View source-provided application link')
-  expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('View source-provided application link')
+  expect(detail).toContain('Official Notification PDF')
+  expect(detail).toContain('Apply Online')
+  expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('Apply Online')
  })
  it('distinguishes failed syncs and displays last successful sync', () => {
   const html = renderToStaticMarkup(createElement(SyncStatusBar, { meta: { portals: [ { name: 'A', status: 'cached', error: 'failed', lastSynced: '2026-01-01T00:00:00Z' }, { name: 'B', status: 'error' }, { name: 'C', status: 'cached' } ] }, sync: () => {}, syncing: false }))
@@ -43,4 +46,15 @@ describe('notice presentation', () => {
   expect(html).toContain('B · Last successful sync: Never')
   expect(html).not.toContain('online')
  })
+})
+
+
+it('loads and maps enriched job details', async () => {
+ const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ id: 'a/b', title: 'Notice', organization: 'Board', level: 'national', state: 'All India', category: 'SSC', status: 'active', importantDates: [{ label: 'Exam', date: '2026-12-31' }], fees: [{ label: 'General', value: '100' }], salary: '20000', advtNo: 'A1', applyMode: 'Online' }) })
+ vi.stubGlobal('fetch', fetchMock)
+ try {
+  const detail = await api.jobDetail('a/b')
+  expect(fetchMock).toHaveBeenCalledWith('/api/jobs/a%2Fb', expect.any(Object))
+  expect(detail).toMatchObject({ level: 'National', status: 'active', salary: '20000', advtNo: 'A1', applyMode: 'Online', importantDates: [{ label: 'Exam', date: '2026-12-31' }], fees: [{ label: 'General', value: '100' }] })
+ } finally { vi.unstubAllGlobals() }
 })

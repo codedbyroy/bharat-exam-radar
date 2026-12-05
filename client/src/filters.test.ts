@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { deadline, matchesCenter, readFilters, matchesProfile, rankForYou } from './App'
+import { deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -19,7 +19,7 @@ describe('centre and deadline filters', () => {
     expect(html).toContain('EXAM CENTRE PREFERENCE')
     expect(html).toMatch(/<button class="">Patna<\/button>/)
     expect(html).toContain('<option value="Closing Soonest">Closing Soonest</option>')
-    expect(html).toContain('<option value="Closing Soon">Closing Soon</option>')
+    expect(html).toContain('<option value="closing_soon">Closing Soon</option>')
   })
 
   it('matches Delhi NCR to both centre spellings', () => {
@@ -31,7 +31,7 @@ describe('centre and deadline filters', () => {
   it('disables controls without data and sorts invalid deadlines last', () => {
     const html = renderToStaticMarkup(createElement(FilterSidebar, { filters: defaultFilters, setFilters: () => {}, clear: () => {}, hasCenters: false, hasDeadlines: false }))
     expect(html).toMatch(/<button disabled="" class="">Patna<\/button>/)
-    expect(html).toContain('<option value="Closing Soon" disabled="">Closing Soon</option>')
+    expect(html).toContain('<option value="closing_soon">Closing Soon</option>')
     expect(deadline('invalid')).toBe(Infinity)
     expect(deadline('2026-12-31')).toBeLessThan(deadline(undefined))
   })
@@ -56,4 +56,22 @@ it('ranks profile matches without requiring a preferred centre and falls back wh
  const other: Job = { ...national, id: '3', state: 'Delhi', level: 'State', category: 'Police' }
  expect(rankForYou([national, other, local], profile).map(job => job.id)).toEqual(['2', '1'])
  expect(rankForYou([other, local], { ...profile, targetExams: ['Teaching'] }).map(job => job.id)).toEqual(['2', '3'])
+})
+
+
+it('matches explicit eligibility only when requirements are known', () => {
+ const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC' }
+ expect(explicitEligibilityMatches(job, 'Graduate', '')).toBe(false)
+ expect(explicitEligibilityMatches(job, '', 25)).toBe(false)
+ expect(explicitEligibilityMatches({ ...job, qualification: ['Graduate'], minAge: 18, maxAge: 30 }, 'Graduate', 25)).toBe(true)
+ expect(explicitEligibilityMatches({ ...job, qualification: ['Diploma'], minAge: 18, maxAge: 30 }, 'Graduate', 25)).toBe(false)
+})
+
+it('matches status labels and API values', () => {
+ const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC', status: 'admit_card' }
+ expect(statusMatches(job, 'Admit Card')).toBe(true)
+ expect(statusMatches({ ...job, status: 'result' }, 'result')).toBe(true)
+ expect(statusMatches({ ...job, status: 'active' }, 'Active')).toBe(true)
+ expect(statusMatches({ ...job, lastDate: '2026-12-10' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(true)
+ expect(statusMatches(job, 'Result')).toBe(false)
 })
