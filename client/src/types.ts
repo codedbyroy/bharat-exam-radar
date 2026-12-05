@@ -1,3 +1,9 @@
+import type { JobPosting, AspirantProfile, PortalStatus as ServerPortalStatus } from '../../server/types'
+export type ApiJob = JobPosting
+export type ApiProfile = AspirantProfile
+export type PortalStatus = ServerPortalStatus
+export interface ApiMeta { facets: Record<string, Record<string, number>>; states: string[]; examCenters: string[]; portalStatuses: PortalStatus[] }
+export interface SyncResult { jobs: ApiJob[]; portalStatuses: PortalStatus[]; message?: string }
 export type Level = 'All' | 'National' | 'State'
 export interface Job { id: string | number; title: string; organization: string; level: 'National' | 'State'; state?: string; category: string; vacancies?: number; qualification?: string; ageLimit?: string; minAge?: number; maxAge?: number; examCenters?: string[]; lastDate?: string; status?: string; publishedAt?: string; description?: string; importantDates?: { label: string; date: string }[]; vacancyBreakdown?: { label: string; value: string | number }[]; fees?: { label: string; value: string | number }[]; selectionProcess?: string[]; applyUrl?: string; notificationUrl?: string }
 export interface Profile { homeState: string; preferredCenters: string[]; age: number | ''; qualification: string; targetExams: string[] }
