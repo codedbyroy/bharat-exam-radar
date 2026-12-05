@@ -1,8 +1,8 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { seedJobs } from '../data/seedJobs.js';
-import type { AspirantProfile, JobPosting, PortalStatus } from '../types.js';
-export interface Store { jobs:JobPosting[]; bookmarks:string[]; profile:AspirantProfile; portalStatuses:PortalStatus[]; portalCache?:Record<string,JobPosting[]> }
+import type { AspirantProfile, JobPosting, PortalStatus, TrendingItem } from '../types.js';
+export interface Store { jobs:JobPosting[]; bookmarks:string[]; profile:AspirantProfile; portalStatuses:PortalStatus[]; portalCache?:Record<string,JobPosting[]>; trending?:TrendingItem[] }
 const file=path.resolve('server/data/store.json');
 const defaults=():Store=>({jobs:seedJobs.map(job => ({...job})),bookmarks:[],profile:{name:'',homeState:'',preferredCenters:[],targetCategories:[]},portalStatuses:[]});
 export async function readStore():Promise<Store> { try { return {...defaults(),...JSON.parse(await fs.readFile(file,'utf8'))}; } catch(e) { if((e as NodeJS.ErrnoException).code==='ENOENT') return defaults(); throw e; } }
