@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { api } from './api'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { eligibilityMatches, matchesProfile } from './App'
+import { eligibilityMatches, matchesProfile, findTrendingJob, updateJob } from './App'
 import { JobCard } from './components/JobCard'
 import { JobDetailModal, destinationLabel } from './components/JobDetailModal'
 import { SyncStatusBar } from './components/SyncStatusBar'
@@ -63,4 +63,18 @@ it('labels aggregator and official destinations safely', () => {
  expect(destinationLabel('https://www.freejobalert.com/notice', 'Apply')).toBe('View notice on www.freejobalert.com')
  expect(destinationLabel('https://ibpsreg.ibps.in/apply', 'Apply')).toBe('Apply on ibpsreg.ibps.in')
  expect(destinationLabel('javascript:alert(1)', 'Apply')).toBe('')
+})
+
+it('syncs enriched details to the grid and matches trending source URLs', () => {
+ const original = { ...job, sourceUrl: 'https://example.org/notice/' }
+ const updated = { ...original, enrichedAt: '2026-12-06', vacancies: 42, qualification: ['Graduate'], lastDate: '2027-01-01', description: 'First sentence. Second sentence.' }
+ const jobs = updateJob([original], updated)
+ expect(findTrendingJob(jobs, { title: 'Different title', url: 'https://EXAMPLE.org/notice#top' })).toEqual(updated)
+ expect(findTrendingJob(jobs, { title: 'Exam notice', url: 'https://example.org/other' })).toBeUndefined()
+ const card = renderToStaticMarkup(createElement(JobCard, { job: jobs[0], bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
+ expect(card).toContain('42 vacancies')
+ expect(card).toContain('Graduate')
+ expect(card).toContain('First sentence. Second sentence.')
+ const detail = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...updated, publishedAt: '2026-12-01', examDate: '2027-02-01' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
+ for (const value of ['Vacancies', 'Qualification', 'Posted Date', 'Exam Date', '2027-02-01']) expect(detail).toContain(value)
 })
