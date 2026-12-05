@@ -9,3 +9,7 @@ dist/
 build/
 __pycache__/
 .venv/
+*.tsbuildinfo
+.worktrees/
+.dual-forge/
+server/data/store.json
