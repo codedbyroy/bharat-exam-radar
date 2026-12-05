@@ -156,7 +156,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
 function qualificationsFromText(value: string): JobPosting['qualification'] {
   const patterns: [JobPosting['qualification'][number], RegExp][] = [
     ['10th', /\b10th\b/i], ['12th', /\b12th\b/i],
-    ['Graduate', /\b(?:any graduate|graduate|b\.?sc\.?|ca|llb|mbbs)\b/i],
+    ['Graduate', /\b(?:any graduate|(?<!post[- ])(?<!post)graduate|b\.?sc\.?|ca|llb|mbbs)\b/i],
     ['Post-Graduate', /\b(?:post[ -]?graduate|m\.?sc\.?|mba)\b/i],
     ['B.Tech', /\b(?:b\.?tech|b\.?e)\b/i], ['Diploma', /\b(?:diploma|iti)\b/i],
   ];
@@ -213,28 +213,31 @@ export function getInitialPortalStatuses(): PortalStatus[] {
   return portals.map(portal => ({ ...portal, status: 'cached', fetchedCount: 0, lastSyncedAt: '' }));
 }
 
-export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[]): JobPosting[] {
+export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[], syncStartedAt = 0, bookmarks: string[] = []): JobPosting[] {
   const previous = new Map(currentStoreJobs.map(job => [job.sourceUrl, job]));
   const jobs = deduplicateJobs(freshJobs.map(job => {
     const old = previous.get(job.sourceUrl);
     if (!old) return job;
     const merged = {...job, id: old.id};
-    if (!(job.dateModified && old.dateModified && job.dateModified !== old.dateModified)) {
+    const newerEnrichment = Boolean(old.enrichedAt && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0) && (job.dateModified === old.dateModified || (syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt)));
+    if (newerEnrichment || !(job.dateModified && old.dateModified && job.dateModified !== old.dateModified)) {
       const keys = ['qualification', 'vacancies', 'summary', 'lastDate', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode', 'enrichedAt'] as const;
       for (const key of keys) {
         const value = old[key];
         const fresh = job[key];
-        if (value && (!Array.isArray(value) || value.length) && ((key === 'summary' && old.enrichedAt) || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
+        if (newerEnrichment || (value && (!Array.isArray(value) || value.length) && ((key === 'summary' && old.enrichedAt) || !fresh || (Array.isArray(fresh) && !fresh.length)))) Object.assign(merged, { [key]: value });
       }
     }
     return merged;
   }));
   const currentUrls = new Set(jobs.map(job => job.sourceUrl));
-  jobs.push(...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl)));
-  return jobs;
+  const merged = deduplicateJobs([...jobs, ...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl))]);
+  const ids = new Set(merged.map(job => job.id));
+  return [...merged, ...currentStoreJobs.filter(job => bookmarks.includes(job.id) && !ids.has(job.id))];
 }
 
 export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
+  const syncStartedAt = Date.now();
   const saved = await readStore();
   const results = await Promise.all(portals.map(async portal => {
     const controller = new AbortController();
@@ -283,15 +286,15 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
     } finally { clearTimeout(timeout); }
   }));
   await updateStore(store => { store.portalCache = { ...store.portalCache, ...Object.fromEntries(results.map((result,i) => [portals[i].id,result.jobs])) }; if (results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok') store.trending = trendingItems; });
-  const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs));
-  const retained = jobs.filter(job => !expired(job));
+  const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), 0, saved.bookmarks);
+  const retained = jobs.filter(job => saved.bookmarks.includes(job.id) || !expired(job));
   const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card').sort((a,b) => Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
   for (let i = 0; i < candidates.length; i += 2) {
     if (i && !process.env.VITEST) await new Promise(resolve => setTimeout(resolve, 350));
     const enriched = await Promise.all(candidates.slice(i, i + 2).map(enrichJobDetail));
     for (let j = 0; j < enriched.length; j++) Object.assign(candidates[i + j], enriched[j]);
   }
-  const updated = await updateStore(store => { store.jobs = mergeSyncedJobs(store.jobs, retained).filter(job => !expired(job)); });
+  const updated = await updateStore(store => { store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks).filter(job => store.bookmarks.includes(job.id) || !expired(job)); });
   const trending = results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
   trendingItems = trending;
   for (const job of jobs) { const item = trending.find(t => t.url === job.sourceUrl); if (item) { job.isTrending = true; job.trendingScore = item.views; } }
@@ -401,7 +404,7 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
     const max = pageText.match(/maximum age\s*:?\s*(\d{1,2})/i);
     if (age || min) enriched.minAge = Number(age?.[1] ?? min?.[1]);
     if (age || max) enriched.maxAge = Number(age?.[2] ?? max?.[1]);
-    const qualifications = (['10th','12th','Graduate','Post-Graduate','B.Tech','Diploma'] as const).filter(q => new RegExp(q.replace('.', '\\.'), 'i').test(pageText));
+    const qualifications = qualificationsFromText(pageText);
     if (qualifications.length) enriched.qualification = qualifications;
     for (const [pattern, key] of [[/advertisement (?:no|number)\.?\s*:\s*([^|\n]+)/i, 'advtNo'], [/salary\s*:\s*([^|\n]+)/i, 'salary'], [/apply mode\s*:\s*([^|\n]+)/i, 'applyMode']] as const) {
       const match = pageText.match(pattern); if (match) enriched[key] = match[1].trim();

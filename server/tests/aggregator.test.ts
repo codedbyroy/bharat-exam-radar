@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, getTrendingItems, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
+import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, getTrendingItems, mergeSyncedJobs, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
 
 beforeEach(() => {
   for (const key of ['GROQ_API_KEY', 'GEMINI_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(key, '');
@@ -244,19 +244,38 @@ it('retains missing stored jobs and prunes only expired jobs', async () => {
   const [base] = parseHtmlToJobs('<a href="https://example.com/stored">Stored Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
   const saved = {jobs: [
     {...base, id: 'kept', lastDate: '2099-12-31'},
-    {...base, id: 'expired', sourceUrl: 'https://example.com/expired', lastDate: '2000-01-01'},
-    {...base, id: 'result', sourceUrl: 'https://example.com/result', lastDate: '2000-01-01', status: 'result' as const},
-  ], bookmarks: ['kept'], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+    {...base, id: 'expired', title: 'Expired Recruitment', sourceUrl: 'https://example.com/expired', lastDate: '2000-01-01'},
+    {...base, id: 'bookmarked', title: 'Bookmarked Recruitment', sourceUrl: 'https://example.com/bookmarked', lastDate: '2000-01-01'},
+    {...base, id: 'result', title: 'Result Recruitment', sourceUrl: 'https://example.com/result', lastDate: '2000-01-01', status: 'result' as const},
+  ], bookmarks: ['kept', 'bookmarked'], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
   const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
   const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   try {
     const result = await syncAllPortals();
-    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result']));
+    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result', 'bookmarked']));
     expect(result.jobs.map(job => job.id)).not.toContain('expired');
     expect(saved.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result']));
     expect(saved.jobs.map(job => job.id)).not.toContain('expired');
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('deduplicates retained jobs and preserves newer concurrent enrichment', () => {
+  const [base] = parseHtmlToJobs('<a href="https://example.com/a">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const old = {...base, id: 'stable', dateModified: 'same', enrichedAt: '2026-12-06T12:00:00Z', vacancies: 42};
+  const fresh = {...base, dateModified: 'same', enrichedAt: '2026-12-06T11:00:00Z', vacancies: 10};
+  const duplicate = {...base, id: 'duplicate', sourceUrl: 'https://example.com/b'};
+  expect(mergeSyncedJobs([old, duplicate], [fresh])).toMatchObject([{id: 'stable', vacancies: 42, enrichedAt: old.enrichedAt}]);
+  expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}], Date.parse('2026-12-06T11:30:00Z'))[0].vacancies).toBe(42);
+});
+
+it.each(['Post-Graduate', 'Post Graduate', 'Postgraduate'])('recognizes %s without Graduate in both stages', async qualification => {
+  const row = `<table><tr><td>Org</td><td><a href="/articles/test">Test Recruitment 2099</a></td><td>${qualification}</td><td>2099-12-31</td><td>Get Details</td></tr></table>`;
+  expect(parseLatestTableRows(row)[0].qualification).toEqual(['Post-Graduate']);
+  const [job] = parseHtmlToJobs('<a href="/articles/test">Test Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<p>${qualification}</p>`)));
+  try { expect((await enrichJobDetail(job)).qualification).toEqual(['Post-Graduate']); }
+  finally { vi.unstubAllGlobals(); }
 });
 
 it('retains sparse stage-one details unless the modification date changes', async () => {
