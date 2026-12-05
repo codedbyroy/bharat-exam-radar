@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { deadline, matchesCenter, readFilters, matchesProfile } from './App'
+import { deadline, matchesCenter, readFilters, matchesProfile, rankForYou } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -47,4 +47,13 @@ it('keeps unknown requirements while excluding known conflicts', () => {
  for (const [notice, label] of [[job, 'Eligibility unknown'], [{ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] }, 'Eligibility match']] as [Job, string][]) {
   expect(renderToStaticMarkup(createElement(JobCard, { job: notice, forYou: true, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))).toContain(label)
  }
+})
+
+it('ranks profile matches without requiring a preferred centre and falls back when strict matches are empty', () => {
+ const profile = { ...emptyProfile, homeState: 'Bihar', preferredCenters: ['Patna'], targetExams: ['SSC'], age: 25 }
+ const national: Job = { id: '1', title: 'National', organization: 'Board', category: 'SSC', state: 'All India', level: 'National', examCenters: [] }
+ const local: Job = { ...national, id: '2', state: 'Bihar', level: 'State', examCenters: ['Patna'], minAge: 18, maxAge: 30 }
+ const other: Job = { ...national, id: '3', state: 'Delhi', level: 'State', category: 'Police' }
+ expect(rankForYou([national, other, local], profile).map(job => job.id)).toEqual(['2', '1'])
+ expect(rankForYou([other, local], { ...profile, targetExams: ['Teaching'] }).map(job => job.id)).toEqual(['2', '3'])
 })
