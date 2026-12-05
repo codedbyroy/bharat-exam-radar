@@ -1,10 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { computeMatchScore, filterJobs, getFacets } from '../services/filterEngine.js';
 import type { AspirantProfile, JobPosting } from '../types.js';
 
 const base: JobPosting = { id: '1', title: 'SSC Graduate Exam', organization: 'SSC', shortName: 'SSC', level: 'national', state: 'All India', category: 'SSC', vacancies: 100, qualification: ['Graduate'], minAge: 18, maxAge: 30, feeGeneral: '', feeReserved: '', startDate: '', lastDate: '2025-06-01', examCenters: ['Delhi'], postingLocations: [], status: 'active', applyUrl: '', notificationUrl: '', sourcePortal: '', sourceUrl: '', summary: '', selectionProcess: [], postedAt: '2025-01-01' };
 const stateJob: JobPosting = { ...base, id: '2', title: 'Bihar Police Constable', organization: 'Bihar Police', level: 'state', state: 'Bihar', category: 'Police', vacancies: 500, qualification: ['12th'], minAge: 21, maxAge: 25, examCenters: ['Patna'], lastDate: '2025-05-01', postedAt: '2025-02-01' };
 const jobs = [base, stateJob];
+
+it('expires deadlines at midnight in India', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-12-06T18:29:00Z'));
+    const job = {...base, lastDate: '2026-12-06'};
+    expect(filterJobs([job], {hideExpired: true})).toHaveLength(1);
+    vi.setSystemTime(new Date('2026-12-06T18:30:00Z'));
+    expect(filterJobs([job], {hideExpired: true})).toHaveLength(0);
+  } finally { vi.useRealTimers(); }
+});
 
 describe('filterJobs', () => {
   it.each([
