@@ -75,7 +75,7 @@ function deadline(value: string): string {
 
 function daysLeft(date: string): number | undefined {
   if (!date || Number.isNaN(Date.parse(date))) return undefined;
-  return Math.round((Date.parse(date) - Date.parse(new Date().toISOString().slice(0, 10))) / day);
+  return Math.round((Date.parse(date) - Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()))) / day);
 }
 
 function updateStatus(job: JobPosting): void {
@@ -225,7 +225,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
       for (const key of keys) {
         const value = old[key];
         const fresh = job[key];
-        if (newerEnrichment || (value && (!Array.isArray(value) || value.length) && ((key === 'summary' && old.enrichedAt) || !fresh || (Array.isArray(fresh) && !fresh.length)))) Object.assign(merged, { [key]: value });
+        if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (newerEnrichment || (key === 'summary' && old.enrichedAt) || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
     }
     return merged;

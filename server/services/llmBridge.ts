@@ -37,6 +37,7 @@ function normalize(value:unknown):LlmExtractedJob|null {
   const result:LlmExtractedJob = {isNewJob:v.isNewJob===true,title:string(v.title),organization:string(v.organization),level:v.level==='state'?'state':'national',state:string(v.state),category:(categories.includes(string(v.category)) ? v.category : 'State Govt') as ExamCategory,summary:string(v.summary),lastDate:date(v.lastDate),qualification:[...new Set(list.map(aliases).filter((q):q is Qualification=>!!q))],minAge:number(v.minAge),maxAge:number(v.maxAge),vacancies:number(v.vacancies),importantDates:pairs(v.importantDates,'date') as {label:string;date:string}[],vacancyBreakdown:pairs(v.vacancyBreakdown,'value') as {label:string;value:string}[],fees:pairs(v.fees,'value') as {label:string;value:string}[],selectionProcess:Array.isArray(v.selectionProcess)?v.selectionProcess.map(string).filter(Boolean):[]};
   if ('examDate' in v) result.examDate=date(v.examDate);
   for (const key of ['officialApplyUrl','officialNotificationPdf','officialSiteUrl'] as const) if (key in v) result[key]=url(v[key]);
+  if (!(result.title || result.summary || result.lastDate || result.vacancies || result.importantDates.length || result.officialApplyUrl || result.officialNotificationPdf || result.officialSiteUrl)) return null;
   return result;
 }
 const strSchema={type:'STRING'};
