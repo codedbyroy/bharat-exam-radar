@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches } from './App'
+import { deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -76,4 +76,17 @@ it('matches status labels and API values', () => {
  expect(statusMatches(job, 'Result')).toBe(false)
  expect(statusMatches({ ...job, lastDate: '2026-12-06' }, 'closing_soon', Date.parse('2026-12-06T18:00:00'))).toBe(true)
  expect(statusMatches({ ...job, status: 'closing_soon', lastDate: '2026-12-01' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(false)
+})
+
+it('counts active notices and applies the expired toggle', () => {
+ const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC', status: 'active' }
+ const now = new Date(2026, 11, 6, 12).getTime()
+ const expired = { ...job, lastDate: '2026-12-05' }
+ expect(activeJobCount([job, { ...job, lastDate: '2026-12-06' }, expired, { ...job, status: 'result' }, { ...job, status: 'admit_card' }, { ...job, status: 'expired' }], now)).toBe(2)
+ expect(showUnexpired(expired, defaultFilters, now)).toBe(false)
+ expect(showUnexpired(expired, { ...defaultFilters, hideExpired: false }, now)).toBe(true)
+ expect(showUnexpired(expired, { ...defaultFilters, status: 'result' }, now)).toBe(true)
+ expect(showUnexpired(expired, { ...defaultFilters, status: 'admit_card' }, now)).toBe(true)
+ const html = renderToStaticMarkup(createElement(FilterSidebar, { filters: defaultFilters, setFilters: () => {}, clear: () => {}, hasCenters: false, hasDeadlines: false }))
+ expect(html).toMatch(/Hide expired openings<\/span><input type="checkbox" checked=""/)
 })
