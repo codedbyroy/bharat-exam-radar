@@ -304,14 +304,15 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
   const now = Date.now();
   const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card' && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= now).sort((a,b) => (enrichmentRetryAt.get(a.id) ?? 0) - (enrichmentRetryAt.get(b.id) ?? 0) || Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
   const enrichmentDeadline = Date.now() + 12000;
+  const enrichmentController = new AbortController();
   for (let i = 0; i < candidates.length; i += 2) {
     if (i && !process.env.VITEST) await new Promise(resolve => setTimeout(resolve, 350));
     const remaining = enrichmentDeadline - Date.now();
     if (remaining <= 0) break;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     const enriched = await Promise.race([
-      Promise.all(candidates.slice(i, i + 2).map(enrichJobDetail)),
-      new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), remaining); }),
+      Promise.all(candidates.slice(i, i + 2).map(job => enrichJobDetail(job, enrichmentController.signal))),
+      new Promise<null>(resolve => { timeout = setTimeout(() => { enrichmentController.abort(); resolve(null); }, remaining); }),
     ]);
     clearTimeout(timeout);
     if (!enriched) break;
@@ -331,14 +332,13 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
   return { jobs: updated.jobs, portals: results.map(result => result.status), trending };
 }
 
-export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Promise<JobPosting> {
+  const timeoutSignal = AbortSignal.timeout(5000);
   try {
     const url = new URL(job.sourceUrl);
     if (!supportsEnrichment(job.sourceUrl)) return job;
     if (job.enrichedAt) return job;
-    const response = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html' } });
+    const response = await fetch(url, { signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html' } });
     if (!response.ok) return job;
     const $ = cheerio.load(await response.text());
     const enriched: JobPosting = { ...job, applyUrl: job.applyUrl === job.sourceUrl ? '' : job.applyUrl, notificationUrl: job.notificationUrl === job.sourceUrl ? '' : job.notificationUrl };
@@ -462,7 +462,7 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
       const sections = $('table').toArray().filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
       const paragraphs = $('article p, main p').not('table p').toArray().filter(el => /eligib|qualif|age|last date|closing date|deadline|vacanc|posts?|overview|recruitment|application/i.test(`${text(el)} ${text($(el).prevAll('h1, h2, h3, h4').first())}`)).map(el => text(el)).join(' ');
       const core = `${jobStructured.join(' ')} ${sections} ${externalLinks} ${paragraphs}`.replace(/\s+/g, ' ').slice(0, 1600);
-      const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined});
+      const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined}, signal);
       extractionCompleted = extracted !== null;
       if (extracted?.isNewJob) {
         enriched.summary ||= extracted.summary;
@@ -490,5 +490,5 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
     if (extractionCompleted) enriched.enrichedAt = new Date().toISOString();
     updateStatus(enriched);
     return enriched;
-  } catch { return job; } finally { clearTimeout(timeout); }
+  } catch { return job; }
 }
