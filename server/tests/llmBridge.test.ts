@@ -1,6 +1,16 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { extractWithFreeLlmBridge } from '../services/llmBridge.js';
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+it('falls back when providers return empty or unusable objects', async () => {
+  vi.resetModules();
+  vi.stubEnv('GROQ_API_KEY','key'); vi.stubEnv('GEMINI_API_KEY',''); vi.stubEnv('CEREBRAS_API_KEY','key'); vi.stubEnv('OPENROUTER_API_KEY','');
+  const {extractWithFreeLlmBridge: extract} = await import('../services/llmBridge.js');
+  const reply = (content: string) => Response.json({choices:[{message:{content}}]});
+  const fetchMock = vi.fn().mockResolvedValueOnce(reply('{}')).mockResolvedValueOnce(reply('{"lastDate":"invalid","vacancies":0}')).mockResolvedValueOnce(reply('{"title":"Valid notice"}'));
+  vi.stubGlobal('fetch', fetchMock);
+  expect((await extract('', {title:'',url:''}))?.title).toBe('Valid notice');
+  expect(fetchMock.mock.calls[2][0]).toContain('cerebras.ai');
+});
 it('falls back after rate limit and rejects malformed responses', async () => {
   vi.stubEnv('GROQ_API_KEY','groq'); vi.stubEnv('GEMINI_API_KEY',''); vi.stubEnv('CEREBRAS_API_KEY','cerebras'); vi.stubEnv('OPENROUTER_API_KEY','');
   const job = {isNewJob:true,title:'Notice',organization:'SSC',level:'national',state:'All India',category:'SSC',summary:'A notice.',lastDate:'',qualification:[],minAge:0,maxAge:0,vacancies:0,importantDates:[],vacancyBreakdown:[],fees:[],selectionProcess:[]};

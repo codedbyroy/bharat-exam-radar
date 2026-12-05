@@ -1,7 +1,7 @@
 import type { AspirantProfile, FilterQuery, JobPosting } from '../types.js';
 export function filterJobs(jobs: JobPosting[], q: FilterQuery & {hideExpired?:boolean}): JobPosting[] {
  const eq=(a:string,b?:string)=>!b || a.toLowerCase()===b.toLowerCase();
- const today=new Date().toISOString().slice(0,10);
+ const today=new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
  const result=jobs.filter(j=>(!q.hideExpired || !j.lastDate || j.lastDate>=today || j.status==='result' || j.status==='admit_card') && (!q.q || [j.title,j.organization,j.state,j.category].some(v=>v.toLowerCase().includes(q.q!.toLowerCase()))) && eq(j.level,q.level) && (eq(j.state,q.state) || (!!q.state && !!q.includeNational && (j.level==='national' || eq(j.state,'All India')))) && eq(j.category,q.category) && (!q.categories?.length || q.categories.some(c=>eq(j.category,c))) && (!q.center || j.examCenters.some(c=>eq(c,q.center))) && (!q.qualification || (!j.qualification.length || j.qualification.some(c=>eq(c,q.qualification)))) && (q.age===undefined || (!j.minAge || !j.maxAge || (q.age>=j.minAge && q.age<=j.maxAge))) && eq(j.status,q.status) && (!q.bookmarkedOnly || q.bookmarks?.includes(j.id)));
  return result.sort((a,b)=>q.sort==='deadline' || q.sort==='lastDate' ? a.lastDate.localeCompare(b.lastDate) : q.sort==='vacancies' ? b.vacancies-a.vacancies : b.postedAt.localeCompare(a.postedAt));
 }
