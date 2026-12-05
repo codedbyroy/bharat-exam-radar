@@ -1,14 +1,14 @@
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
-import { getInitialPortalStatuses } from './services/aggregator.js';
+import { getInitialPortalStatuses, enrichJobDetail } from './services/aggregator.js';
 import { filterJobs, getFacets } from './services/filterEngine.js';
 import { readStore, updateStore } from './services/store.js';
 import type { ExamCategory, FilterQuery } from './types.js';
 const app=express(); app.use(cors()); app.use(express.json());
 app.get('/api/health',(_req,res)=>res.json({status:'ok'}));
 app.get('/api/jobs',async(req,res,next)=>{try {const s=await readStore(); const q=req.query as Record<string,string>; const query:FilterQuery={...q,category:undefined,categories:[req.query.category,req.query.targetCategories].flatMap(value=>Array.isArray(value)?value:[value]).flatMap(value=>typeof value==='string'?value.split(','):[]).map(c=>c.trim()).filter(Boolean) as ExamCategory[],includeNational:q.includeNational==='true',age:q.age?Number(q.age):undefined,bookmarkedOnly:q.bookmarkedOnly==='true',bookmarks:s.bookmarks}; res.json(filterJobs(s.jobs,query));}catch(e){next(e)}});
-app.get('/api/jobs/:id',async(req,res,next)=>{try {const s=await readStore(); const job=s.jobs.find(j=>j.id===req.params.id); if(!job) return res.status(404).json({error:'Job not found'}); res.json(job);}catch(e){next(e)}});
+app.get('/api/jobs/:id',async(req,res,next)=>{try {const s=await readStore(); let job=s.jobs.find(j=>j.id===req.params.id); if(!job) return res.status(404).json({error:'Job not found'}); if(!job.importantDates?.length && !job.fees?.length && /^https?:\/\/(?:[^/]+\.)?(?:freejobalert\.com|sarkariresult\.com)(?:[/:?#]|$)/i.test(job.sourceUrl)) { job=await enrichJobDetail(job); const enriched=job; await updateStore(store=>{const index=store.jobs.findIndex(j=>j.id===enriched.id); if(index>=0) store.jobs[index]=enriched;}); } res.json(job);}catch(e){next(e)}});
 app.get('/api/meta',async(_req,res,next)=>{try {const s=await readStore(); const facets=getFacets(s.jobs); res.json({facets,states:Object.keys(facets.state).sort(),examCenters:Object.keys(facets.examCenter).sort(),portalStatuses:s.portalStatuses.length?s.portalStatuses:getInitialPortalStatuses()});}catch(e){next(e)}});
 app.get('/api/bookmarks',async(_req,res,next)=>{try{res.json((await readStore()).bookmarks)}catch(e){next(e)}});
 app.post('/api/bookmarks',async(req,res,next)=>{try {const id=req.body?.id ?? req.body?.jobId; if(typeof id!=='string'||!id) return res.status(400).json({error:'id required'}); const s=await updateStore(s=>{if(!s.bookmarks.includes(id)) s.bookmarks.push(id)}); res.json(s.bookmarks)}catch(e){next(e)}});
