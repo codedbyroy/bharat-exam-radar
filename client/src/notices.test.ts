@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { eligibilityMatches, matchesProfile } from './App'
+import { JobCard } from './components/JobCard'
+import { JobDetailModal } from './components/JobDetailModal'
+import { SyncStatusBar } from './components/SyncStatusBar'
+import { emptyProfile, type Job } from './types'
+
+const job: Job = { id: '1', title: 'Exam notice', organization: 'Board', category: 'SSC', qualification: [], minAge: 0, maxAge: 0, state: 'All India', notificationUrl: 'https://example.org/notice', applyUrl: 'https://example.org/notice' }
+describe('notice presentation', () => {
+ it('excludes unknown eligibility from filtered and personalised results', () => {
+  expect(eligibilityMatches(job, 'Graduate', '')).toBe(false)
+  expect(eligibilityMatches(job, '', 25)).toBe(false)
+  expect(matchesProfile(job, { ...emptyProfile, age: 25 })).toBe(false)
+  expect(matchesProfile({ ...job, minAge: 18, maxAge: 30 }, { ...emptyProfile, age: 25 })).toBe(true)
+ })
+ it('labels unknown details and suppresses a duplicate application link', () => {
+  const card = renderToStaticMarkup(createElement(JobCard, { job, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
+  const detail = renderToStaticMarkup(createElement(JobDetailModal, { job, close: () => {}, bookmarked: false, onBookmark: () => {} }))
+  expect(card).toContain('Location: Unknown')
+  expect(card).not.toContain('% MATCH')
+  expect(detail).toContain('Status: Unknown')
+  expect(detail).toContain('View source notice')
+  expect(detail).not.toContain('View application link')
+  expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('View application link')
+ })
+ it('distinguishes failed syncs and displays last successful sync', () => {
+  const html = renderToStaticMarkup(createElement(SyncStatusBar, { meta: { portals: [ { name: 'A', status: 'cached', error: 'failed', lastSynced: '2026-01-01T00:00:00Z' }, { name: 'B', status: 'error' }, { name: 'C', status: 'cached' } ] }, sync: () => {}, syncing: false }))
+  expect(html).toContain('Sync failed; retained results shown')
+  expect(html).toContain('Sync failed; no cached results')
+  expect(html).toContain('Last successful sync:')
+  expect(html).toContain('Not synced yet')
+  expect(html).not.toContain('online')
+ })
+})
