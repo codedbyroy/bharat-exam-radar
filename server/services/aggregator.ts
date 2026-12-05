@@ -1,0 +1,99 @@
+import { createHash } from 'node:crypto';
+import * as cheerio from 'cheerio';
+import type { JobPosting, PortalStatus, ExamCategory, JobLevel } from '../types.js';
+
+const portals = [
+  { id: 'sarkari-result', name: 'Sarkari Result', url: 'https://www.sarkariresult.com/latestjob.php' },
+  { id: 'free-job-alert', name: 'FreeJobAlert', url: 'https://www.freejobalert.com/government-jobs/' },
+  { id: 'rojgar-result', name: 'Rojgar Result', url: 'https://www.rojgarresult.com/' },
+  { id: 'upsc', name: 'UPSC Latest', url: 'https://upsc.gov.in/whats-new' },
+  { id: 'ssc', name: 'SSC Notices', url: 'https://ssc.gov.in/' },
+];
+const cache = new Map<string, JobPosting[]>();
+const states: [RegExp, string][] = [
+  [/\b(?:uttar pradesh|uppsc|upsssc|up police)\b/i, 'Uttar Pradesh'],
+  [/\b(?:bihar|bpsc|bssc)\b/i, 'Bihar'], [/\b(?:rajasthan|rpsc|rssb|rsmssb)\b/i, 'Rajasthan'],
+  [/\b(?:maharashtra|mpsc)\b/i, 'Maharashtra'], [/\b(?:madhya pradesh|mppsc|mpesb|mp police)\b/i, 'Madhya Pradesh'],
+  [/\b(?:uttarakhand|ukpsc|uksssc)\b/i, 'Uttarakhand'], [/\b(?:jharkhand|jpsc|jssc)\b/i, 'Jharkhand'],
+  [/\b(?:haryana|hpsc|hssc)\b/i, 'Haryana'], [/\b(?:punjab|ppsc|psssb)\b/i, 'Punjab'],
+  [/\b(?:delhi|dsssb)\b/i, 'Delhi'], [/\b(?:west bengal|wbpsc)\b/i, 'West Bengal'],
+  [/\b(?:odisha|opsc|ossc)\b/i, 'Odisha'], [/\b(?:gujarat|gpsc)\b/i, 'Gujarat'],
+  [/\b(?:tamil nadu|tnpsc)\b/i, 'Tamil Nadu'], [/\b(?:telangana|tspsc|tgspsc)\b/i, 'Telangana'],
+  [/\b(?:andhra pradesh|appsc)\b/i, 'Andhra Pradesh'], [/\b(?:karnataka|kpsc)\b/i, 'Karnataka'],
+  [/\b(?:kerala)\b/i, 'Kerala'], [/\b(?:assam|apsc)\b/i, 'Assam'],
+];
+const categories: [RegExp, ExamCategory, string][] = [
+  [/\b(?:upsc|union public service commission)\b/i, 'UPSC', 'UPSC'],
+  [/\b(?:ssc|staff selection commission)\b/i, 'SSC', 'SSC'],
+  [/\b(?:ibps|sbi|rbi|bank(?:ing)?)\b/i, 'Banking', 'Banking'],
+  [/\b(?:railway|railways|rrb|rrc)\b/i, 'Railways', 'Railways'],
+  [/\b(?:army|navy|air force|agniveer|defence|defense)\b/i, 'Defence', 'Defence'],
+  [/\b(?:police|constable|home guard)\b/i, 'Police', 'Police'],
+  [/\b(?:teacher|teaching|tet|kvs|nvs)\b/i, 'Teaching', 'Teaching'],
+  [/\b(?:judiciary|judicial|high court|district court)\b/i, 'Judiciary', 'Judiciary'],
+  [/\b(?:psc|uppsc|bpsc|mppsc|rpsc|mpsc|civil services)\b/i, 'State PSC', 'State PSC'],
+  [/\b(?:psu|ntpc|ongc|bhel|sail|recruitment|vacanc(?:y|ies)|posts?|jobs?)\b/i, 'PSU', 'Recruitment'],
+];
+
+export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string): JobPosting[] {
+  const $ = cheerio.load(html);
+  const jobs: JobPosting[] = [];
+  $('a[href]').each((_, element) => {
+    const title = $(element).text().replace(/\s+/g, ' ').trim();
+    const href = $(element).attr('href')?.trim();
+    if (!href || title.length < 12 || /^(?:#|javascript:|mailto:|tel:)/i.test(href)) return;
+    let url: URL;
+    try { url = new URL(href, baseUrl); } catch { return; }
+    if (!['http:', 'https:'].includes(url.protocol)) return;
+    const categoryMatch = categories.find(([pattern]) => pattern.test(title));
+    const portalCategory = /upsc/i.test(portalName) ? categories[0] : /\bssc\b/i.test(portalName) ? categories[1] : undefined;
+    // Generic portal navigation and unrelated news are not job postings.
+    if (!categoryMatch && !(portalCategory && /\b(?:examination|exam|notification|notice|advertisement)\b/i.test(title))) return;
+    const match = portalCategory && /\bcivil services\b/i.test(title) ? portalCategory : categoryMatch ?? portalCategory!;
+    const state = states.find(([pattern]) => pattern.test(title))?.[1] ?? 'All India';
+    const level: JobLevel = state === 'All India' ? 'national' : 'state';
+    const vacancyMatch = title.match(/\b([\d,]+)\s*(?:posts?|vacanc(?:y|ies))\b/i);
+    const vacancies = vacancyMatch ? Number(vacancyMatch[1].replace(/,/g, '')) : 0;
+    const organization = match[2];
+    const id = createHash('sha256').update(`${portalName}\0${url.href}\0${title}`).digest('hex').slice(0, 20);
+    jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
+      qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate: '',
+      examCenters: [], postingLocations: [], status: 'active', applyUrl: url.href, notificationUrl: url.href,
+      sourcePortal: portalName, sourceUrl: baseUrl, summary: '', selectionProcess: [], postedAt: '' });
+  });
+  return deduplicateJobs(jobs);
+}
+
+export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
+  const seen = new Set<string>();
+  return jobs.filter(job => {
+    const normalize = (value: string) => value.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+    const key = `${normalize(job.title)}\0${normalize(job.organization)}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function getInitialPortalStatuses(): PortalStatus[] {
+  return portals.map(portal => ({ ...portal, status: 'cached', fetchedCount: 0, lastSyncedAt: '' }));
+}
+
+export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[] }> {
+  const results = await Promise.all(portals.map(async portal => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    try {
+      const response = await fetch(portal.url, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BharatExamRadar/1.0; +https://bharat-exam-radar.local)' } });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const jobs = parseHtmlToJobs(await response.text(), portal.name, response.url || portal.url);
+      if (!jobs.length) throw new Error('No job listings found');
+      cache.set(portal.id, jobs);
+      return { jobs, status: { ...portal, status: 'ok' as const, fetchedCount: jobs.length, lastSyncedAt: new Date().toISOString() } };
+    } catch (error) {
+      const jobs = cache.get(portal.id) ?? [];
+      return { jobs, status: { ...portal, status: jobs.length ? 'cached' as const : 'error' as const, fetchedCount: jobs.length, lastSyncedAt: '', error: error instanceof Error ? error.message : String(error) } };
+    } finally { clearTimeout(timeout); }
+  }));
+  return { jobs: deduplicateJobs(results.flatMap(result => result.jobs)), portals: results.map(result => result.status) };
+}
