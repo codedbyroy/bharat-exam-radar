@@ -269,6 +269,22 @@ it('deduplicates retained jobs and preserves newer concurrent enrichment', () =>
   expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}], Date.parse('2026-12-06T11:30:00Z'))[0].vacancies).toBe(42);
 });
 
+it('preserves fresh populated fields when newer enrichment is empty', () => {
+  const [base] = parseHtmlToJobs('<a href="https://example.com/merge">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const old = {...base, dateModified: 'same', enrichedAt: '2026-12-06T12:00:00Z', lastDate: '', vacancies: 0, qualification: [], summary: 'Enriched'};
+  const fresh = {...base, dateModified: 'same', enrichedAt: '2026-12-06T11:00:00Z', lastDate: '2099-12-31', vacancies: 12, qualification: ['Graduate' as const]};
+  expect(mergeSyncedJobs([old], [fresh])[0]).toMatchObject({lastDate: fresh.lastDate, vacancies: 12, qualification: ['Graduate'], summary: 'Enriched'});
+});
+
+it('uses the Indian calendar date when computing deadline status', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-12-06T19:00:00Z'));
+    const [job] = parseHtmlToJobs('<a href="/job">Recruitment 2099 Last Date: 06/12/2026</a>', 'UPSC Latest', 'https://example.com');
+    expect(job.status).toBe('unverified');
+  } finally { vi.useRealTimers(); }
+});
+
 it.each(['Post-Graduate', 'Post Graduate', 'Postgraduate'])('recognizes %s without Graduate in both stages', async qualification => {
   const row = `<table><tr><td>Org</td><td><a href="/articles/test">Test Recruitment 2099</a></td><td>${qualification}</td><td>2099-12-31</td><td>Get Details</td></tr></table>`;
   expect(parseLatestTableRows(row)[0].qualification).toEqual(['Post-Graduate']);
