@@ -30,10 +30,10 @@ describe('portal aggregation', () => {
     expect(deduplicateJobs([job, { ...job, title: job.title.toUpperCase().replace(' - ', ' ') }, { ...job, organization: 'Other' }])).toHaveLength(2);
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
-    expect(getInitialPortalStatuses()).toHaveLength(13);
+    expect(getInitialPortalStatuses()).toHaveLength(20);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(html)).mockRejectedValue(new Error('offline')));
     const first = await syncAllPortals();
-    expect(first.portals.map(p => p.status)).toEqual(['ok', ...Array(12).fill('error')]);
+    expect(first.portals.map(p => p.status)).toEqual(['ok', ...Array(19).fill('error')]);
     const second = await syncAllPortals();
     expect(second.portals[0].status).toBe('cached');
     expect(second.jobs).toHaveLength(2);
@@ -42,7 +42,7 @@ describe('portal aggregation', () => {
 
 it('parses Bihar notices and rejects tenders and navigation', () => {
  const jobs = parseHtmlToJobs('<nav><a href="/n">Constable recruitment notice</a></nav><a href="/t">Constable recruitment tender</a><a href="/a">Constable recruitment advertisement 2026</a>', 'CSBC', 'https://csbc.bihar.gov.in/');
- expect(jobs).toHaveLength(1); expect(jobs[0]).toMatchObject({state:'Bihar', level:'state', category:'Police', examCenters:['Patna']});
+ expect(jobs).toHaveLength(1); expect(jobs[0]).toMatchObject({state:'Bihar', level:'state', category:'Police', examCenters:['Patna','Gaya','Muzaffarpur']});
 });
 
 it('classifies results and admit cards without claiming active vacancies', () => {
@@ -70,4 +70,10 @@ it('caps each portal at 60 higher-signal notices', () => {
   const jobs = parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com');
   expect(jobs).toHaveLength(60);
   expect(jobs.some(job => job.title === 'SSC Recruitment 2026 100 Posts')).toBe(true);
+});
+
+it('keeps national notices national on Bihar hub and classifies medical posts', () => {
+ const jobs = parseHtmlToJobs('<a href="/s">SSC Recruitment 2027 20 Posts</a><a href="/m">SHSB Nurse Recruitment 2027</a>', 'FreeJobAlert Bihar', 'https://www.freejobalert.com/');
+ expect(jobs[0]).toMatchObject({state:'All India',level:'national',category:'SSC'});
+ expect(jobs[1]).toMatchObject({state:'Bihar',category:'Medical'});
 });
