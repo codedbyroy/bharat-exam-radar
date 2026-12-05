@@ -30,7 +30,7 @@ export function statusMatches(job: Job, status: string, now = Date.now()): boole
  return normalizeStatus(job.status || '') === target
 }
 export function isExpired(job: Job, now = Date.now()): boolean { const today = new Date(now); today.setHours(0,0,0,0); const due = job.lastDate ? new Date(job.lastDate.slice(0,10) + 'T00:00:00').getTime() : NaN; return Number.isFinite(due) && due < today.getTime() }
-export function showUnexpired(job: Job, filters: Filters, now = Date.now()): boolean { return !filters.hideExpired || ['result','admit_card'].includes(normalizeStatus(filters.status)) || !isExpired(job, now) }
+export function showUnexpired(job: Job, filters: Filters, now = Date.now()): boolean { return !filters.hideExpired || ['result','admit_card'].includes(normalizeStatus(job.status || '')) || !isExpired(job, now) }
 export function activeJobCount(jobs: Job[], now = Date.now()): number { return jobs.filter(job => !['result','admit_card','expired','closed'].includes(normalizeStatus(job.status || '')) && !isExpired(job, now)).length }
 export function findTrendingJob(jobs: Job[], item: TrendingItem): Job | undefined { const normalize = (url?: string) => { try { const parsed = new URL(url || ''); if (!['http:', 'https:'].includes(parsed.protocol)) return ''; parsed.hash = ''; parsed.hostname = parsed.hostname.toLowerCase(); if (parsed.pathname !== '/') parsed.pathname = parsed.pathname.replace(/\/+$/, ''); return parsed.href } catch { return '' } }; const url = normalize(item.url); return url ? jobs.find(job => normalize(job.sourceUrl) === url) : undefined }
 export function updateJob(jobs: Job[], updated: Job): Job[] { return jobs.map(job => String(job.id) === String(updated.id) ? updated : job) }
