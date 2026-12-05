@@ -21,6 +21,10 @@ describe('portal aggregation', () => {
   it('recognizes official portal exam notices', () => {
     expect(parseHtmlToJobs('<a href="/exam">Civil Services Examination 2025</a>', 'UPSC Latest', 'https://upsc.gov.in/')[0].category).toBe('UPSC');
   });
+  it('uses placeholders when a notice title lacks eligibility details', () => {
+    const [job] = parseHtmlToJobs('<a href="/exam">Civil Services Examination 2025</a>', 'UPSC Latest', 'https://upsc.gov.in/');
+    expect(job).toMatchObject({ vacancies: 0, qualification: [], minAge: 0, maxAge: 0, startDate: '', lastDate: '', feeGeneral: '', feeReserved: '' });
+  });
   it('deduplicates normalized title and organization, retaining different organizations', () => {
     const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
     expect(deduplicateJobs([job, { ...job, title: job.title.toUpperCase().replace(' - ', ' ') }, { ...job, organization: 'Other' }])).toHaveLength(2);
