@@ -167,9 +167,9 @@ function qualificationsFromText(value: string): JobPosting['qualification'] {
     ['10th', /\b10th\b/i], ['12th', /\b12th\b/i],
     ['Graduate', /\b(?:any graduate|(?<!post[- ])(?<!post)graduate|b\.?sc\.?|ca|llb|mbbs)\b/i],
     ['Post-Graduate', /\b(?:post[ -]?graduate|m\.?sc\.?|mba)\b/i],
-    ['B.Tech', /\b(?:b\.?tech|b\.?e)\b/i], ['Diploma', /\b(?:diploma|iti)\b/i],
+    ['B.Tech', /\b(?:b\.?tech|bachelor of (?:engineering|technology))\b/i], ['Diploma', /\b(?:diploma|iti)\b/i],
   ];
-  return patterns.filter(([, pattern]) => pattern.test(value)).map(([name]) => name);
+  return patterns.filter(([name, pattern]) => pattern.test(value) || (name === 'B.Tech' && /\bB\.E\b\.?|\bBE(?=\s*\/\s*B\.?Tech\b)/.test(value))).map(([name]) => name);
 }
 
 export function parseLatestTableRows(html:string, portalName='FreeJobAlert', baseUrl='https://www.freejobalert.com/latest-notifications/'): JobPosting[] {
@@ -194,7 +194,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     job.shortName = job.organization;
     const rest = values.slice(offset + 2).filter(value => !/^(?:get details|click here|view)$/i.test(value));
     job.lastDate = rest.map(parseDate).find(Boolean) || '';
-    const qualification = rest.find(value => /10th|12th|graduate|b\.?tech|diploma|m\.?sc|b\.?sc|b\.?e\b|iti|\bca\b|mba|llb|mbbs/i.test(value)) || '';
+    const qualification = rest.find(value => qualificationsFromText(value).length > 0) || '';
     job.qualification = qualificationsFromText(qualification);
     const vacancy = rest.find(value => /^[\d,]+$/.test(value));
     if (vacancy) job.vacancies = Number(vacancy.replace(/,/g, ''));
@@ -228,11 +228,11 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     const old = previous.get(job.sourceUrl);
     if (!old) return job;
     const merged = {...job, id: old.id};
-    const newerEnrichment = Boolean(old.enrichedAt && ((syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt) || (job.dateModified === old.dateModified && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0))));
+    const newerEnrichment = Boolean(old.enrichedAt && ((syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt) || (Boolean(job.dateModified) && job.dateModified === old.dateModified && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0))));
     if (newerEnrichment || (old.dateModified ?? '') === (job.dateModified ?? '') || !job.dateModified) {
       if (old.enrichedAt) {
         if (old.organization?.trim()) merged.organization = old.organization;
-        if (old.postedAt?.trim()) merged.postedAt = old.postedAt;
+        if (old.postedAt?.trim() && (newerEnrichment || job.dateModified || !job.postedAt?.trim())) merged.postedAt = old.postedAt;
       }
       const keys = ['qualification', 'vacancies', 'summary', 'lastDate', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode', 'enrichedAt'] as const;
       for (const key of keys) {
@@ -303,9 +303,18 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
   const retained = jobs.filter(job => saved.bookmarks.includes(job.id) || !expired(job));
   const now = Date.now();
   const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card' && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= now).sort((a,b) => (enrichmentRetryAt.get(a.id) ?? 0) - (enrichmentRetryAt.get(b.id) ?? 0) || Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
+  const enrichmentDeadline = Date.now() + 12000;
   for (let i = 0; i < candidates.length; i += 2) {
     if (i && !process.env.VITEST) await new Promise(resolve => setTimeout(resolve, 350));
-    const enriched = await Promise.all(candidates.slice(i, i + 2).map(enrichJobDetail));
+    const remaining = enrichmentDeadline - Date.now();
+    if (remaining <= 0) break;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const enriched = await Promise.race([
+      Promise.all(candidates.slice(i, i + 2).map(enrichJobDetail)),
+      new Promise<null>(resolve => { timeout = setTimeout(() => resolve(null), remaining); }),
+    ]);
+    clearTimeout(timeout);
+    if (!enriched) break;
     for (let j = 0; j < enriched.length; j++) {
       const candidate = candidates[i + j];
       Object.assign(candidate, enriched[j]);
