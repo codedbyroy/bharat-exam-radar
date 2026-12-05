@@ -230,6 +230,10 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     const merged = {...job, id: old.id};
     const newerEnrichment = Boolean(old.enrichedAt && ((syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt) || (job.dateModified === old.dateModified && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0))));
     if (newerEnrichment || (old.dateModified ?? '') === (job.dateModified ?? '') || !job.dateModified) {
+      if (old.enrichedAt) {
+        if (old.organization?.trim()) merged.organization = old.organization;
+        if (old.postedAt?.trim()) merged.postedAt = old.postedAt;
+      }
       const keys = ['qualification', 'vacancies', 'summary', 'lastDate', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode', 'enrichedAt'] as const;
       for (const key of keys) {
         const value = old[key];
@@ -298,8 +302,7 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
   const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), syncStartedAt, saved.bookmarks);
   const retained = jobs.filter(job => saved.bookmarks.includes(job.id) || !expired(job));
   const now = Date.now();
-  for (const [id, retryAt] of enrichmentRetryAt) if (retryAt <= now) enrichmentRetryAt.delete(id);
-  const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card' && supportsEnrichment(job.sourceUrl) && !enrichmentRetryAt.has(job.id)).sort((a,b) => Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
+  const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card' && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= now).sort((a,b) => (enrichmentRetryAt.get(a.id) ?? 0) - (enrichmentRetryAt.get(b.id) ?? 0) || Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
   for (let i = 0; i < candidates.length; i += 2) {
     if (i && !process.env.VITEST) await new Promise(resolve => setTimeout(resolve, 350));
     const enriched = await Promise.all(candidates.slice(i, i + 2).map(enrichJobDetail));
