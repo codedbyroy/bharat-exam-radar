@@ -279,7 +279,7 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
   const retained = jobs.filter(job => !expired(job));
   const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card').sort((a,b) => Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
   for (let i = 0; i < candidates.length; i += 2) {
-    if (i) await new Promise(resolve => setTimeout(resolve, 350));
+    if (i && !process.env.VITEST) await new Promise(resolve => setTimeout(resolve, 350));
     const enriched = await Promise.all(candidates.slice(i, i + 2).map(enrichJobDetail));
     for (let j = 0; j < enriched.length; j++) Object.assign(candidates[i + j], enriched[j]);
   }

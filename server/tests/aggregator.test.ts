@@ -1,5 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, getTrendingItems, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
+
+beforeEach(() => {
+  for (const key of ['GROQ_API_KEY', 'GEMINI_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(key, '');
+});
+afterEach(() => vi.unstubAllEnvs());
 
 const html = `<ul><li><a href="/jobs/bpsc">BPSC Bihar Teacher Recruitment 2025 - 1,250 Posts</a></li>
 <li><a href="https://example.org/ssc">SSC CGL Recruitment 2025 500 Vacancies</a></li>
@@ -198,4 +203,38 @@ it('uses RSS descriptions for stage one summaries and deadlines', async () => {
     const result = await syncAllPortals();
     expect(result.jobs.find(job => job.sourceUrl === 'https://example.com/rss-clerk')).toMatchObject({summary:'Applications close. Last Date: 7 December 2099',lastDate:'2099-12-07'});
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('passes only JobPosting JSON-LD to the bounded core snippet', async () => {
+  const bridge = await import('../services/llmBridge.js');
+  const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValue(null);
+  const [job] = parseHtmlToJobs('<a href="/articles/core">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const graph = ['BreadcrumbList', 'NewsMediaOrganization', 'WebSite', 'FAQPage'].map(type => ({'@type': type, name: `NOISE_${type}`}));
+  graph.push({'@type': 'JobPosting', name: 'KEEP_JOB_POSTING'});
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<script type="application/ld+json">${JSON.stringify({'@graph': graph})}</script><table><tr><th>Eligibility</th><td>${'x'.repeat(2000)}</td></tr></table>`)));
+  try {
+    await enrichJobDetail(job);
+    const core = spy.mock.calls[0][0];
+    expect(core).toContain('KEEP_JOB_POSTING');
+    expect(core.length).toBeLessThanOrEqual(1600);
+    for (const type of ['BreadcrumbList', 'NewsMediaOrganization', 'WebSite', 'FAQPage']) expect(core).not.toContain(`NOISE_${type}`);
+  } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('merges fresh stage-one fields with nonempty old enriched fields', async () => {
+  const store = await import('../services/store.js');
+  const url = 'https://example.com/merge-priority';
+  const [base] = parseHtmlToJobs(`<a href="${url}">SSC Merge Recruitment 2099</a>`, 'FreeJobAlert RSS', 'https://www.freejobalert.com');
+  const old = {...base, id: 'retained-id', dateModified: 'same', enrichedAt: 'previous', lastDate: '', applyUrl: '', notificationUrl: 'https://official.gov.in/old.pdf'};
+  const saved = {jobs: [old], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/feed/')) return new Response(`<rss><channel><item><title>SSC Merge Recruitment 2099</title><link>${url}</link><updated>same</updated><description>Last Date: 7 December 2099</description></item></channel></rss>`);
+    throw new Error('offline');
+  }));
+  try {
+    const result = await syncAllPortals();
+    expect(result.jobs.find(job => job.sourceUrl === url)).toMatchObject({id: 'retained-id', lastDate: '2099-12-07', enrichedAt: 'previous', notificationUrl: 'https://official.gov.in/old.pdf'});
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });

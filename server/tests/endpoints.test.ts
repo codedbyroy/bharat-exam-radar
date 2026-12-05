@@ -1,5 +1,10 @@
-import { expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parse } from 'node:querystring'
+
+beforeEach(() => {
+  for (const key of ['GROQ_API_KEY', 'GEMINI_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(key, '');
+});
+afterEach(() => vi.unstubAllEnvs());
 
 const state = vi.hoisted(() => ({ jobs: [] as any[], bookmarks: [] as string[], portalStatuses: [] as any[] }))
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<void>>())
