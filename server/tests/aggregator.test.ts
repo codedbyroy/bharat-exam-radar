@@ -13,6 +13,11 @@ describe('portal aggregation', () => {
     expect(jobs[0]).toMatchObject({ state: 'Bihar', level: 'state', category: 'Teaching', vacancies: 1250, applyUrl: 'https://example.com/jobs/bpsc' });
     expect(jobs[1]).toMatchObject({ state: 'All India', level: 'national', category: 'SSC', vacancies: 500 });
   });
+  it('filters navigation and boilerplate while retaining postings', () => {
+    const links = ['FreeJobAlert.Com', 'Register for Job Alerts', 'All India Govt Jobs', '8th pass govt jobs', 'Admit Cards | Results', 'Home', 'Contact', 'SSC CGL Recruitment 2025', 'BPSC Teacher Admit Card 2025'];
+    const markup = links.map((title, i) => `<a href="/link${i}">${title}</a>`).join('') + '<nav><a href="/menu">SSC Exam Notifications</a></nav>';
+    expect(parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com').map(job => job.title)).toEqual(links.slice(-2));
+  });
   it('recognizes official portal exam notices', () => {
     expect(parseHtmlToJobs('<a href="/exam">Civil Services Examination 2025</a>', 'UPSC Latest', 'https://upsc.gov.in/')[0].category).toBe('UPSC');
   });
