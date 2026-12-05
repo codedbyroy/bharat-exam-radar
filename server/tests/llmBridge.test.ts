@@ -13,3 +13,38 @@ it('returns null with no configured providers', async () => {
   for (const key of ['GROQ_API_KEY','GEMINI_API_KEY','CEREBRAS_API_KEY','OPENROUTER_API_KEY']) vi.stubEnv(key,'');
   expect(await extractWithFreeLlmBridge('',{title:'',url:'https://example.com'})).toBeNull();
 });
+
+it('routes a government PDF to Gemini with a schema and normalizes partial fields', async () => {
+ vi.stubEnv('GEMINI_API_KEY','secret-gemini'); vi.stubEnv('GROQ_API_KEY','secret-groq'); vi.stubEnv('GEMINI_MODEL','custom-model');
+ const fetchMock=vi.fn().mockResolvedValueOnce(new Response('pdf',{headers:{'content-type':'application/pdf','content-length':'3'}})).mockResolvedValueOnce(Response.json({candidates:[{content:{parts:[{text:JSON.stringify({title:'Test',qualification:['BE','M.Sc','10+2','ITI','BA'],lastDate:'2025-02-30',officialApplyUrl:'https://facebook.com/page',minAge:null})}]}}]}));
+ vi.stubGlobal('fetch',fetchMock);
+ const result=await extractWithFreeLlmBridge('text',{title:'Test',url:'https://example.com',pdfUrl:'https://example.gov.in/notice.pdf'});
+ expect(result).toMatchObject({title:'Test',qualification:['B.Tech','Post-Graduate','12th','Diploma','Graduate'],lastDate:'',officialApplyUrl:'',minAge:0});
+ expect(fetchMock.mock.calls[1][0]).toContain('/custom-model:generateContent');
+ const body=JSON.parse(fetchMock.mock.calls[1][1].body);
+ expect(body.generationConfig.responseSchema.properties.qualification).toBeDefined();
+ expect(body.contents[0].parts[1].inline_data.mime_type).toBe('application/pdf');
+});
+
+it('trims HTML, retries Groq models and uses OpenRouter as last resort', async () => {
+ vi.stubEnv('GROQ_API_KEY','key'); vi.stubEnv('GEMINI_API_KEY',''); vi.stubEnv('CEREBRAS_API_KEY',''); vi.stubEnv('OPENROUTER_API_KEY','key2');
+ vi.resetModules();
+ const {extractWithFreeLlmBridge:extract}=await import('../services/llmBridge.js');
+ const fetchMock=vi.fn().mockResolvedValueOnce(new Response('key',{status:500})).mockResolvedValueOnce(new Response('key',{status:503})).mockResolvedValueOnce(Response.json({choices:[{message:{content:'{"title":"ok"}'}}]}));
+ const warn=vi.spyOn(console,'warn').mockImplementation(()=>{}); vi.stubGlobal('fetch',fetchMock);
+ try {
+  expect((await extract('z'.repeat(5000),{title:'',url:''}))?.title).toBe('ok');
+  const requests=fetchMock.mock.calls.map(call=>JSON.parse(call[1].body));
+  expect(requests.map(body=>body.model)).toEqual(['openai/gpt-oss-20b','qwen/qwen3.8-27b','openrouter/free']);
+  expect(requests[0].messages[0].content.match(/z+$/)?.[0]).toHaveLength(1600);
+  expect(JSON.stringify(warn.mock.calls)).not.toContain('key');
+ } finally { warn.mockRestore() }
+});
+
+it('skips providers during Retry-After cooldown', async () => {
+ vi.resetModules(); vi.useFakeTimers();
+ vi.stubEnv('GROQ_API_KEY','key'); vi.stubEnv('GEMINI_API_KEY',''); vi.stubEnv('CEREBRAS_API_KEY',''); vi.stubEnv('OPENROUTER_API_KEY','');
+ const {extractWithFreeLlmBridge:extract}=await import('../services/llmBridge.js');
+ const fetchMock=vi.fn().mockResolvedValue(new Response('',{status:429,headers:{'retry-after':'10'}})); vi.stubGlobal('fetch',fetchMock);
+ try { await extract('',{title:'',url:''}); await extract('',{title:'',url:''}); expect(fetchMock).toHaveBeenCalledTimes(1); vi.advanceTimersByTime(10001); await extract('',{title:'',url:''}); expect(fetchMock).toHaveBeenCalledTimes(2); } finally { vi.useRealTimers() }
+});
