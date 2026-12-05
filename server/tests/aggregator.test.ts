@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { deduplicateJobs, getInitialPortalStatuses, parseHtmlToJobs, syncAllPortals } from '../services/aggregator.js';
+import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, parseHtmlToJobs, syncAllPortals } from '../services/aggregator.js';
 
 const html = `<ul><li><a href="/jobs/bpsc">BPSC Bihar Teacher Recruitment 2025 - 1,250 Posts</a></li>
 <li><a href="https://example.org/ssc">SSC CGL Recruitment 2025 500 Vacancies</a></li>
@@ -76,4 +76,35 @@ it('keeps national notices national on Bihar hub and classifies medical posts', 
  const jobs = parseHtmlToJobs('<a href="/s">SSC Recruitment 2027 20 Posts</a><a href="/m">SHSB Nurse Recruitment 2027</a>', 'FreeJobAlert Bihar', 'https://www.freejobalert.com/');
  expect(jobs[0]).toMatchObject({state:'All India',level:'national',category:'SSC'});
  expect(jobs[1]).toMatchObject({state:'Bihar',category:'Medical'});
+});
+
+
+it('cleans concatenated repeated titles and validates dates and status', () => {
+  expect(cleanTitle('DM Khagaria Vacancy 2026 - 48 PostsDM Khagaria Vacancy 2026 - 48 Posts')).toBe('DM Khagaria Vacancy 2026 - 48 Posts');
+  expect(cleanTitle('Vacancy 2026Collectorate 48 Posts')).toBe('Vacancy 2026 Collectorate 48 Posts');
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+  try {
+    const markup = ['22/06/2026', '23-06-2026', '15/05/2026', '31/02/2026'].map((date, i) => `<a href="/${i}">SSC Recruitment ${i} Last Date : ${date}</a>`).join('') + '<a href="/result">SSC CGL Result Last Date : 01/01/2025</a>';
+    const jobs = parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com');
+    expect(jobs.map(j => [j.lastDate, j.status])).toEqual([['2026-06-22', 'closing_soon'], ['2026-06-23', 'active'], ['', 'unverified'], ['2025-01-01', 'result']]);
+    expect(Date.parse(jobs[0].postedAt)).toBeGreaterThan(Date.parse(jobs[1].postedAt));
+  } finally { vi.useRealTimers(); }
+});
+
+it('enriches article structured data, tables and official links', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `<script type="application/ld+json">{"@type":"JobPosting","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission"}}</script>
+  <table><tr><th colspan="2">Important Dates</th></tr><tr><td>Start Date</td><td>01/06/2026</td></tr><tr><td>Last Date</td><td>30-06-2026</td></tr></table>
+  <table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>48</td></tr></table>
+  <table><tr><th>Application Fee</th></tr><tr><td>General</td><td>500</td></tr><tr><td>SC/ST</td><td>250</td></tr></table>
+  <table><tr><th>Selection Process</th></tr><tr><td><ul><li>Written exam</li><li>Interview</li></ul></td></tr></table>
+  <p>Age Limit: 18 - 37 Years. Qualification: 12th, Diploma</p>
+  <table><tr><th>Important Links</th></tr><tr><td>Apply Online</td><td><a href="https://official.gov.in/apply">Click Here</a></td></tr><tr><td>Notification</td><td><a href="https://official.gov.in/notice.pdf">Download</a></td></tr></table>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result).toMatchObject({organization:'Commission', summary:'Apply today', postedAt:'2026-01-01T00:00:00.000Z', startDate:'2026-06-01', lastDate:'2026-06-30', vacancies:48, feeGeneral:'500', feeReserved:'250', minAge:18, maxAge:37, qualification:['12th','Diploma'], selectionProcess:['Written exam','Interview'], applyUrl:'https://official.gov.in/apply', notificationUrl:'https://official.gov.in/notice.pdf'});
+    expect(result.importantDates).toHaveLength(2);
+  } finally { vi.unstubAllGlobals(); }
 });
