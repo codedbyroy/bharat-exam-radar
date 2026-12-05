@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { parse } from 'node:querystring'
 
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<void>>())
 vi.mock('express', () => {
@@ -21,4 +22,19 @@ it('returns no seed records from empty store endpoints', async () => {
  expect(json.mock.lastCall?.[0].states).toEqual([])
  expect(json.mock.lastCall?.[0].facets.category).toEqual({})
  expect(next).not.toHaveBeenCalled()
+})
+
+it('accepts repeated and comma-separated category parameters in requests', async () => {
+ const filter = await import('../services/filterEngine.js')
+ const spy = vi.spyOn(filter, 'filterJobs')
+ try {
+  for (const query of ['category=SSC&category=UPSC', 'category=SSC,%20UPSC,,', 'targetCategories=SSC&targetCategories=UPSC', 'targetCategories=SSC,%20UPSC']) {
+   const json = vi.fn()
+   const next = vi.fn()
+   await handlers.get('/api/jobs')!({ query: parse(query) }, { json }, next)
+   expect(next).not.toHaveBeenCalled()
+   expect(json).toHaveBeenCalled()
+   expect(spy.mock.lastCall?.[1].categories).toEqual(['SSC', 'UPSC'])
+  }
+ } finally { spy.mockRestore() }
 })
