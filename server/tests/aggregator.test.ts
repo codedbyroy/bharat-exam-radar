@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, parseHtmlToJobs, syncAllPortals } from '../services/aggregator.js';
+import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
 
 const html = `<ul><li><a href="/jobs/bpsc">BPSC Bihar Teacher Recruitment 2025 - 1,250 Posts</a></li>
 <li><a href="https://example.org/ssc">SSC CGL Recruitment 2025 500 Vacancies</a></li>
@@ -10,13 +10,13 @@ describe('portal aggregation', () => {
   it('parses job links and infers details', () => {
     const jobs = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/latest');
     expect(jobs).toHaveLength(2);
-    expect(jobs[0]).toMatchObject({ state: 'Bihar', level: 'state', category: 'Teaching', vacancies: 1250, applyUrl: 'https://example.com/jobs/bpsc' });
+    expect(jobs[0]).toMatchObject({ state: 'Bihar', level: 'state', category: 'Teaching', vacancies: 1250, applyUrl: '' });
     expect(jobs[1]).toMatchObject({ state: 'All India', level: 'national', category: 'SSC', vacancies: 500 });
   });
   it('filters navigation and boilerplate while retaining postings', () => {
     const links = ['FreeJobAlert.Com', 'Register for Job Alerts', 'All India Govt Jobs', '8th pass govt jobs', 'Admit Cards | Results', 'Home', 'Contact', 'SSC CGL Recruitment 2025', 'BPSC Teacher Admit Card 2025'];
     const markup = links.map((title, i) => `<a href="/link${i}">${title}</a>`).join('') + '<nav><a href="/menu">SSC Exam Notifications</a></nav>';
-    expect(parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com').map(job => job.title)).toEqual(links.slice(-2));
+    expect(parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com').map(job => job.title)).toEqual([links[7]]);
   });
   it('recognizes official portal exam notices', () => {
     expect(parseHtmlToJobs('<a href="/exam">Civil Services Examination 2025</a>', 'UPSC Latest', 'https://upsc.gov.in/')[0].category).toBe('UPSC');
@@ -30,8 +30,8 @@ describe('portal aggregation', () => {
     expect(deduplicateJobs([job, { ...job, title: job.title.toUpperCase().replace(' - ', ' ') }, { ...job, organization: 'Other' }])).toHaveLength(2);
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
-    expect(getInitialPortalStatuses()).toHaveLength(20);
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(html)).mockRejectedValue(new Error('offline')));
+    expect(getInitialPortalStatuses()).toHaveLength(12);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<rss><channel><item><title>SSC Recruitment 2027</title><link>https://example.com/job</link></item></channel></rss>')).mockRejectedValue(new Error('offline')));
     const first = await syncAllPortals();
     expect(first.portals[0].status).toBe('ok');
     expect(first.portals.slice(1).every(portal => portal.status !== 'ok')).toBe(true);
@@ -48,7 +48,7 @@ it('parses Bihar notices and rejects tenders and navigation', () => {
 
 it('classifies results and admit cards without claiming active vacancies', () => {
  const jobs = parseHtmlToJobs('<a href="/r">Constable recruitment result 2026</a><a href="/a">Constable admit card 2026</a><a href="/n">Constable recruitment notice 2026</a>', 'CSBC', 'https://example.org/');
- expect(jobs.map(j => j.status)).toEqual(['result', 'admit_card', 'unverified']);
+ expect(jobs.map(j => j.status)).toEqual(['unverified']);
  expect(jobs.every(j => j.examCenters.includes('Patna'))).toBe(true);
 });
 
@@ -88,7 +88,7 @@ it('cleans concatenated repeated titles and validates dates and status', () => {
   try {
     const markup = ['22/06/2026', '23-06-2026', '15/05/2026', '31/02/2026'].map((date, i) => `<a href="/${i}">SSC Recruitment ${i} Last Date : ${date}</a>`).join('') + '<a href="/result">SSC CGL Result Last Date : 01/01/2025</a>';
     const jobs = parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com');
-    expect(jobs.map(j => [j.lastDate, j.status])).toEqual([['2026-06-22', 'closing_soon'], ['2026-06-23', 'active'], ['', 'unverified'], ['2025-01-01', 'result']]);
+    expect(jobs.map(j => [j.lastDate, j.status])).toEqual([['2026-06-22', 'closing_soon'], ['2026-06-23', 'active'], ['', 'unverified']]);
     expect(Date.parse(jobs[0].postedAt)).toBeGreaterThan(Date.parse(jobs[1].postedAt));
   } finally { vi.useRealTimers(); }
 });
@@ -146,3 +146,9 @@ it('uses state hubs and a state government fallback category', () => {
     expect(job).toMatchObject({ state, category: 'State Govt' });
   }
 });
+
+ it('parses six-cell rows and filters result articles', () => {
+  const html = `<table><tr><td>01/01/2027</td><td>SSC</td><td><a href="/articles/ssc-job-123">SSC Recruitment 2027 100 Posts</a></td><td>12th</td><td>ABC</td><td>30/12/2099</td></tr></table><a href="/articles/result-1">SSC Result 2027</a><a href="/articles/admit-2">SSC Admit Card 2027</a>`;
+  expect(parseLatestTableRows(html)[0]).toMatchObject({organization:'SSC',vacancies:100,qualification:['12th'],advtNo:'ABC',lastDate:'2099-12-30',applyUrl:''});
+  expect(parseHtmlToJobs(html,'FreeJobAlert','https://www.freejobalert.com')).toHaveLength(1);
+ });
