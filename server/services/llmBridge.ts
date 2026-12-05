@@ -43,7 +43,7 @@ function normalize(value:unknown):LlmExtractedJob|null {
 const strSchema={type:'STRING'};
 const pairSchema=(field:string)=>({type:'ARRAY',items:{type:'OBJECT',properties:{label:strSchema,[field]:strSchema},required:['label',field]}});
 const responseSchema={type:'OBJECT',properties:{isNewJob:{type:'BOOLEAN'},title:strSchema,organization:strSchema,level:{type:'STRING',enum:['national','state']},state:strSchema,category:{type:'STRING',enum:categories},summary:strSchema,lastDate:strSchema,examDate:strSchema,qualification:{type:'ARRAY',items:{type:'STRING',enum:qualifications}},minAge:{type:'NUMBER'},maxAge:{type:'NUMBER'},vacancies:{type:'NUMBER'},importantDates:pairSchema('date'),vacancyBreakdown:pairSchema('value'),fees:pairSchema('value'),selectionProcess:{type:'ARRAY',items:strSchema},officialApplyUrl:strSchema,officialNotificationPdf:strSchema,officialSiteUrl:strSchema},required:['isNewJob','title','organization','level','state','category','summary','lastDate','qualification','minAge','maxAge','vacancies','importantDates','vacancyBreakdown','fees','selectionProcess']};
-export async function extractWithFreeLlmBridge(snippet:string, context:{title:string;url:string;pdfUrl?:string}):Promise<LlmExtractedJob|null> {
+export async function extractWithFreeLlmBridge(snippet:string, context:{title:string;url:string;pdfUrl?:string}, signal?:AbortSignal):Promise<LlmExtractedJob|null> {
   const prompt = `Extract recruitment facts as JSON only. Use empty strings, arrays or zero for unknown values; never invent facts. Fields: isNewJob, title, organization, level (national or state), state, category (${categories.join(', ')}), summary, lastDate, examDate, qualification (${qualifications.join(', ')}), minAge, maxAge, vacancies, importantDates [{label,date}], vacancyBreakdown [{label,value}], fees [{label,value}], selectionProcess, officialApplyUrl, officialNotificationPdf, officialSiteUrl. Source: ${context.title.slice(0,300)} ${context.url.slice(0,500)}\n${snippet.slice(0,1600)}`;
   const groq={name:'groq',key:process.env.GROQ_API_KEY,url:'https://api.groq.com/openai/v1/chat/completions',models:['openai/gpt-oss-20b','qwen/qwen3.8-27b']};
   const gemini={name:'gemini',key:process.env.GEMINI_API_KEY,url:`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite')}:generateContent`,models:['gemini']};
@@ -51,13 +51,15 @@ export async function extractWithFreeLlmBridge(snippet:string, context:{title:st
   for (const provider of providers) {
     if (!provider.key || (cooldowns.get(provider.name) ?? 0)>Date.now()) continue;
     for (const model of provider.models) {
+      if (signal?.aborted) return null;
       try {
         const parts:Record<string,unknown>[]=[{text:prompt}];
         if (provider.name==='gemini' && context.pdfUrl) {
           try {
             const pdfUrl=new URL(context.pdfUrl);
             if (pdfUrl.protocol==='https:' && /(?:^|\.)gov\.in$/i.test(pdfUrl.hostname)) {
-              const pdf=await fetch(pdfUrl,{signal:AbortSignal.timeout(10000),redirect:'error'});
+              const pdfTimeout=AbortSignal.timeout(10000);
+              const pdf=await fetch(pdfUrl,{signal:signal ? AbortSignal.any([pdfTimeout,signal]) : pdfTimeout,redirect:'error'});
               const length=Number(pdf.headers.get('content-length') || 0);
               if (pdf.ok && length<=5_000_000 && /application\/pdf/i.test(pdf.headers.get('content-type') || '') && pdf.body) {
                 const reader = pdf.body.getReader();
@@ -78,7 +80,9 @@ export async function extractWithFreeLlmBridge(snippet:string, context:{title:st
           } catch { /* Continue with text. */ }
         }
         const isGemini=provider.name==='gemini';
-        const response=await fetch(provider.url,{method:'POST',signal:AbortSignal.timeout(15000),headers:{'Content-Type':'application/json',...(isGemini?{'x-goog-api-key':provider.key}:{Authorization:`Bearer ${provider.key}`})},body:JSON.stringify(isGemini?{contents:[{parts}],generationConfig:{responseMimeType:'application/json',responseSchema}}:{model,messages:[{role:'user',content:prompt}],response_format:{type:'json_object'}})});
+        if (signal?.aborted) return null;
+        const llmTimeout=AbortSignal.timeout(15000);
+        const response=await fetch(provider.url,{method:'POST',signal:signal ? AbortSignal.any([llmTimeout,signal]) : llmTimeout,headers:{'Content-Type':'application/json',...(isGemini?{'x-goog-api-key':provider.key}:{Authorization:`Bearer ${provider.key}`})},body:JSON.stringify(isGemini?{contents:[{parts}],generationConfig:{responseMimeType:'application/json',responseSchema}}:{model,messages:[{role:'user',content:prompt}],response_format:{type:'json_object'}})});
         if (!response.ok) {
           console.warn(`LLM provider ${provider.name} returned HTTP ${response.status}`);
           if (response.status===429) { const header=response.headers.get('retry-after'); const seconds=header ? Number(header) : NaN; const until=header && !Number.isFinite(seconds) ? Date.parse(header) : Date.now()+(Number.isFinite(seconds) && seconds>=0 ? seconds*1000 : 60000); cooldowns.set(provider.name,Number.isFinite(until) ? Math.max(Date.now(),until) : Date.now()+60000); break; }

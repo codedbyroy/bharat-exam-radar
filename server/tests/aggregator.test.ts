@@ -106,6 +106,21 @@ it('cleans concatenated repeated titles and validates dates and status', () => {
   } finally { vi.useRealTimers(); }
 });
 
+it('cancels a pending enrichment fetch when the deadline signal aborts', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/cancel">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const controller = new AbortController();
+  let cancelled = false;
+  vi.stubGlobal('fetch', vi.fn((_url, options: RequestInit) => new Promise((_resolve, reject) => {
+    options.signal!.addEventListener('abort', () => { cancelled = true; reject(new Error('aborted')); });
+  })));
+  try {
+    const pending = enrichJobDetail(job, controller.signal);
+    controller.abort();
+    expect(await pending).toEqual(job);
+    expect(cancelled).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('enriches article structured data, tables and official links', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   const page = `<script type="application/ld+json">{"@type":"JobPosting","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission"}}</script>
