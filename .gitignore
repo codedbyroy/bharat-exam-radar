@@ -1,0 +1,11 @@
+.worktrees/
+.DS_Store
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+dist/
+build/
+__pycache__/
+.venv/
