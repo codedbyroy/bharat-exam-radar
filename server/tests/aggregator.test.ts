@@ -125,15 +125,17 @@ it('enriches article structured data, tables and official links', async () => {
 
 it('reads short trending keys', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
-    if (String(input).includes('trending.json')) return new Response(JSON.stringify([{ t: 'Unique Trending Recruitment 2027', u: 'https://official.gov.in/trending' }]));
+    if (String(input).includes('trending.json')) return new Response(JSON.stringify([{ t: 'Unique Trending Recruitment 2027', u: 'https://official.gov.in/trending', v: 42 }]));
     throw new Error('offline');
   }));
   try {
     const result = await syncAllPortals();
-    expect(result.trending).toEqual([{title:'Unique Trending Recruitment 2027',url:'https://official.gov.in/trending'}]);
+    expect(result.trending).toEqual([{title:'Unique Trending Recruitment 2027',url:'https://official.gov.in/trending',views:42}]);
     expect(getTrendingItems()).toEqual(result.trending);
+    const {readStore} = await import('../services/store.js');
+    expect((await readStore()).jobs).toEqual(expect.arrayContaining([expect.objectContaining({sourceUrl:'https://official.gov.in/trending', isTrending:true, trendingScore:42})]));
     expect(result.portals.find(portal => portal.id === 'free-job-alert-trending')).toMatchObject({ status: 'ok', fetchedCount: 1 });
-    expect(result.jobs).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Unique Trending Recruitment 2027', sourceUrl: 'https://official.gov.in/trending' })]));
+    expect(result.jobs).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Unique Trending Recruitment 2027', sourceUrl: 'https://official.gov.in/trending', isTrending: true, trendingScore: 42 })]));
   } finally { vi.unstubAllGlobals(); }
 });
 
@@ -266,7 +268,8 @@ it('deduplicates retained jobs and preserves newer concurrent enrichment', () =>
   const fresh = {...base, dateModified: 'same', enrichedAt: '2026-12-06T11:00:00Z', vacancies: 10};
   const duplicate = {...base, id: 'duplicate', sourceUrl: 'https://example.com/b'};
   expect(mergeSyncedJobs([old, duplicate], [fresh])).toMatchObject([{id: 'stable', vacancies: 42, enrichedAt: old.enrichedAt}]);
-  expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}], Date.parse('2026-12-06T11:30:00Z'))[0].vacancies).toBe(42);
+  expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}], Date.parse('2026-12-06T11:30:00Z'))[0].vacancies).toBe(10);
+  expect(mergeSyncedJobs([{...old, dateModified: undefined}], [{...fresh, dateModified: 'changed'}])[0]).toMatchObject({vacancies: 10, enrichedAt: fresh.enrichedAt});
 });
 
 it('preserves fresh populated fields when newer enrichment is empty', () => {

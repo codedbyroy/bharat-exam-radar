@@ -59,7 +59,21 @@ export async function extractWithFreeLlmBridge(snippet:string, context:{title:st
             if (pdfUrl.protocol==='https:' && /(?:^|\.)gov\.in$/i.test(pdfUrl.hostname)) {
               const pdf=await fetch(pdfUrl,{signal:AbortSignal.timeout(10000),redirect:'error'});
               const length=Number(pdf.headers.get('content-length') || 0);
-              if (pdf.ok && length>0 && length<=5_000_000 && /application\/pdf/i.test(pdf.headers.get('content-type') || '')) { const bytes=await pdf.arrayBuffer(); if (bytes.byteLength<=5_000_000) parts.push({inline_data:{mime_type:'application/pdf',data:Buffer.from(bytes).toString('base64')}}); }
+              if (pdf.ok && length<=5_000_000 && /application\/pdf/i.test(pdf.headers.get('content-type') || '') && pdf.body) {
+                const reader = pdf.body.getReader();
+                const chunks: Uint8Array[] = [];
+                let size = 0;
+                try {
+                  while (true) {
+                    const {done, value} = await reader.read();
+                    if (done) break;
+                    size += value.byteLength;
+                    if (size > 5_000_000) { await reader.cancel(); break; }
+                    chunks.push(value);
+                  }
+                  if (size <= 5_000_000) parts.push({inline_data:{mime_type:'application/pdf',data:Buffer.concat(chunks).toString('base64')}});
+                } finally { reader.releaseLock(); }
+              }
             }
           } catch { /* Continue with text. */ }
         }

@@ -83,6 +83,9 @@ it('counts active notices and applies the expired toggle', () => {
  const now = new Date(2026, 11, 6, 12).getTime()
  const expired = { ...job, lastDate: '2026-12-05' }
  expect(activeJobCount([job, { ...job, lastDate: '2026-12-06' }, expired, { ...job, status: 'result' }, { ...job, status: 'admit_card' }, { ...job, status: 'expired' }], now)).toBe(2)
+ expect(showUnexpired({ ...job, status: ' CLOSED ' }, defaultFilters, now)).toBe(false)
+ expect(showUnexpired({ ...job, status: 'expired' }, defaultFilters, now)).toBe(false)
+ expect(showUnexpired({ ...job, status: 'closed' }, { ...defaultFilters, hideExpired: false }, now)).toBe(true)
  expect(showUnexpired(expired, defaultFilters, now)).toBe(false)
  expect(showUnexpired(expired, { ...defaultFilters, hideExpired: false }, now)).toBe(true)
  expect(showUnexpired({ ...expired, status: 'result' }, defaultFilters, now)).toBe(true)
