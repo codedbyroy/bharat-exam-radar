@@ -45,13 +45,32 @@ const categories: [RegExp, ExamCategory, string][] = [
 
 const day = 86400000;
 
+const datePattern = /\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{4}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})\b/i;
+
 function parseDate(value: string): string {
-  const match = value.match(/\b(\d{1,2})[/-](\d{1,2})[/-](\d{4})\b/);
+  const match = value.match(datePattern)?.[0];
   if (!match) return '';
-  const [, d, m, y] = match;
-  const iso = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+  let year: number, month: number, dayOfMonth: number;
+  const numeric = match.match(/^(\d{1,4})[/-](\d{1,2})[/-](\d{1,4})$/);
+  if (numeric) {
+    if (numeric[1].length === 4) [year, month, dayOfMonth] = numeric.slice(1).map(Number);
+    else [dayOfMonth, month, year] = numeric.slice(1).map(Number);
+  } else {
+    const parts = match.replace(',', '').split(/\s+/);
+    const months = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+    const monthFirst = /^[a-z]/i.test(parts[0]);
+    month = months.indexOf(parts[monthFirst ? 0 : 1].slice(0, 3).toLowerCase()) + 1;
+    dayOfMonth = Number(parts[monthFirst ? 1 : 0]);
+    year = Number(parts[2]);
+  }
+  const iso = `${year}-${String(month).padStart(2, '0')}-${String(dayOfMonth).padStart(2, '0')}`;
   const date = new Date(`${iso}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : '';
+}
+
+function deadline(value: string): string {
+  const text = value.match(/(?:last|closing|end) date(?: to apply(?: online)?)?\s*:?\s*[^\n.]{0,80}/i)?.[0] ?? '';
+  return parseDate(text);
 }
 
 function daysLeft(date: string): number | undefined {
@@ -92,7 +111,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
   const selector = /freejobalert/i.test(portalName) ? 'table a[href], article a[href], main a[href], a[href]' : /^(?:BPSC|BSSC|CSBC|BPSSC|BTSC|SHSB|BELTRON)$/i.test(portalName) ? 'table a[href], li a[href], p a[href], a[href]' : 'a[href]';
   $(selector).each((_, element) => {
     const rawTitle = $(element).text().replace(/\s+/g, ' ').trim();
-    const lastDate = parseDate(rawTitle.match(/last date\s*:\s*\d{1,2}[/-]\d{1,2}[/-]\d{4}/i)?.[0] ?? '');
+    const lastDate = deadline(rawTitle);
     const title = cleanTitle(rawTitle);
     const href = $(element).attr('href')?.trim();
     if (!href || title.length < 12 || /^(?:#|javascript:|mailto:|tel:)/i.test(href)) return;
@@ -122,7 +141,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
       examCenters: ({'All India':['Delhi NCR','Patna','Lucknow','Jaipur','Mumbai','Bengaluru','Chennai','Kolkata','Hyderabad','Bhopal','Chandigarh','Guwahati'],Bihar:['Patna','Gaya','Muzaffarpur'],'Uttar Pradesh':['Lucknow','Prayagraj','Kanpur'],Maharashtra:['Mumbai','Pune','Nagpur'],Rajasthan:['Jaipur','Jodhpur'],Delhi:['Delhi NCR'],'Madhya Pradesh':['Bhopal','Indore']} as Record<string,string[]>)[state] ?? [], postingLocations: [], status: /\b(?:answer key|admit card|hall ticket|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
-      sourcePortal: portalName, sourceUrl: url.href, summary: '', selectionProcess: [], postedAt: new Date(Date.now() - jobs.length).toISOString() });
+      sourcePortal: portalName, sourceUrl: url.href, summary: `${organization} published ${title}.${lastDate ? ` The application deadline is ${lastDate}.` : ''}`,  selectionProcess: [], postedAt: new Date(Date.now() - jobs.length).toISOString() });
     updateStatus(jobs[jobs.length - 1]);
     if (expired(jobs[jobs.length - 1])) jobs.pop();
   });
@@ -139,20 +158,28 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
   const jobs:JobPosting[] = [];
   $('tr').each((_, row) => {
     const cells = $(row).children('td').toArray();
-    if (cells.length !== 6) return;
+    if (cells.length < 5 || cells.length > 7) return;
     const anchor = $(row).find('a[href*="/articles/"]').first();
     const href = anchor.attr('href');
     if (!href) return;
-    const title = $(cells[2]).text().replace(/\s+/g,' ').trim() || anchor.text().trim();
+    const values = cells.map(cell => $(cell).text().replace(/\s+/g, ' ').trim());
+    const hasLeadingDate = Boolean(parseDate(values[0]));
+    const offset = hasLeadingDate ? 1 : 0;
+    const title = values[offset + 1] || anchor.text().trim();
     const markup = cheerio.load('<a></a>'); markup('a').attr('href',href).text(title);
     const job = parseHtmlToJobs(markup.html(),portalName,baseUrl)[0];
     if (!job) return;
-    job.organization = $(cells[1]).text().trim() || job.organization;
+    job.organization = values[offset] || job.organization;
     job.shortName = job.organization;
-    job.lastDate = parseDate($(cells[5]).text());
-    job.advtNo = $(cells[4]).text().trim();
-    const qualification = $(cells[3]).text();
+    const rest = values.slice(offset + 2).filter(value => !/^(?:get details|click here|view)$/i.test(value));
+    job.lastDate = rest.map(parseDate).find(Boolean) || '';
+    const qualification = rest.find(value => /10th|12th|graduate|b\.tech|diploma/i.test(value)) || '';
     job.qualification = (['10th','12th','Graduate','Post-Graduate','B.Tech','Diploma'] as const).filter(q => qualification.toLowerCase().includes(q.toLowerCase()));
+    const vacancy = rest.find(value => /^[\d,]+$/.test(value));
+    if (vacancy) job.vacancies = Number(vacancy.replace(/,/g, ''));
+    if (cells.length === 6 && hasLeadingDate && !/^(?:get details|click here|view)$/i.test(values[5])) job.advtNo = values[4];
+    const facts = [job.vacancies ? `${job.vacancies} vacancies` : '', qualification ? `qualification: ${qualification}` : ''].filter(Boolean);
+    job.summary = `${job.organization} published ${job.title}.${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).length ? ` ${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).join('; ')}.` : ''}`;
     updateStatus(job); if (!expired(job)) jobs.push(job);
   });
   return jobs;
@@ -173,7 +200,7 @@ export function getInitialPortalStatuses(): PortalStatus[] {
   return portals.map(portal => ({ ...portal, status: 'cached', fetchedCount: 0, lastSyncedAt: '' }));
 }
 
-export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[] }> {
+export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
   const saved = await readStore();
   const results = await Promise.all(portals.map(async portal => {
     const controller = new AbortController();
@@ -190,8 +217,9 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
           const link = xml(item).find('link').first().text();
           const date = xml(item).find('pubDate').first().text();
           const modified = xml(item).find('updated, lastBuildDate').first().text();
+          const description = cheerio.load(xml(item).find('description').first().text()).text().replace(/\s+/g, ' ').trim();
           const anchor = cheerio.load('<a></a>'); anchor('a').attr('href',link).text(title);
-          return parseHtmlToJobs(anchor.html(), portal.name, portal.url).map(job => ({...job, dateModified: modified || undefined, postedAt: date && !isNaN(Date.parse(date)) ? new Date(date).toISOString() : new Date(Date.now() - index).toISOString()}));
+          return parseHtmlToJobs(anchor.html(), portal.name, portal.url).map(job => ({...job, summary: description || job.summary, lastDate: deadline(description) || job.lastDate, dateModified: modified || undefined, postedAt: date && !isNaN(Date.parse(date)) ? new Date(date).toISOString() : new Date(Date.now() - index).toISOString()}));
         });
       } else if (portal.id === 'free-job-alert-trending') {
         const data: unknown = JSON.parse(body);
@@ -224,13 +252,15 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
     if (!old) return job;
     if (job.dateModified && job.dateModified !== old.dateModified) return {...job, id:old.id};
     const merged = {...job, ...old};
+    merged.summary ||= job.summary;
     if (merged.applyUrl === merged.sourceUrl) merged.applyUrl = '';
     if (merged.notificationUrl === merged.sourceUrl) merged.notificationUrl = '';
     return merged;
   }));
-  const trending = trendingItems.length ? trendingItems : saved.trending ?? [];
+  const trending = results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
+  trendingItems = trending;
   for (const job of jobs) { const item = trending.find(t => t.url === job.sourceUrl); if (item) { job.isTrending = true; job.trendingScore = item.views; } }
-  return { jobs, portals: results.map(result => result.status) };
+  return { jobs, portals: results.map(result => result.status), trending };
 }
 
 export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
@@ -251,7 +281,7 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
           if (!item || typeof item !== 'object') return;
           if (['NewsArticle', 'JobPosting'].some(type => [item['@type']].flat().includes(type))) {
             if (typeof item.dateModified === 'string') enriched.dateModified = item.dateModified;
-            if (typeof item.validThrough === 'string' && !enriched.lastDate && !Number.isNaN(Date.parse(item.validThrough))) enriched.lastDate = new Date(item.validThrough).toISOString().slice(0,10);
+            if (typeof item.validThrough === 'string' && !enriched.lastDate && parseDate(item.validThrough)) enriched.lastDate = parseDate(item.validThrough);
             if (item.datePublished && !isNaN(Date.parse(item.datePublished))) enriched.postedAt = new Date(item.datePublished).toISOString();
             const summary = item.description ?? item.summary;
             if (typeof summary === 'string') enriched.summary = cheerio.load(summary).text().trim();
@@ -313,7 +343,7 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
       enriched.startDate = dateRows.find(row => /start|begin|opening/i.test(row.label))?.date || enriched.startDate;
     }
     const pageText = $('article, main').length ? text($('article, main').first()) : text($('body'));
-    enriched.lastDate ||= parseDate(pageText.match(/last date\s*:\s*\d{1,2}[/-]\d{1,2}[/-]\d{4}/i)?.[0] ?? '');
+    enriched.lastDate ||= deadline(enriched.summary) || deadline(pageText);
     if (vacancyRows.length) {
       enriched.vacancyBreakdown = vacancyRows;
       const total = vacancyRows.find(row => /total/i.test(row.label));
