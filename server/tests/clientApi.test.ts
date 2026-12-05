@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { api } from '../../client/src/api';
+import { api } from '../../client/src/api.js';
 
 afterEach(() => vi.unstubAllGlobals());
 it('preserves source and unknown eligibility in listings', async () => {
