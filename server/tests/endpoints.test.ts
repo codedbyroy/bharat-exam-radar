@@ -4,7 +4,7 @@ import { parse } from 'node:querystring'
 const state = vi.hoisted(() => ({ jobs: [] as any[], bookmarks: [] as string[], portalStatuses: [] as any[] }))
 const handlers = vi.hoisted(() => new Map<string, (...args: any[]) => Promise<void>>())
 vi.mock('express', () => {
- const app = { use: vi.fn(), get: (path: string, handler: (...args: any[]) => Promise<void>) => handlers.set(path, handler), post: vi.fn(), put: vi.fn(), delete: vi.fn(), listen: vi.fn() }
+ const app = { use: vi.fn(), get: (path: string, handler: (...args: any[]) => Promise<void>) => handlers.set(path, handler), post: (path: string, handler: (...args: any[]) => Promise<void>) => handlers.set(path, handler), put: vi.fn(), delete: vi.fn(), listen: vi.fn() }
  return { default: Object.assign(() => app, { json: () => vi.fn(), static: () => vi.fn() }) }
 })
 vi.mock('../services/store.js', () => ({ readStore: async () => state, updateStore: vi.fn(async (update: (store: typeof state) => void) => { update(state); return state }) }))
@@ -55,4 +55,39 @@ it('enriches and persists article details on first request', async () => {
   await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
   expect(fetch).toHaveBeenCalledTimes(1)
  } finally { state.jobs = []; vi.unstubAllGlobals() }
+})
+
+
+it('defaults to national jobs and supports hiding expired jobs', async () => {
+ const filter = await import('../services/filterEngine.js')
+ const spy = vi.spyOn(filter, 'filterJobs')
+ try {
+  await handlers.get('/api/jobs')!({query:{}}, {json:vi.fn()}, vi.fn())
+  expect(spy.mock.lastCall?.[1].includeNational).toBe(true)
+  await handlers.get('/api/jobs')!({query:{includeNational:'false',hideExpired:'true'}}, {json:vi.fn()}, vi.fn())
+  expect(spy.mock.lastCall?.[1]).toMatchObject({includeNational:false,hideExpired:true})
+  const job = {lastDate:'2000-01-01',status:'active',postedAt:'', state:'',level:'state',category:'',examCenters:[],qualification:[],id:'x'} as any
+  expect(filter.filterJobs([job,{...job,id:'r',status:'result'},{...job,id:'a',status:'admit_card'}],{hideExpired:true}).map(j=>j.id)).toEqual(['r','a'])
+ } finally { spy.mockRestore() }
+})
+
+it('shares overlapping sync and retains existing enriched and missing jobs', async () => {
+ const aggregator = await import('../services/aggregator.js')
+ let resolve!: (value:any)=>void
+ const pending = new Promise<any>(r=>{resolve=r})
+ const spy = vi.spyOn(aggregator, 'syncAllPortals').mockReturnValue(pending)
+ const old={id:'1',sourceUrl:'https://example.com/1',title:'enriched',enrichedAt:'now'}
+ state.jobs=[old,{id:'2',sourceUrl:'https://example.com/2'}]
+ try {
+  const a=vi.fn(), b=vi.fn(), next=vi.fn()
+  const first=handlers.get('/api/sync')!({}, {json:a}, next)
+  const second=handlers.get('/api/sync')!({}, {json:b}, next)
+  await vi.waitFor(()=>expect(spy).toHaveBeenCalledTimes(1))
+  resolve({jobs:[{...old,title:'fresh',enrichedAt:undefined}],portals:[]})
+  await Promise.all([first,second])
+  expect(next).not.toHaveBeenCalled()
+  expect(state.jobs).toHaveLength(2)
+  expect(state.jobs[0].title).toBe('enriched')
+  expect(a.mock.calls[0][0]).toEqual(b.mock.calls[0][0])
+ } finally { spy.mockRestore(); state.jobs=[] }
 })
