@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
+import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, getTrendingItems, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
 
 const html = `<ul><li><a href="/jobs/bpsc">BPSC Bihar Teacher Recruitment 2025 - 1,250 Posts</a></li>
 <li><a href="https://example.org/ssc">SSC CGL Recruitment 2025 500 Vacancies</a></li>
@@ -117,6 +117,8 @@ it('reads short trending keys', async () => {
   }));
   try {
     const result = await syncAllPortals();
+    expect(result.trending).toEqual([{title:'Unique Trending Recruitment 2027',url:'https://official.gov.in/trending'}]);
+    expect(getTrendingItems()).toEqual(result.trending);
     expect(result.portals.find(portal => portal.id === 'free-job-alert-trending')).toMatchObject({ status: 'ok', fetchedCount: 1 });
     expect(result.jobs).toEqual(expect.arrayContaining([expect.objectContaining({ title: 'Unique Trending Recruitment 2027', sourceUrl: 'https://official.gov.in/trending' })]));
   } finally { vi.unstubAllGlobals(); }
@@ -152,3 +154,40 @@ it('uses state hubs and a state government fallback category', () => {
   expect(parseLatestTableRows(html)[0]).toMatchObject({organization:'SSC',vacancies:100,qualification:['12th'],advtNo:'ABC',lastDate:'2099-12-30',applyUrl:''});
   expect(parseHtmlToJobs(html,'FreeJobAlert','https://www.freejobalert.com')).toHaveLength(1);
  });
+
+
+it('parses natural and ISO dates in important dates, summaries and structured data', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/date">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  for (const value of ['7 December 2099', '07 Dec 2099', 'December 7, 2099', '2099-12-07']) {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>${value}</td></tr></table>`)));
+    expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-07');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<script type="application/ld+json">${JSON.stringify({'@type':'JobPosting', validThrough:value})}</script>`)));
+    expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-07');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<article>Last Date: ${value}</article>`)));
+    expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-07');
+  }
+  vi.unstubAllGlobals();
+});
+
+it('parses five, six and seven cell tables with generic links', () => {
+  const rows = [
+    ['SSC','Clerk Recruitment 2099','100','7 December 2099','Get Details'],
+    ['SSC','Clerk Recruitment 2099','12th','100','07 Dec 2099','Click Here'],
+    ['01/01/2099','SSC','Clerk Recruitment 2099','12th','100','December 7, 2099','View'],
+  ];
+  for (const cells of rows) {
+    const html = `<table><tr>${cells.map((cell, i) => `<td>${i === cells.length - 1 ? `<a href="/articles/clerk">${cell}</a>` : cell}</td>`).join('')}</tr></table>`;
+    expect(parseLatestTableRows(html)[0]).toMatchObject({organization:'SSC', title:'Clerk Recruitment 2099', vacancies:100, lastDate:'2099-12-07', summary:expect.stringContaining('100 vacancies')});
+  }
+});
+
+it('uses RSS descriptions for stage one summaries and deadlines', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/feed/')) return new Response('<rss><channel><item><title>SSC Clerk Recruitment 2099</title><link>https://example.com/rss-clerk</link><description><![CDATA[<p>Applications close. Last Date: 7 December 2099</p>]]></description></item></channel></rss>');
+    throw new Error('offline');
+  }));
+  try {
+    const result = await syncAllPortals();
+    expect(result.jobs.find(job => job.sourceUrl === 'https://example.com/rss-clerk')).toMatchObject({summary:'Applications close. Last Date: 7 December 2099',lastDate:'2099-12-07'});
+  } finally { vi.unstubAllGlobals(); }
+});
