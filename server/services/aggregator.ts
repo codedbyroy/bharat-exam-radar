@@ -267,15 +267,18 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
     const old = previous.get(job.sourceUrl);
     if (!old) return job;
     const merged = {...job, id: old.id};
-    if (job.dateModified === old.dateModified) {
-      const keys = ['enrichedAt', 'importantDates', 'vacancyBreakdown', 'fees', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'selectionProcess', 'minAge', 'maxAge', 'salary', 'examDate'] as const;
+    if (!(job.dateModified && old.dateModified && job.dateModified !== old.dateModified)) {
+      const keys = ['qualification', 'vacancies', 'summary', 'lastDate', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode', 'enrichedAt'] as const;
       for (const key of keys) {
         const value = old[key];
-        if (value && (!Array.isArray(value) || value.length)) Object.assign(merged, { [key]: value });
+        const fresh = job[key];
+        if (value && (!Array.isArray(value) || value.length) && (!fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
     }
     return merged;
   }));
+  const currentUrls = new Set(jobs.map(job => job.sourceUrl));
+  jobs.push(...saved.jobs.filter(job => !currentUrls.has(job.sourceUrl)));
   const retained = jobs.filter(job => !expired(job));
   const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card').sort((a,b) => Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
   for (let i = 0; i < candidates.length; i += 2) {
