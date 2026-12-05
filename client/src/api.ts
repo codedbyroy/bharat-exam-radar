@@ -3,7 +3,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> { con
 const json = (method: string, body?: unknown): RequestInit => ({ method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
 const mapJob = (j: ApiJob): Job => ({ ...j, level: j.level === 'national' ? 'National' : 'State', publishedAt: j.postedAt, description: j.summary })
 const mapProfile = (p: ApiProfile): Profile => ({ homeState: p.homeState, preferredCenters: p.preferredCenters, age: p.age ?? '', qualification: p.qualification ?? '', targetExams: p.targetCategories })
-const mapMeta = (m: ApiMeta): Meta => ({ portals: m.portalStatuses.map(p => ({ name: p.name, status: p.status, lastSynced: p.lastSyncedAt })), statesCovered: m.states.length, portalsSynced: m.portalStatuses.filter(p => p.status === 'ok').length })
+const mapMeta = (m: ApiMeta): Meta => ({ examCenters: m.examCenters, portals: m.portalStatuses.map(p => ({ name: p.name, status: p.status, lastSynced: p.lastSyncedAt })), statesCovered: m.states.length, portalsSynced: m.portalStatuses.filter(p => p.status === 'ok').length })
 export const api = {
   jobs: () => request<ApiJob[]>('/jobs').then(jobs => jobs.map(mapJob)),
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
