@@ -1,4 +1,5 @@
 import express from 'express';
+import { seedJobs } from './data/seedJobs.js';
 import cors from 'cors';
 import path from 'node:path';
 import { getInitialPortalStatuses } from './services/aggregator.js';
@@ -6,7 +7,7 @@ import { filterJobs, getFacets } from './services/filterEngine.js';
 import { readStore, updateStore } from './services/store.js';
 import type { FilterQuery, JobPosting } from './types.js';
 const app=express(); app.use(cors()); app.use(express.json());
-const allJobs=(custom:JobPosting[])=>custom;
+const allJobs=(custom:JobPosting[])=>Array.from(new Map([...custom,...seedJobs].map(job=>[job.id,job])).values());
 app.get('/api/health',(_req,res)=>res.json({status:'ok'}));
 app.get('/api/jobs',async(req,res,next)=>{try {const s=await readStore(); const q=req.query as Record<string,string>; const query:FilterQuery={...q,age:q.age?Number(q.age):undefined,bookmarkedOnly:q.bookmarkedOnly==='true',bookmarks:s.bookmarks}; res.json(filterJobs(allJobs(s.jobs),query));}catch(e){next(e)}});
 app.get('/api/jobs/:id',async(req,res,next)=>{try {const s=await readStore(); const job=allJobs(s.jobs).find(j=>j.id===req.params.id); if(!job) return res.status(404).json({error:'Job not found'}); res.json(job);}catch(e){next(e)}});

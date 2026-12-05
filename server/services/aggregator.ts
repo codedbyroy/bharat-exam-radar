@@ -45,6 +45,9 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     let url: URL;
     try { url = new URL(href, baseUrl); } catch { return; }
     if (!['http:', 'https:'].includes(url.protocol)) return;
+    if ($(element).closest('nav, header, footer, [role="navigation"]').length) return;
+    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|admit\s*cards?|results?)\b/i.test(title)) return;
+    if (/^(?:admit\s*cards?\s*[|/]\s*results?|results?\s*[|/]\s*admit\s*cards?)$/i.test(title)) return;
     const categoryMatch = categories.find(([pattern]) => pattern.test(title));
     const portalCategory = /upsc/i.test(portalName) ? categories[0] : /\bssc\b/i.test(portalName) ? categories[1] : undefined;
     // Generic portal navigation and unrelated news are not job postings.
