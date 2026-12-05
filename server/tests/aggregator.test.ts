@@ -407,3 +407,41 @@ it('retains enriched organization and publication date for unchanged listings', 
   const old = {...base, dateModified: 'same', enrichedAt: 'previous', organization: 'Official organization', postedAt: '2020-01-01'};
   expect(mergeSyncedJobs([old], [{...base, dateModified: 'same', organization: 'Fallback', postedAt: '2099-01-01'}])[0]).toMatchObject({organization: old.organization, postedAt: old.postedAt});
 });
+
+it.each(['B.Tech', 'b.tech', 'B.E.', 'B.E', 'BE/B.Tech', 'Bachelor of Engineering', 'Bachelor of Technology'])('recognizes engineering qualification %s', qualification => {
+  const row = `<table><tr><td>Org</td><td><a href="/articles/degree">Degree Recruitment 2099</a></td><td>${qualification}</td><td>2099-12-31</td><td>Get Details</td></tr></table>`;
+  expect(parseLatestTableRows(row)[0].qualification).toContain('B.Tech');
+});
+
+it('does not treat ordinary be as an engineering degree in either stage', async () => {
+  const row = '<table><tr><td>Org</td><td><a href="/articles/be-test">Exam Recruitment 2099</a></td><td>Exam will be held soon</td><td>2099-12-31</td><td>Get Details</td></tr></table>';
+  const [job] = parseLatestTableRows(row);
+  expect(job.qualification).not.toContain('B.Tech');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<p>The exam will be held soon.</p>')));
+  try { expect((await enrichJobDetail(job)).qualification).not.toContain('B.Tech'); }
+  finally { vi.unstubAllGlobals(); }
+});
+
+it('prefers fresh stage-one facts without a modification date while retaining rich details', () => {
+  const [base] = parseHtmlToJobs('<a href="https://example.com/fresh-facts">Fresh Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const old = {...base, enrichedAt: '2026-01-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 10, qualification: ['10th' as const], advtNo: 'old', postedAt: '2026-01-01', summary: 'Rich summary', importantDates: [{label: 'Exam', date: '2099-03-01'}], applyUrl: 'https://example.com/apply'};
+  const fresh = {...base, lastDate: '2099-02-01', vacancies: 25, qualification: ['Graduate' as const], advtNo: 'new', postedAt: '2026-02-01'};
+  expect(mergeSyncedJobs([old], [fresh], Date.parse('2026-02-02'))[0]).toMatchObject({lastDate: fresh.lastDate, vacancies: 25, qualification: ['Graduate'], advtNo: 'new', postedAt: fresh.postedAt, summary: old.summary, importantDates: old.importantDates, applyUrl: old.applyUrl, enrichedAt: old.enrichedAt});
+});
+
+it('stops waiting for slow enrichment at the overall deadline', async () => {
+  vi.useFakeTimers();
+  const store = await import('../services/store.js');
+  const jobs = Array.from({length: 4}, (_, i) => parseHtmlToJobs(`<a href="https://www.freejobalert.com/articles/budget-${i}">Budget ${i} Recruitment 2099</a>`, 'FreeJobAlert', 'https://www.freejobalert.com')[0]);
+  const saved = {jobs, bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
+  const fetchMock = vi.fn((input: string | URL | Request) => String(input).includes('/articles/budget-') ? new Promise<Response>(() => {}) : Promise.reject(new Error('offline')));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const sync = syncAllPortals();
+    await vi.advanceTimersByTimeAsync(12000);
+    await expect(sync).resolves.toBeDefined();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/articles/budget-'))).toHaveLength(2);
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
