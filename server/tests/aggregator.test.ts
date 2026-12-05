@@ -124,6 +124,16 @@ it('enriches article structured data, tables and official links', async () => {
   } finally { vi.unstubAllGlobals(); }
 });
 
+it('extracts title vacancy counts only with explicit labels', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('<article></article>')));
+  try {
+    for (const [title, vacancies] of [['12th pass Recruitment 2026', 0], ['10th pass Recruitment 2026', 0], ['Clerk 100 posts', 100], ['Clerk 935 vacancies', 935], ['Clerk Total: 150', 150], ['BPSC 935 AEDO Recruitment 2026', 0]] as const) {
+      const [job] = parseHtmlToJobs(`<a href="/articles/test">${title}</a>`, 'FreeJobAlert', 'https://www.freejobalert.com');
+      expect((await enrichJobDetail({ ...job, title })).vacancies).toBe(vacancies);
+    }
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('reads short trending keys', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
     if (String(input).includes('trending.json')) return new Response(JSON.stringify([{ t: 'Unique Trending Recruitment 2027', u: 'https://official.gov.in/trending', v: 42 }]));

@@ -410,10 +410,12 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
       enriched.vacancyBreakdown = vacancyRows;
       const total = vacancyRows.find(row => /total/i.test(row.label));
       if (total) enriched.vacancies = Number(total.value.match(/[\d,]+/)?.[0].replace(/,/g, '') || 0);
+      else if (vacancyRows.length === 1 && /^\s*[\d,]+\s*$/.test(vacancyRows[0].value)) enriched.vacancies = Number(vacancyRows[0].value.replace(/,/g, ''));
     }
     if (!enriched.vacancies) {
-      const count = job.title.match(/\b(\d{2,5})\s+(?!posts?\b|vacanc(?:y|ies)\b|recruitment\b|exam\b|notification\b|online\b|form\b)[a-z][a-z-]*\b/i)?.[1];
-      if (count && !/^20\d{2}$/.test(count)) enriched.vacancies = Number(count);
+      const count = job.title.match(/\b(\d[\d,]*)\s+(?:posts?|vacanc(?:y|ies))\b/i)?.[1]
+        || job.title.match(/\btotal\s*:\s*(\d[\d,]*)\b/i)?.[1];
+      if (count) enriched.vacancies = Number(count.replace(/,/g, ''));
     }
     if (feeRows.length) {
       enriched.fees = feeRows;
