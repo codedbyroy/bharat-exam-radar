@@ -50,3 +50,24 @@ it('classifies results and admit cards without claiming active vacancies', () =>
  expect(jobs.map(j => j.status)).toEqual(['result', 'admit_card', 'unverified']);
  expect(jobs.every(j => j.examCenters.length === 0)).toBe(true);
 });
+
+
+it('infers categories from recruiting bodies and roles', () => {
+  const titles = ['High Court Recruitment 2026', 'BPSC STET Notice 2026', 'BSSC Recruitment 2026', 'BPSSC SI Recruitment 2026', 'AEDO Recruitment 2026'];
+  const markup = titles.map((title, i) => `<a href="/notice-${i}">${title}</a>`).join('');
+  expect(parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com').map(job => job.category))
+    .toEqual(['Judiciary', 'Teaching', 'SSC', 'Police', 'State PSC']);
+});
+
+it('rejects category URLs even when their titles resemble notices', () => {
+  const paths = ['/', '/sarkariresult/', '/exam-pattern/', '/interview-results/', '/latest-notifications/', '/government-jobs-without-exams/', '/admit-card/', '/syllabus/', '/answer-key/', '/cut-off/'];
+  const markup = paths.map(path => `<a href="${path}">SSC Recruitment Notice 2026</a>`).join('');
+  expect(parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com')).toHaveLength(0);
+});
+
+it('caps each portal at 60 higher-signal notices', () => {
+  const markup = Array.from({ length: 65 }, (_, i) => `<a href="/notice-${i}">SSC Examination ${i}</a>`).join('') + '<a href="/recruitment">SSC Recruitment 2026 100 Posts</a>';
+  const jobs = parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com');
+  expect(jobs).toHaveLength(60);
+  expect(jobs.some(job => job.title === 'SSC Recruitment 2026 100 Posts')).toBe(true);
+});
