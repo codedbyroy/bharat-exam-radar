@@ -58,3 +58,14 @@ it('skips providers during Retry-After cooldown', async () => {
  const fetchMock=vi.fn().mockResolvedValue(new Response('',{status:429,headers:{'retry-after':'10'}})); vi.stubGlobal('fetch',fetchMock);
  try { await extract('',{title:'',url:''}); await extract('',{title:'',url:''}); expect(fetchMock).toHaveBeenCalledTimes(1); vi.advanceTimersByTime(10001); await extract('',{title:'',url:''}); expect(fetchMock).toHaveBeenCalledTimes(2); } finally { vi.useRealTimers() }
 });
+
+it('cancels an oversized streamed PDF and sends text only', async () => {
+ vi.stubEnv('GEMINI_API_KEY','key'); vi.stubEnv('GROQ_API_KEY','');
+ const cancel = vi.fn();
+ const stream = new ReadableStream({start(controller) { controller.enqueue(new Uint8Array(5_000_000)); controller.enqueue(new Uint8Array(1)); }, cancel});
+ const fetchMock = vi.fn().mockResolvedValueOnce(new Response(stream,{headers:{'content-type':'application/pdf','content-length':'3'}})).mockResolvedValueOnce(Response.json({candidates:[{content:{parts:[{text:'{"title":"Test"}'}]}}]}));
+ vi.stubGlobal('fetch',fetchMock);
+ await extractWithFreeLlmBridge('text',{title:'Test',url:'https://example.com',pdfUrl:'https://example.gov.in/a.pdf'});
+ expect(cancel).toHaveBeenCalledOnce();
+ expect(JSON.parse(fetchMock.mock.calls[1][1].body).contents[0].parts).toHaveLength(1);
+});

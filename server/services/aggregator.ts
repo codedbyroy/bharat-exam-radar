@@ -220,7 +220,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     if (!old) return job;
     const merged = {...job, id: old.id};
     const newerEnrichment = Boolean(old.enrichedAt && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0) && (job.dateModified === old.dateModified || (syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt)));
-    if (newerEnrichment || !(job.dateModified && old.dateModified && job.dateModified !== old.dateModified)) {
+    if (!(job.dateModified && job.dateModified !== (old.dateModified ?? ''))) {
       const keys = ['qualification', 'vacancies', 'summary', 'lastDate', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode', 'enrichedAt'] as const;
       for (const key of keys) {
         const value = old[key];
@@ -294,10 +294,12 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
     const enriched = await Promise.all(candidates.slice(i, i + 2).map(enrichJobDetail));
     for (let j = 0; j < enriched.length; j++) Object.assign(candidates[i + j], enriched[j]);
   }
-  const updated = await updateStore(store => { store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks).filter(job => store.bookmarks.includes(job.id) || !expired(job)); });
   const trending = results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
   trendingItems = trending;
-  for (const job of jobs) { const item = trending.find(t => t.url === job.sourceUrl); if (item) { job.isTrending = true; job.trendingScore = item.views; } }
+  const updated = await updateStore(store => {
+    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks).filter(job => store.bookmarks.includes(job.id) || !expired(job));
+    for (const job of store.jobs) { const item = trending.find(t => t.url === job.sourceUrl); job.isTrending = !!item; job.trendingScore = item?.views; }
+  });
   return { jobs: updated.jobs, portals: results.map(result => result.status), trending };
 }
 
