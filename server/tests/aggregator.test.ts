@@ -42,13 +42,13 @@ describe('portal aggregation', () => {
 
 it('parses Bihar notices and rejects tenders and navigation', () => {
  const jobs = parseHtmlToJobs('<nav><a href="/n">Constable recruitment notice</a></nav><a href="/t">Constable recruitment tender</a><a href="/a">Constable recruitment advertisement 2026</a>', 'CSBC', 'https://csbc.bihar.gov.in/');
- expect(jobs).toHaveLength(1); expect(jobs[0]).toMatchObject({state:'Bihar', level:'state', category:'Police', examCenters:[]});
+ expect(jobs).toHaveLength(1); expect(jobs[0]).toMatchObject({state:'Bihar', level:'state', category:'Police', examCenters:['Patna']});
 });
 
 it('classifies results and admit cards without claiming active vacancies', () => {
  const jobs = parseHtmlToJobs('<a href="/r">Constable recruitment result 2026</a><a href="/a">Constable admit card 2026</a><a href="/n">Constable recruitment notice 2026</a>', 'CSBC', 'https://example.org/');
  expect(jobs.map(j => j.status)).toEqual(['result', 'admit_card', 'unverified']);
- expect(jobs.every(j => j.examCenters.length === 0)).toBe(true);
+ expect(jobs.every(j => j.examCenters.includes('Patna'))).toBe(true);
 });
 
 

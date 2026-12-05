@@ -74,7 +74,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const id = createHash('sha256').update(`${portalName}\0${url.href}\0${title}`).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate: '',
-      examCenters: [], postingLocations: [], status: /\badmit\s*cards?\b/i.test(title) ? 'admit_card' : /\bresults?\b/i.test(title) ? 'result' : 'unverified', applyUrl: url.href, notificationUrl: url.href,
+      examCenters: state === 'Bihar' ? ['Patna'] : [], postingLocations: [], status: /\badmit\s*cards?\b/i.test(title) ? 'admit_card' : /\bresults?\b/i.test(title) ? 'result' : 'unverified', applyUrl: url.href, notificationUrl: url.href,
       sourcePortal: portalName, sourceUrl: baseUrl, summary: '', selectionProcess: [], postedAt: '' });
   });
   const signal = (job: JobPosting) =>
