@@ -36,3 +36,8 @@ describe('profile and facets', () => {
     expect(facets.status).toEqual({ active: 2 });
   });
 });
+
+it('includes national jobs and filters multiple categories', () => {
+ expect(filterJobs(jobs, {state:'Bihar', includeNational:true, categories:['Police','SSC']}).map(j=>j.id)).toEqual(['2','1']);
+ expect(filterJobs(jobs, {state:'Bihar', categories:['SSC']})).toHaveLength(0);
+});

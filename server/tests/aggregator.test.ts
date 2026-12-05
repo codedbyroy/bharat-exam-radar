@@ -26,12 +26,17 @@ describe('portal aggregation', () => {
     expect(deduplicateJobs([job, { ...job, title: job.title.toUpperCase().replace(' - ', ' ') }, { ...job, organization: 'Other' }])).toHaveLength(2);
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
-    expect(getInitialPortalStatuses()).toHaveLength(5);
+    expect(getInitialPortalStatuses()).toHaveLength(13);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(html)).mockRejectedValue(new Error('offline')));
     const first = await syncAllPortals();
-    expect(first.portals.map(p => p.status)).toEqual(['ok', 'error', 'error', 'error', 'error']);
+    expect(first.portals.map(p => p.status)).toEqual(['ok', ...Array(12).fill('error')]);
     const second = await syncAllPortals();
     expect(second.portals[0].status).toBe('cached');
     expect(second.jobs).toHaveLength(2);
   });
+});
+
+it('parses Bihar notices and rejects tenders and navigation', () => {
+ const jobs = parseHtmlToJobs('<nav><a href="/n">Constable recruitment notice</a></nav><a href="/t">Constable recruitment tender</a><a href="/a">Constable recruitment advertisement 2026</a>', 'CSBC', 'https://csbc.bihar.gov.in/');
+ expect(jobs).toHaveLength(1); expect(jobs[0]).toMatchObject({state:'Bihar', level:'state', category:'Police', examCenters:['Patna']});
 });
