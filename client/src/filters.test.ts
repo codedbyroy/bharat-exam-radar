@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { deadline, matchesCenter, readFilters } from './App'
+import { deadline, matchesCenter, readFilters, matchesProfile } from './App'
+import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
-import { defaultFilters } from './types'
+import { defaultFilters, emptyProfile, type Job } from './types'
 
 describe('centre and deadline filters', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -34,4 +35,16 @@ describe('centre and deadline filters', () => {
     expect(deadline('invalid')).toBe(Infinity)
     expect(deadline('2026-12-31')).toBeLessThan(deadline(undefined))
   })
+})
+
+it('keeps unknown requirements while excluding known conflicts', () => {
+ const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC' }
+ const profile = { ...emptyProfile, age: 25, qualification: 'Graduate' }
+ expect(matchesProfile(job, profile)).toBe(true)
+ expect(matchesProfile({ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] }, profile)).toBe(true)
+ expect(matchesProfile({ ...job, minAge: 26 }, profile)).toBe(false)
+ expect(matchesProfile({ ...job, qualification: ['Diploma'] }, profile)).toBe(false)
+ for (const [notice, label] of [[job, 'Eligibility unknown'], [{ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] }, 'Eligibility match']] as [Job, string][]) {
+  expect(renderToStaticMarkup(createElement(JobCard, { job: notice, forYou: true, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))).toContain(label)
+ }
 })
