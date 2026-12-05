@@ -12,6 +12,11 @@ describe('filterJobs', () => {
     [{ center: 'patna' }, '2'], [{ qualification: 'graduate' }, '1'], [{ age: 18 }, '1'],
     [{ q: 'constable' }, '2'], [{ bookmarkedOnly: true, bookmarks: ['2'] }, '2'],
   ])('filters by %o', (query, id) => expect(filterJobs(jobs, query).map(j => j.id)).toEqual([id]));
+  it('includes national and unknown eligibility while excluding known mismatches', () => {
+    const unknown = { ...stateJob, id: '3', qualification: [], minAge: 0, maxAge: 0 };
+    expect(filterJobs([...jobs, unknown], { state: 'Bihar', includeNational: true, qualification: 'Graduate', age: 25 }).map(j => j.id).sort()).toEqual(['1', '3']);
+    expect(filterJobs(jobs, { level: 'national' }).map(j => j.id)).toEqual(['1']);
+  });
   it('treats age limits as inclusive', () => expect(filterJobs(jobs, { age: 25 })).toHaveLength(2));
   it('sorts by deadline, vacancies, and latest posting', () => {
     expect(filterJobs(jobs, { sort: 'deadline' }).map(j => j.id)).toEqual(['2', '1']);

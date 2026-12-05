@@ -9,16 +9,19 @@ import { emptyProfile, type Job } from './types'
 
 const job: Job = { id: '1', title: 'Exam notice', organization: 'Board', category: 'SSC', qualification: [], minAge: 0, maxAge: 0, state: 'All India', notificationUrl: 'https://example.org/notice', applyUrl: 'https://example.org/notice' }
 describe('notice presentation', () => {
- it('excludes unknown eligibility from filtered and personalised results', () => {
-  expect(eligibilityMatches(job, 'Graduate', '')).toBe(false)
-  expect(eligibilityMatches(job, '', 25)).toBe(false)
+ it('includes unknown eligibility in filters but not personalised results', () => {
+  expect(eligibilityMatches(job, 'Graduate', '')).toBe(true)
+  expect(eligibilityMatches(job, '', 25)).toBe(true)
   expect(matchesProfile(job, { ...emptyProfile, age: 25 })).toBe(false)
   expect(matchesProfile({ ...job, minAge: 18, maxAge: 30 }, { ...emptyProfile, age: 25 })).toBe(true)
  })
  it('labels unknown details and suppresses a duplicate application link', () => {
   const card = renderToStaticMarkup(createElement(JobCard, { job, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
   const detail = renderToStaticMarkup(createElement(JobDetailModal, { job, close: () => {}, bookmarked: false, onBookmark: () => {} }))
-  expect(card).toContain('Location: Unknown')
+  expect(card).toContain('Location: All India')
+  expect(card).toContain('Eligibility unknown')
+  expect(card).toContain('Date unknown')
+  expect(detail).toContain('Unknown. Refer to the official notification.')
   expect(card).not.toContain('% MATCH')
   expect(detail).toContain('Status: Unknown')
   expect(detail).toContain('View source notice')
