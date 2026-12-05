@@ -112,13 +112,14 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|admit\s*cards?|results?)\b/i.test(title)) return;
     if (/^(?:admit\s*cards?\s*[|/]\s*results?|results?\s*[|/]\s*admit\s*cards?)$/i.test(title)) return;
     const categoryMatch = categories.find(([pattern]) => pattern.test(title));
-    const portalCategory = /^(?:CSBC|BPSSC)$/i.test(portalName) ? categories.find(c => c[1] === 'Police')! : /^BPSC$/i.test(portalName) ? categories.find(c => c[1] === 'State PSC')! : /^BSSC$/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : /^(?:BTSC|SHSB|BELTRON)$/i.test(portalName) ? categories.find(c => c[1] === 'PSU')! : /upsc/i.test(portalName) ? categories.find(c => c[1] === 'UPSC')! : /\bssc\b/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : undefined;
+    const portalCategory = /^(?:CSBC|BPSSC)$/i.test(portalName) ? categories.find(c => c[1] === 'Police')! : /^BPSC$/i.test(portalName) ? categories.find(c => c[1] === 'State PSC')! : /^BSSC$/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : /^(?:BTSC|SHSB|BELTRON)$/i.test(portalName) ? categories.find(c => c[1] === 'State Govt')! : /upsc/i.test(portalName) ? categories.find(c => c[1] === 'UPSC')! : /\bssc\b/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : undefined;
     // Generic portal navigation and unrelated news are not job postings.
 
-    const match = portalCategory && /\bcivil services\b/i.test(title) ? portalCategory : categoryMatch ?? portalCategory ?? categories.find(c => c[1] === 'PSU')!;
+    const match = portalCategory && /\bcivil services\b/i.test(title) ? portalCategory : categoryMatch ?? portalCategory ?? categories.find(c => c[1] === 'State Govt')!;
     const national = /\b(?:upsc|ssc|ibps|sbi|rbi|rrb|railway|crpf|bsf|cisf|itbp|nda|cds|agniveer|army|navy|air force|isro|drdo|neet|gate|supreme court|all india|central)\b/i.test(title);
-    const hubState: Record<string,string> = {UP:'Uttar Pradesh', MAHARASHTRA:'Maharashtra', RAJASTHAN:'Rajasthan', DELHI:'Delhi', MP:'Madhya Pradesh'};
-    const state = national ? 'All India' : states.find(([pattern]) => pattern.test(title))?.[1] ?? (bihar ? 'Bihar' : hubState[portalName.replace('FreeJobAlert ','')] ?? 'All India');
+    const hubState: Record<string,string> = {UP:'Uttar Pradesh', MAHARASHTRA:'Maharashtra', MH:'Maharashtra', RAJASTHAN:'Rajasthan', DELHI:'Delhi', MP:'Madhya Pradesh', WB:'West Bengal', TN:'Tamil Nadu'};
+    const slug = new URL(baseUrl).pathname.match(/^\/(maharashtra|mh|up|mp|rajasthan|delhi|wb|tn)-government-jobs\/?$/i)?.[1].toUpperCase();
+    const state = national ? 'All India' : states.find(([pattern]) => pattern.test(title))?.[1] ?? (bihar ? 'Bihar' : hubState[slug ?? portalName.replace(/^FreeJobAlert\s+/i,'').toUpperCase()] ?? 'All India');
     const level: JobLevel = state === 'All India' ? 'national' : 'state';
     const vacancyMatch = title.match(/\b([\d,]+)\s*(?:posts?|vacanc(?:y|ies))\b/i);
     const vacancies = vacancyMatch ? Number(vacancyMatch[1].replace(/,/g, '')) : 0;
@@ -180,7 +181,7 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
           if (Array.isArray(item)) return item.forEach(visit);
           if (!item || typeof item !== 'object') return;
           const record = item as Record<string, unknown>;
-          const title = record.title ?? record.name; const url = record.url ?? record.link;
+          const title = record.t ?? record.title ?? record.name; const url = record.u ?? record.url ?? record.link;
           if (typeof title === 'string' && typeof url === 'string') links.push({title,url});
           Object.values(record).forEach(value => { if (typeof value === 'object') visit(value); });
         }; visit(data);
@@ -209,7 +210,7 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
   try {
     const url = new URL(job.sourceUrl);
     if (!/(^|\.)(freejobalert\.com|sarkariresult\.com)$/i.test(url.hostname)) return job;
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BharatExamRadar/1.0; +https://bharat-exam-radar.local)', Accept: 'text/html' } });
     if (!response.ok) return job;
     const $ = cheerio.load(await response.text());
     const enriched: JobPosting = { ...job };
@@ -234,9 +235,20 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
     const dateRows: {label:string; date:string}[] = [];
     const vacancyRows: {label:string; value:string}[] = [];
     const feeRows: {label:string; value:string}[] = [];
+    const addPair = (pair: {label:string; value:string}, context: string) => {
+      const {label, value} = pair;
+      if (!value) return;
+      if (/^(?:advertisement|advt)\s*(?:no|number)/i.test(label)) enriched.advtNo = value;
+      if (/salary|pay scale/i.test(label)) enriched.salary = value;
+      if (/apply mode|mode of application/i.test(label)) enriched.applyMode = value;
+      if (/selection process/i.test(label)) enriched.selectionProcess = value.split(/\s*(?:,|;|→)\s*/).filter(Boolean);
+      if (/important dates/i.test(context) && parseDate(value)) dateRows.push({label, date: parseDate(value)});
+      if ((/vacancy details/i.test(context) || /total vacanc/i.test(label)) && /\d/.test(value) && !/date|fee/i.test(label)) vacancyRows.push(pair);
+      if (/application fee/i.test(context) && /\d|nil|free/i.test(value) && !/date/i.test(label)) feeRows.push(pair);
+    };
     $('table').each((_, table) => {
       const tableText = text(table);
-      let section = '';
+      let section = text($(table).prevAll('h2, h3, h4, strong').first());
       $(table).find('tr').each((_, row) => {
         const cells = $(row).children('th,td').toArray().map(text).filter(Boolean);
         if (!cells.length) return;
@@ -248,16 +260,18 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
         const pairs = cells.length >= 2 ? [{ label: cells[0], value: cells.slice(1).join(' ') }] : $(row).find('li').toArray().map(li => {
           const value = text(li); const parts = value.split(/\s*:\s*/); return { label: parts.shift() || '', value: parts.join(': ') };
         });
-        for (const pair of pairs) {
-          const {label, value} = pair;
-          if (!value) continue;
-          if (/^(?:advertisement|advt)\s*(?:no|number)/i.test(label)) enriched.advtNo = value;
-          if (/salary|pay scale/i.test(label)) enriched.salary = value;
-          if (/apply mode|mode of application/i.test(label)) enriched.applyMode = value;
-          if (/selection process/i.test(label)) enriched.selectionProcess = value.split(/\s*(?:,|;|→)\s*/).filter(Boolean);
-          if (/important dates/i.test(context) && parseDate(value)) dateRows.push({label, date: parseDate(value)});
-          if (/vacancy details/i.test(context) && /\d/.test(value) && !/date|fee/i.test(label)) vacancyRows.push(pair);
-          if (/application fee/i.test(context) && /\d|nil|free/i.test(value) && !/date/i.test(label)) feeRows.push(pair);
+        for (const pair of pairs) addPair(pair, context);
+      });
+    });
+    $('h2, h3, h4, strong').not('table *').each((_, heading) => {
+      const section = text(heading);
+      if (!/important dates|vacancy details|application fee|selection process/i.test(section)) return;
+      $(heading).nextUntil('h2, h3, h4, strong').filter('ul, ol').each((_, list) => {
+        const items = $(list).children('li').toArray().map(text).filter(Boolean);
+        if (/selection process/i.test(section) && items.length) enriched.selectionProcess = items;
+        for (const item of items) {
+          const [label, ...value] = item.split(/\s*:\s*/);
+          addPair({ label, value: value.join(': ') }, section);
         }
       });
     });
@@ -272,6 +286,10 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
       enriched.vacancyBreakdown = vacancyRows;
       const total = vacancyRows.find(row => /total/i.test(row.label));
       if (total) enriched.vacancies = Number(total.value.match(/[\d,]+/)?.[0].replace(/,/g, '') || 0);
+    }
+    if (!enriched.vacancies) {
+      const count = job.title.match(/\b(\d{2,5})\s+(?!posts?\b|vacanc(?:y|ies)\b|recruitment\b|exam\b|notification\b|online\b|form\b)[a-z][a-z-]*\b/i)?.[1];
+      if (count && !/^20\d{2}$/.test(count)) enriched.vacancies = Number(count);
     }
     if (feeRows.length) {
       enriched.fees = feeRows;
@@ -293,17 +311,14 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
       const steps = $(table).find('li').toArray().map(text).filter(Boolean);
       if (steps.length) enriched.selectionProcess = steps;
     });
-    $('table').each((_, table) => {
-      if (!/important links/i.test(text(table))) return;
-      $(table).find('a[href]').each((_, el) => {
+    $('article a[href], main a[href], body a[href]').each((_, el) => {
         const label = `${text(el)} ${text($(el).closest('tr'))}`;
         try {
           const link = new URL($(el).attr('href')!, url);
           if (!/^https?:$/.test(link.protocol) || /(^|\.)(freejobalert\.com|sarkariresult\.com|facebook\.com|twitter\.com|whatsapp\.com|telegram\.me|t\.me)$/i.test(link.hostname)) return;
           if (/apply online/i.test(label)) enriched.applyUrl = link.href;
-          else if (/notification|advertisement/i.test(label) && /\.pdf(?:$|[?#])/i.test(link.href)) enriched.notificationUrl = link.href;
+          else if (/notification|official pdf|advertisement/i.test(label) || /\.pdf(?:$|[?#])/i.test(link.href)) enriched.notificationUrl = link.href;
         } catch { /* Ignore invalid links. */ }
-      });
     });
     updateStatus(enriched);
     return enriched;
