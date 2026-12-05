@@ -238,3 +238,43 @@ it('merges fresh stage-one fields with nonempty old enriched fields', async () =
     expect(result.jobs.find(job => job.sourceUrl === url)).toMatchObject({id: 'retained-id', lastDate: '2099-12-07', enrichedAt: 'previous', notificationUrl: 'https://official.gov.in/old.pdf'});
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
+
+it('retains missing stored jobs and prunes only expired jobs', async () => {
+  const store = await import('../services/store.js');
+  const [base] = parseHtmlToJobs('<a href="https://example.com/stored">Stored Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const saved = {jobs: [
+    {...base, id: 'kept', lastDate: '2099-12-31'},
+    {...base, id: 'expired', sourceUrl: 'https://example.com/expired', lastDate: '2000-01-01'},
+    {...base, id: 'result', sourceUrl: 'https://example.com/result', lastDate: '2000-01-01', status: 'result' as const},
+  ], bookmarks: ['kept'], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  try {
+    const result = await syncAllPortals();
+    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result']));
+    expect(result.jobs.map(job => job.id)).not.toContain('expired');
+    expect(saved.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result']));
+    expect(saved.jobs.map(job => job.id)).not.toContain('expired');
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('retains sparse stage-one details unless the modification date changes', async () => {
+  const store = await import('../services/store.js');
+  const url = 'https://example.com/sparse-merge';
+  const [base] = parseHtmlToJobs(`<a href="${url}">Sparse Recruitment 2099</a>`, 'UPSC Latest', 'https://example.com');
+  const fresh = {...base, summary: '', dateModified: 'same'};
+  const old = {...base, id: 'old-id', dateModified: 'same', enrichedAt: 'previous', qualification: ['Graduate' as const], vacancies: 42, summary: 'Enriched summary', lastDate: '2099-12-31'};
+  const saved = {jobs: [old], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: [], portalCache: {upsc: [fresh]}};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  try {
+    const first = await syncAllPortals();
+    expect(first.jobs.find(job => job.sourceUrl === url)).toMatchObject({id: 'old-id', qualification: ['Graduate'], vacancies: 42, summary: 'Enriched summary', lastDate: '2099-12-31', enrichedAt: 'previous'});
+    saved.portalCache.upsc = [{...fresh, dateModified: 'changed'}];
+    const second = await syncAllPortals();
+    expect(second.jobs.find(job => job.sourceUrl === url)).toMatchObject({id: 'old-id', dateModified: 'changed', qualification: [], vacancies: 0, summary: '', lastDate: ''});
+    expect(second.jobs.find(job => job.sourceUrl === url)?.enrichedAt).toBeUndefined();
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+});
