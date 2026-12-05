@@ -1,0 +1,3 @@
+import { animate, useInView, useReducedMotion } from 'framer-motion'
+import { useEffect, useRef, useState } from 'react'
+export function CountUp({ value }: { value: number }) { const [current, setCurrent] = useState(0); const ref = useRef<HTMLSpanElement>(null); const inView = useInView(ref, { once: true }); const reduced = useReducedMotion(); useEffect(() => { if (!inView) return; if (reduced) { setCurrent(value); return } const controls = animate(0, value, { duration: 1.4, onUpdate: v => setCurrent(Math.round(v)) }); return () => controls.stop() }, [inView, value, reduced]); return <span ref={ref}>{current.toLocaleString('en-IN')}</span> }
