@@ -327,7 +327,7 @@ export async function enrichJobDetail(job: JobPosting): Promise<JobPosting> {
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
     const url = new URL(job.sourceUrl);
-    if (!/(^|\.)(freejobalert\.com|sarkariresult\.com)$/i.test(url.hostname)) return job;
+    if (!supportsEnrichment(job.sourceUrl)) return job;
     if (job.enrichedAt) return job;
     const response = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html' } });
     if (!response.ok) return job;
