@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "sh -c 'trap \"kill 0\" EXIT; tsx watch server/index.ts & npm --prefix client run dev & wait'",
+    "dev": "sh -c 'trap \"kill 0\" EXIT; tsx watch --env-file-if-exists=.env server/index.ts & npm --prefix client run dev & wait'",
     "build": "tsc",
     "test": "vitest run --passWithNoTests",
-    "start": "node dist/index.js"
+    "start": "node --env-file-if-exists=.env dist/index.js"
   },
   "dependencies": {
     "express": "^4.21.2",
