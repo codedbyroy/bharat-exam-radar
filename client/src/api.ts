@@ -5,7 +5,7 @@ const mapJob = (j: ApiJob): Job => ({ ...j, level: j.level === 'national' ? 'Nat
 const mapProfile = (p: ApiProfile): Profile => ({ homeState: p.homeState, preferredCenters: p.preferredCenters, age: p.age ?? '', qualification: p.qualification ?? '', targetExams: p.targetCategories })
 const mapMeta = (m: ApiMeta): Meta => ({ examCenters: m.examCenters, portals: m.portalStatuses.map(p => ({ name: p.name, status: p.status, lastSynced: p.lastSyncedAt })), statesCovered: m.states.length, portalsSynced: m.portalStatuses.filter(p => p.status === 'ok').length })
 export const api = {
-  jobs: () => request<ApiJob[]>('/jobs').then(jobs => jobs.map(mapJob)),
+  jobs: (filters?: { includeNational?: boolean; categories?: string[] }) => { const query = new URLSearchParams(); if (filters?.includeNational !== undefined) query.set('includeNational', String(filters.includeNational)); filters?.categories?.forEach(category => query.append('category', category)); const suffix = query.toString(); return request<ApiJob[]>(`/jobs${suffix ? `?${suffix}` : ''}`).then(jobs => jobs.map(mapJob)) },
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
   bookmarks: () => request<(string | number)[] | { bookmarks: (string | number)[] }>('/bookmarks'),
   saveBookmark: (id: string | number) => request<unknown>('/bookmarks', json('POST', { id })),
