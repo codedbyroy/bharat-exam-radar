@@ -33,6 +33,16 @@ describe('portal aggregation', () => {
       expect(job.status).toBe('upcoming');
     } finally { vi.useRealTimers(); }
   });
+  it('activates an undated upcoming job after its start date', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+    try {
+      const [job] = parseHtmlToJobs('<a href="/job">SSC Recruitment 2026</a>', 'Sarkari Result', 'https://example.com');
+      Object.assign(job, { startDate: '2026-06-14', lastDate: '', status: 'upcoming' });
+      updateStatus(job);
+      expect(job.status).toBe('active');
+    } finally { vi.useRealTimers(); }
+  });
   it('enriches all eligible jobs, prioritizing missing details', async () => {
     const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
     const complete = { ...base, id: 'background-complete', sourceUrl: 'https://www.freejobalert.com/articles/complete', lastDate: '2020-01-01', qualification: ['Graduate'], applyUrl: 'https://official.gov.in/apply' };
@@ -1762,6 +1772,23 @@ it('ignores a single unrelated JobPosting', async () => {
   try {
     expect(await enrichJobDetail(job)).toMatchObject({ organization: 'SSC', lastDate: '', summary: 'Original summary.' });
   } finally { vi.unstubAllGlobals(); }
+});
+
+it.each(['Other Recruitment', 'Other 2026'])('ignores generic-only JobPosting title match: %s', async title => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC CGL Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  Object.assign(job, { organization: 'SSC', lastDate: '', summary: 'Original summary.' });
+  const posting = { '@type': 'JobPosting', title, description: 'Wrong job.', hiringOrganization: { name: 'Other' }, validThrough: '2098-01-01' };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<script type="application/ld+json">${JSON.stringify(posting)}</script><article>Job details</article>`)));
+  try { expect(await enrichJobDetail(job)).toMatchObject({ organization: 'SSC', lastDate: '', summary: 'Original summary.' }); }
+  finally { vi.unstubAllGlobals(); }
+});
+
+it('selects a JobPosting with a strong distinctive title match', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC CGL Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const posting = { '@type': 'JobPosting', title: 'SSC CGL Exam', description: 'Correct job.' };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<script type="application/ld+json">${JSON.stringify(posting)}</script><article>Job details</article>`)));
+  try { expect((await enrichJobDetail(job)).summary).toBe('Correct job.'); }
+  finally { vi.unstubAllGlobals(); }
 });
 
 it('classifies syllabus and score card notices on general feeds', () => {
