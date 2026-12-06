@@ -242,12 +242,17 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         const fresh = job[key];
         if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (old.enrichedAt || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
-      if (!job.dateModified && old.enrichedAt) {
-        const deadlineChanged = Boolean(job.lastDate?.trim() && old.lastDate?.trim() && job.lastDate !== old.lastDate);
-        const vacanciesChanged = job.vacancies > 0 && old.vacancies > 0 && job.vacancies !== old.vacancies;
-        if (deadlineChanged) merged.lastDate = job.lastDate;
-        if (vacanciesChanged) merged.vacancies = job.vacancies;
-        if (deadlineChanged || vacanciesChanged) merged.enrichedAt = undefined;
+      if (!job.dateModified && old.enrichedAt && !newerEnrichment) {
+        const stageOneKeys = ['lastDate', 'vacancies', 'qualification', 'advtNo', 'postedAt', 'title', 'organization'] as const;
+        const populated = (value: unknown) => Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : typeof value === 'number' && value > 0;
+        const changed = stageOneKeys.some(key => populated(job[key]) && JSON.stringify(job[key]) !== JSON.stringify(old[key]));
+        const stale = Date.now() - Date.parse(old.enrichedAt) > 86_400_000;
+        if (changed || stale) {
+          for (const key of stageOneKeys) {
+            if (populated(job[key])) Object.assign(merged, { [key]: job[key] });
+          }
+          merged.enrichedAt = undefined;
+        }
       }
     }
     updateStatus(merged);
