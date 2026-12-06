@@ -811,6 +811,12 @@ it('retains missing stored jobs and prunes only expired jobs', async () => {
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
+it('retains a dated syllabus notice omitted from a successful feed after 14 days', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const notice = {...base, title: 'Exam Syllabus', status: 'syllabus' as const, lastDate: '2000-01-01', postedAt: new Date(Date.now() - 20 * 86_400_000).toISOString()};
+  expect(mergeSyncedJobs([notice], [], 0, [], new Set([notice.sourcePortal]))).toMatchObject([{id: notice.id}]);
+});
+
 it('preserves dated and undated syllabus notices during sync', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/stored">Stored Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
