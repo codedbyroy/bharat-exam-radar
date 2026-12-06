@@ -317,9 +317,9 @@ it('retains missing stored jobs and prunes only expired jobs', async () => {
   try {
     const result = await syncAllPortals();
     expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result', 'bookmarked']));
-    expect(result.jobs.map(job => job.id)).toContain('expired');
+    expect(result.jobs.map(job => job.id)).not.toContain('expired');
     expect(saved.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result']));
-    expect(saved.jobs.map(job => job.id)).toContain('expired');
+    expect(saved.jobs.map(job => job.id)).not.toContain('expired');
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -386,7 +386,22 @@ it('retains partial-feed jobs through 14 days or an open deadline', () => {
     const make = (id: string, postedAt: string, lastDate = '', sourcePortal = base.sourcePortal) => ({...base, id, title: `${id} Recruitment`, sourceUrl: `https://example.com/${id}`, postedAt, lastDate, sourcePortal});
     const old = '2026-11-22T11:59:59Z';
     const jobs = [make('recent', '2026-12-01T00:00:00Z'), make('boundary', '2026-11-22T12:00:00Z'), make('old', old), make('today', old, '2026-12-06'), make('future', old, '2026-12-07'), make('past', old, '2026-12-05'), make('failed', old, '2020-01-01', 'UPSC Latest'), make('bookmarked', old)];
-    expect(mergeSyncedJobs(jobs, [], 0, ['bookmarked'], new Set(['FreeJobAlert RSS'])).map(job => job.id)).toEqual(['recent', 'boundary', 'today', 'future', 'failed', 'bookmarked']);
+    expect(mergeSyncedJobs(jobs, [], 0, ['bookmarked'], new Set(['FreeJobAlert RSS'])).map(job => job.id)).toEqual(['recent', 'boundary', 'today', 'future', 'bookmarked']);
+  } finally { vi.useRealTimers(); }
+});
+
+it('drops expired cached and concurrently changed jobs while preserving bookmarks', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+  try {
+    const [base] = parseHtmlToJobs('<a href="/base">Base Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
+    const make = (id: string, lastDate: string) => ({...base, id, sourceUrl: `https://example.com/${id}`, lastDate});
+    const expired = make('expired', '2026-10-01');
+    const bookmarked = make('bookmarked', '2026-10-01');
+    const changed = make('changed', '2026-10-01');
+    const recent = make('recent', '2026-11-20');
+    const result = mergeSyncedJobs([bookmarked, changed, recent], [expired], 0, ['bookmarked'], new Set(), undefined, new Set(['changed', 'recent']));
+    expect(result.map(job => job.id)).toEqual(['bookmarked', 'recent']);
   } finally { vi.useRealTimers(); }
 });
 
