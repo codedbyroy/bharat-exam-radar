@@ -1676,3 +1676,14 @@ it('classifies syllabus and score card notices on general feeds', () => {
     expect(jobs.map(job => job.status)).toEqual(['unverified', 'result']);
   }
 });
+
+
+it.each([' |', ' -', ' –'])('removes trailing title separator %s', separator => {
+  expect(cleanTitle(`SSC Recruitment 2026${separator}`)).toBe('SSC Recruitment 2026');
+});
+
+it.each(['Information is available in the notification', 'Salary and pay scale and selection procedure'])('discards boilerplate salary: %s', async salary => {
+  const [job] = parseHtmlToJobs('<a href="/articles/salary">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<table><tr><td>Salary</td><td>${salary}</td></tr></table>`)));
+  try { expect((await enrichJobDetail(job)).salary).toBeUndefined(); } finally { vi.unstubAllGlobals(); }
+});
