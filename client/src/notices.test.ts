@@ -74,7 +74,8 @@ describe('notice presentation', () => {
   expect(html).toContain('href="https://official.gov/notice.pdf"')
   for (const label of ['Apply on official.gov', 'Notification PDF on official.gov', 'Official site on official.gov']) expect(html).toContain(label)
   expect(render('https://official.gov/other')).toContain('View notice on official.gov')
-  expect(render('https://official.gov/apply')).toContain('View notice on official.gov')
+  expect(render('https://official.gov/apply')).toContain('Apply on official.gov')
+  expect(render('https://official.gov/apply')).not.toContain('View notice on official.gov')
  })
  it('retains the source notice without a valid distinct notification hostname', () => {
   for (const notificationUrl of [undefined, '', 'invalid', 'ftp://official.gov/notice', 'https://source.example/other']) {

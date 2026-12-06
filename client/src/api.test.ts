@@ -3,7 +3,7 @@ import { api } from './api'
 import { emptyProfile } from './types'
 
 const values = new Map<string, string>()
-const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) }
+const storage = { get length() { return values.size }, key: (index: number) => [...values.keys()][index] ?? null, getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) }
 beforeEach(() => { values.clear(); vi.stubGlobal('localStorage', storage) })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -13,7 +13,7 @@ it('reads existing bookmarks when locks and IndexedDB are unavailable', async ()
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ['server'] }))
   values.set('bharat-exam-radar:bookmarks', '["existing"]')
   expect(await api.bookmarks()).toEqual(['server', 'existing'])
-  expect(values.has('bharat-exam-radar:bookmarks:migrated')).toBe(false)
+  expect(values.has('bharat-exam-radar:bookmarks:migrated')).toBe(true)
 })
 
 it('reads saved snapshots when locks and IndexedDB are unavailable', async () => {
@@ -26,7 +26,32 @@ it('reads saved snapshots when locks and IndexedDB are unavailable', async () =>
   expect(await api.savedJobs()).toEqual([saved])
 })
 
-it.each(['unavailable', 'open throws', 'open fails', 'transaction fails', 'transaction aborts'])('rejects bookmark writes when IndexedDB is %s', async condition => {
+it('preserves disjoint fallback operations after a concurrent stale array write', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  values.set('bharat-exam-radar:bookmarks', '["old"]')
+  await Promise.all([api.saveBookmark('first'), api.saveBookmark('second'), api.removeBookmark('old')])
+  values.set('bharat-exam-radar:bookmarks', '["old","first"]')
+  expect(api.localBookmarks()).toEqual(['first', 'second'])
+  expect(await api.bookmarks()).toEqual(['first', 'second'])
+  await api.removeBookmark('first')
+  expect(api.localBookmarks()).toEqual(['second'])
+})
+
+it('continues fallback mutations after a storage error', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  let fail = true
+  vi.stubGlobal('localStorage', { ...storage, setItem: (key: string, value: string) => {
+    if (fail) { fail = false; throw new Error('write failed') }
+    storage.setItem(key, value)
+  } })
+  await expect(api.saveBookmark('failed')).rejects.toThrow('write failed')
+  await expect(api.saveBookmark('saved')).resolves.toBeUndefined()
+  expect(api.localBookmarks()).toContain('saved')
+})
+
+it.each(['open throws', 'open fails', 'transaction fails', 'transaction aborts'])('rejects bookmark writes when IndexedDB is %s', async condition => {
   vi.stubGlobal('navigator', {})
   values.set('bharat-exam-radar:bookmarks', JSON.stringify(['existing']))
   const before = new Map(values)
