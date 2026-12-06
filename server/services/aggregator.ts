@@ -314,8 +314,14 @@ export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
       const merged = group.job;
       if (other.title.length > merged.title.length) merged.title = other.title;
       if ((!merged.organization || /^(?:State Govt|Central Govt|Recruitment)$/i.test(merged.organization)) && other.organization) merged.organization = other.organization;
-      if (other.enrichedAt && (!merged.enrichedAt || other.enrichedAt > merged.enrichedAt)) {
+      const otherSourceIsOlder = Boolean(other.dateModified && merged.dateModified && Date.parse(other.dateModified) < Date.parse(merged.dateModified));
+      if (other.enrichedAt && !otherSourceIsOlder && (!merged.enrichedAt || other.enrichedAt > merged.enrichedAt)) {
         merged.enrichedAt = other.enrichedAt;
+        const enrichedKeys = ['summary', 'lastDate', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode', 'dateModified', 'status'] as const;
+        for (const key of enrichedKeys) {
+          const value = other[key];
+          if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length)) Object.assign(merged, { [key]: value });
+        }
         if (other.organization) merged.organization = other.organization;
         if (other.postedAt) merged.postedAt = other.postedAt;
       } else if (!merged.postedAt && other.postedAt) merged.postedAt = other.postedAt;
