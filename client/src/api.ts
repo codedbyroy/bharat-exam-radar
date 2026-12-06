@@ -10,6 +10,7 @@ const writeLocal = (key: string, value: unknown): boolean => { try { localStorag
 const removeLocal = (key: string): void => { try { localStorage.removeItem(key) } catch { /* Storage may be unavailable. */ } }
 const bookmarksKey = 'bharat-exam-radar:bookmarks', profileKey = 'bharat-exam-radar:profile'
 const snapshotsKey = `${bookmarksKey}:jobs`
+const snapshotItemKey = (id: string | number) => `${snapshotsKey}:item:${encodeURIComponent(String(id))}`
 export const pickFresherJob = (current: Job | undefined, candidate: Job): Job => {
   const sameRevision = current && (current.dateModified ?? '') === (candidate.dateModified ?? '') && (current.stageOneHash ?? '') === (candidate.stageOneHash ?? '')
   return sameRevision && current.enrichedAt && (!candidate.enrichedAt || Date.parse(current.enrichedAt) > Date.parse(candidate.enrichedAt)) ? current : candidate
@@ -20,14 +21,12 @@ const mergeSavedJobs = (jobs: Job[], strict = false): Job[] => {
   const snapshots = readLocal<Record<string, Job>>(snapshotsKey, {})
   for (const job of jobs) if (ids.has(String(job.id))) {
     const id = String(job.id)
-    snapshots[id] = pickFresherJob(snapshots[id], job)
+    const key = snapshotItemKey(id)
+    const current = readLocal<Job | undefined>(key, undefined) ?? snapshots[id]
+    const snapshot = pickFresherJob(current, job)
+    if (strict) localStorage.setItem(key, JSON.stringify(snapshot))
+    else writeLocal(key, snapshot)
   }
-  for (const id of Object.keys(snapshots)) if (!ids.has(id)) delete snapshots[id]
-  if (Object.keys(snapshots).length) {
-    if (strict) localStorage.setItem(snapshotsKey, JSON.stringify(snapshots))
-    else writeLocal(snapshotsKey, snapshots)
-  }
-  else removeLocal(snapshotsKey)
   return jobs
 }
 const migrations = new Map<string, Promise<unknown>>()
@@ -75,7 +74,7 @@ const readBookmarkOps = (): BookmarkChanges => {
 }
 const localBookmarkIds = () => mergeBookmarkIds([], readLocal(bookmarksKey, []), readBookmarkOps())
 let bookmarkTail: Promise<void> = Promise.resolve()
-const withBookmarkLock = async <T>(action: (fallback?: boolean) => T): Promise<T> => {
+const withBookmarkLock = async <T>(action: (fallback?: boolean) => T, snapshotIds: (string | number)[] = []): Promise<T> => {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
     let actionError: unknown
     let failed = false
@@ -121,7 +120,7 @@ const withBookmarkLock = async <T>(action: (fallback?: boolean) => T): Promise<T
       const request = transaction.objectStore('lock').get('bookmarks')
       request.onsuccess = () => {
         if (settled) return
-        try { previous = [bookmarksKey, bookmarkPendingKey, snapshotsKey, bookmarkMigratedKey].map(key => [key, localStorage.getItem(key)]) } catch { /* Storage may be unavailable. */ }
+        try { previous = [bookmarksKey, bookmarkPendingKey, snapshotsKey, bookmarkMigratedKey, ...snapshotIds.map(snapshotItemKey)].map(key => [key, localStorage.getItem(key)]) } catch { /* Storage may be unavailable. */ }
         ran = true
         try { value = action() } catch (error) { failed = true; actionError = error; transaction.abort() }
       }
@@ -155,7 +154,8 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
       localStorage.setItem(opKey, JSON.stringify({ id, saved, ts: Date.now() }))
       opRecorded = true
     }
-    if (!saved || job) mergeSavedJobs(job ? [job] : [], saved && !!job)
+    if (!saved) removeLocal(snapshotItemKey(id))
+    else if (job) mergeSavedJobs([job], true)
   } catch (error) {
     if (previous === null) localStorage.removeItem(bookmarksKey)
     else localStorage.setItem(bookmarksKey, previous)
@@ -169,7 +169,7 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
     }
     throw error
   }
-})
+}, [id])
 const migrateBookmarks = async (): Promise<(string | number)[]> => {
   if (readLocal<number>(bookmarkMigratedKey, 0) === 1) return localBookmarkIds()
   let pending = migrations.get(bookmarksKey) as Promise<(string | number)[]> | undefined
@@ -198,8 +198,8 @@ export const api = {
   localBookmarks: (): (string | number)[] => localBookmarkIds(),
   jobs: (filters?: { includeNational?: boolean; categories?: string[] }) => { const query = new URLSearchParams(); if (filters?.includeNational !== undefined) query.set('includeNational', String(filters.includeNational)); filters?.categories?.forEach(category => query.append('category', category)); const suffix = query.toString(); return request<ApiJob[]>(`/jobs${suffix ? `?${suffix}` : ''}`, { cache: 'no-store' }).then(jobs => jobs.map(mapJob)) },
   jobDetail: (id: string | number): Promise<Job> => request<ApiJob>(`/jobs/${encodeURIComponent(id)}`).then(mapJob),
-  mergeSavedJobs: (jobs: Job[]): Promise<Job[]> => withBookmarkLock(() => mergeSavedJobs(jobs)),
-  savedJobs: async (): Promise<Job[]> => { const ids = new Set(localBookmarkIds().map(String)); return Object.values(readLocal<Record<string, Job>>(snapshotsKey, {})).filter(job => ids.has(String(job.id))) },
+  mergeSavedJobs: (jobs: Job[]): Promise<Job[]> => withBookmarkLock(() => mergeSavedJobs(jobs), jobs.map(job => job.id)),
+  savedJobs: async (): Promise<Job[]> => { const legacy = readLocal<Record<string, Job>>(snapshotsKey, {}); return localBookmarkIds().map(id => readLocal<Job | undefined>(snapshotItemKey(id), undefined) ?? legacy[String(id)]).filter((job): job is Job => !!job) },
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
   bookmarks: async (): Promise<(string | number)[] | { bookmarks: (string | number)[] }> => migrateBookmarks(),
   saveBookmark: (id: string | number, job?: Job) => mutateBookmark(id, true, job),

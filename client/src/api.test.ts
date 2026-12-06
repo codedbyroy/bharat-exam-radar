@@ -26,6 +26,29 @@ it('reads saved snapshots when locks and IndexedDB are unavailable', async () =>
   expect(await api.savedJobs()).toEqual([saved])
 })
 
+it('preserves per-ID snapshots across stale fallback bookmark writes', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  const first = { id: 'first', title: 'First', organization: 'Board', category: 'SSC' }
+  const second = { ...first, id: 'second', title: 'Second' }
+  await api.saveBookmark(first.id, first)
+  values.set('bharat-exam-radar:bookmarks', '[]')
+  await api.saveBookmark(second.id, second)
+  expect(await api.savedJobs()).toEqual([first, second])
+  await api.removeBookmark(first.id)
+  expect(values.has('bharat-exam-radar:bookmarks:jobs:item:first')).toBe(false)
+  expect(await api.savedJobs()).toEqual([second])
+})
+
+it('hydrates a legacy snapshot without losing newer enrichment', async () => {
+  const saved = { id: 'legacy', title: 'Enriched', organization: 'Board', category: 'SSC', enrichedAt: '2025-01-03T00:00:00Z' }
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify([saved.id]))
+  values.set('bharat-exam-radar:bookmarks:jobs', JSON.stringify({ legacy: saved }))
+  await api.mergeSavedJobs([{ ...saved, title: 'Listing', enrichedAt: undefined }])
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:jobs:item:legacy')!)).toEqual(saved)
+  expect(await api.savedJobs()).toEqual([saved])
+})
+
 it('preserves disjoint fallback operations after a concurrent stale array write', async () => {
   vi.stubGlobal('navigator', {})
   vi.stubGlobal('indexedDB', undefined)
@@ -36,6 +59,21 @@ it('preserves disjoint fallback operations after a concurrent stale array write'
   expect(await api.bookmarks()).toEqual(['first', 'second'])
   await api.removeBookmark('first')
   expect(api.localBookmarks()).toEqual(['second'])
+})
+
+it('preserves per-ID snapshots across concurrent fallback saves', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  const first = { id: 'first/1', title: 'First', organization: 'Board', category: 'SSC' }
+  const second = { id: 'second', title: 'Second', organization: 'Board', category: 'SSC' }
+  await Promise.all([api.saveBookmark(first.id, first), api.saveBookmark(second.id, second)])
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify([first.id]))
+  expect(await api.savedJobs()).toEqual([first, second])
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:jobs:item:first%2F1')!)).toEqual(first)
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:jobs:item:second')!)).toEqual(second)
+  await api.removeBookmark(first.id)
+  expect(values.has('bharat-exam-radar:bookmarks:jobs:item:first%2F1')).toBe(false)
+  expect(await api.savedJobs()).toEqual([second])
 })
 
 it('continues fallback mutations after a storage error', async () => {
@@ -185,7 +223,7 @@ it('waits for the bookmark lock before reading and writing snapshots', async () 
   values.set('bharat-exam-radar:bookmarks', JSON.stringify(['job-1']))
   release()
   expect(await jobs).toMatchObject([{ id: 'job-1', title: 'Fresh', level: 'National' }])
-  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:jobs')!)).toMatchObject({ 'job-1': { title: 'Fresh' } })
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:jobs:item:job-1')!)).toMatchObject({ title: 'Fresh' })
 })
 
 it.each(['saveBookmark', 'removeBookmark', 'saveProfile'] as const)('rejects %s when its primary storage write fails', async mutation => {
@@ -238,7 +276,7 @@ it.each([false, true])('rolls back bookmark and pending state when snapshot writ
   if (pending !== null) values.set(pendingKey, pending)
   const error = new DOMException('Quota exceeded', 'QuotaExceededError')
   vi.stubGlobal('localStorage', { ...storage, setItem: (name: string, value: string) => {
-    if (name === `${key}:jobs`) throw error
+    if (name === `${key}:jobs:item:job-1`) throw error
     storage.setItem(name, value)
   } })
   await expect(api.saveBookmark('job-1', { id: 'job-1', title: 'Saved', organization: 'Board', category: 'SSC' })).rejects.toBe(error)
