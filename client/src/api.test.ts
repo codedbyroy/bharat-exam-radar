@@ -104,17 +104,19 @@ it('merges pending changes after a transient migration failure', async () => {
   expect(await api.bookmarks()).toEqual(['server', 'added'])
 })
 
-it('syncs local writes using server endpoints', async () => {
+it('keeps writes local after migration', async () => {
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
   vi.stubGlobal('fetch', fetchMock)
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify([]))
+  values.set('bharat-exam-radar:profile', JSON.stringify(null))
   await api.saveBookmark(123)
+  expect(await api.bookmarks()).toEqual([123])
   await api.removeBookmark(123)
-  await api.saveProfile(emptyProfile)
-  expect(fetchMock.mock.calls.map(([url, options]) => [url, options.method, options.body && JSON.parse(options.body)])).toEqual([
-    ['/api/bookmarks', 'POST', { id: '123' }],
-    ['/api/bookmarks/123', 'DELETE', undefined],
-    ['/api/profile', 'PUT', { ...emptyProfile, targetCategories: emptyProfile.targetExams }],
-  ])
+  expect(await api.bookmarks()).toEqual([])
+  const profile = { ...emptyProfile, homeState: 'Bihar' }
+  await api.saveProfile(profile)
+  expect(await api.profile()).toEqual(profile)
+  expect(fetchMock).not.toHaveBeenCalled()
 })
 
 it('merges changes made while migration is in flight', async () => {
