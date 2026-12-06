@@ -290,12 +290,9 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     return old ? merge(old, job) : job;
   });
   const matchedIds = new Set(jobs.map(job => job.id));
-  const currentUrls = new Set(jobs.map(job => job.sourceUrl));
   const preserve = (job: JobPosting) => bookmarks.includes(job.id) || changedDuringSync?.has(job.id) || (initialJobIds && !initialJobIds.has(job.id)) || (syncStartedAt > 0 && Date.parse(job.postedAt) >= syncStartedAt);
   const preserved = currentStoreJobs.filter(job => preserve(job) && !matchedIds.has(job.id));
-  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl) && (!okPortalNames || !okPortalNames.has(job.sourcePortal) || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))]
-    .map(job => { const updated = {...job}; updateStatus(updated); return updated; })
-    .filter(job => bookmarks.includes(job.id) || !expired(job));
+  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && (freshByUrl.has(job.sourceUrl) || freshJobs.some(fresh => jobKey(fresh) === jobKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))];
   const priority = (job: JobPosting) => [Number(Boolean(job.enrichedAt)), Date.parse(job.dateModified ?? '') || 0, Date.parse(job.postedAt) || 0];
   const rankedFresh = [...freshJobs].sort((a, b) => {
     const left = priority(a), right = priority(b);
@@ -303,12 +300,16 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   });
   const currentIds = new Set(currentStoreJobs.map(job => job.id));
   const reconciled = candidates.map(job => {
-    if (!currentIds.has(job.id) || freshByUrl.has(job.sourceUrl)) return job;
+    if (!currentIds.has(job.id) || matchedIds.has(job.id)) return job;
+    const sameUrlFresh = freshByUrl.get(job.sourceUrl);
+    if (sameUrlFresh) return merge(job, sameUrlFresh, false);
     const fresh = rankedFresh.find(candidate => candidate.sourceUrl !== job.sourceUrl && jobKey(candidate) === jobKey(job));
     return fresh ? merge(job, fresh, true) : job;
-  });
+  }).map(job => { const updated = {...job}; updateStatus(updated); return updated; })
+    .filter(job => bookmarks.includes(job.id) || !expired(job));
   const bookmarked = reconciled.filter(job => bookmarks.includes(job.id));
-  const unique = deduplicateJobs([...bookmarked, ...reconciled.filter(job => !bookmarks.includes(job.id))]);
+  const priorityIds = new Set([...preserved, ...jobs.filter(job => currentIds.has(job.id))].map(job => job.id));
+  const unique = deduplicateJobs([...bookmarked, ...reconciled.filter(job => priorityIds.has(job.id)), ...reconciled.filter(job => currentIds.has(job.id) && !priorityIds.has(job.id)), ...reconciled.filter(job => !currentIds.has(job.id))]);
   const retainedIds = new Set(unique.map(job => job.id));
   return [...unique, ...bookmarked.filter(job => !retainedIds.has(job.id) && retainedIds.add(job.id))];
 }
