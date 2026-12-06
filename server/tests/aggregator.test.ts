@@ -764,7 +764,7 @@ it('applies stage-one freshness rules to cross-URL bookmarks', () => {
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
   try {
     const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
-    const old = {...base, id: 'saved', enrichedAt: '2026-12-06T11:00:00Z', summary: 'Detailed', lastDate: '2099-01-01', vacancies: 42};
+    const old = {...mergeSyncedJobs([], [{...base, lastDate: '2099-01-01', vacancies: 42}])[0], id: 'saved', enrichedAt: '2026-12-06T11:00:00Z', summary: 'Detailed'};
     const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/fresh', summary: 'Stage one', lastDate: '2099-02-01', vacancies: 3};
     for (const [saved, update] of [[old, {...fresh, dateModified: 'new'}], [{...old, enrichedAt: '2026-12-05T11:00:00Z'}, {...fresh, lastDate: old.lastDate, vacancies: old.vacancies}], [old, fresh]] as const) {
       const merged = mergeSyncedJobs([saved], [update], 0, ['saved'])[0];
@@ -978,17 +978,41 @@ it('preserves enriched fields across stage-one sync until modification changes',
   expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}])[0].enrichedAt).toBeUndefined();
 });
 
+it('preserves enrichment for unchanged feed facts and refreshes changed facts', async () => {
+  const [feed] = parseHtmlToJobs('<a href="/articles/signature">Example Recruitment 2099 10 Posts</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  Object.assign(feed, {lastDate: '2099-12-31', qualification: ['Graduate'], applyUrl: 'https://official.gov.in/apply'});
+  const [stageOne] = mergeSyncedJobs([], [feed]);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<script type="application/ld+json">{"@type":"JobPosting","description":"Recruitment details"}</script><table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>42</td></tr></table>')));
+  try {
+    const enriched = await enrichJobDetail(stageOne);
+    expect(enriched).toMatchObject({vacancies: 42, stageOneHash: stageOne.stageOneHash});
+    expect(enriched.enrichedAt).toBeTruthy();
+    const [unchanged] = mergeSyncedJobs([enriched], [feed]);
+    expect(unchanged).toMatchObject({vacancies: 42, enrichedAt: enriched.enrichedAt});
+    expect(mergeSyncedJobs([unchanged], [{...feed, vacancies: 11}])[0]).toMatchObject({vacancies: 11, enrichedAt: undefined});
+    expect(mergeSyncedJobs([{...enriched, stageOneHash: undefined}], [feed])[0]).toMatchObject({vacancies: 42, enrichedAt: enriched.enrichedAt});
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('corrects stale national classifications from explicit state feed facts', () => {
+  const [base] = parseHtmlToJobs('<a href="/state">Bihar Teacher Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, level: 'national' as const, state: 'All India'};
+  expect(mergeSyncedJobs([old], [base])[0]).toMatchObject({level: 'state', state: 'Bihar', examCenters: base.examCenters});
+  expect(mergeSyncedJobs([old], [{...base, organization: 'SSC'}])[0]).toMatchObject({level: 'national', state: 'All India'});
+  expect(mergeSyncedJobs([old], [{...base, state: 'All India'}])[0]).toMatchObject({level: 'national', state: 'All India'});
+});
+
 it('refreshes changed feed deadlines and vacancies without dateModified', () => {
   const [base] = parseHtmlToJobs('<a href="/merge">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
-  const old = {...base, enrichedAt: new Date().toISOString(), lastDate: '2099-12-31', vacancies: 42, summary: 'Enriched'};
+  const old = {...mergeSyncedJobs([], [{...base, lastDate: '2099-12-31', vacancies: 42}])[0], enrichedAt: new Date().toISOString(), summary: 'Enriched'};
   for (const changes of [{lastDate: '2099-11-30'}, {vacancies: 10}, {lastDate: '2099-11-30', vacancies: 10}]) {
     const fresh = {...base, lastDate: old.lastDate, vacancies: old.vacancies, ...changes};
     expect(mergeSyncedJobs([old], [fresh])[0]).toMatchObject({...changes, summary: 'Enriched', enrichedAt: undefined});
   }
-  for (const changes of [{lastDate: '', vacancies: 0}, {lastDate: old.lastDate, vacancies: old.vacancies}]) {
+  for (const changes of [{lastDate: old.lastDate, vacancies: old.vacancies}]) {
     expect(mergeSyncedJobs([old], [{...base, ...changes}])[0]).toMatchObject({lastDate: old.lastDate, vacancies: old.vacancies, summary: 'Enriched', enrichedAt: old.enrichedAt});
   }
-  expect(mergeSyncedJobs([{...old, lastDate: '', vacancies: 0}], [{...base, lastDate: '2099-11-30', vacancies: 10}])[0]).toMatchObject({lastDate: '2099-11-30', vacancies: 10, enrichedAt: undefined});
+  expect(mergeSyncedJobs([{...old, stageOneHash: undefined, lastDate: '', vacancies: 0}], [{...base, lastDate: '2099-11-30', vacancies: 10}])[0]).toMatchObject({lastDate: '2099-11-30', vacancies: 10, enrichedAt: undefined});
 });
 
 it('refreshes changed or stale stage-one fields without dateModified, unless concurrently enriched', () => {
@@ -996,7 +1020,7 @@ it('refreshes changed or stale stage-one fields without dateModified, unless con
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
   try {
     const [base] = parseHtmlToJobs('<a href="/refresh">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
-    const old = {...base, enrichedAt: '2026-12-06T11:00:00Z', qualification: ['Graduate' as const], advtNo: 'OLD'};
+    const old = {...mergeSyncedJobs([], [{...base, qualification: ['Graduate' as const], advtNo: 'OLD'}])[0], enrichedAt: '2026-12-06T11:00:00Z'};
     for (const changes of [{qualification: ['10th' as const]}, {advtNo: 'NEW'}]) {
       expect(mergeSyncedJobs([old], [{...old, enrichedAt: undefined, ...changes}])[0]).toMatchObject({...changes, enrichedAt: undefined});
     }

@@ -348,7 +348,12 @@ export function getInitialPortalStatuses(): PortalStatus[] {
   return portals.map(portal => ({ ...portal, status: 'cached', fetchedCount: 0, lastSyncedAt: '' }));
 }
 
+const stageOneKeys = ['lastDate', 'vacancies', 'qualification', 'advtNo', 'title', 'organization'] as const;
+const stageOneHash = (job: JobPosting) => createHash('sha256').update(JSON.stringify(stageOneKeys.map(key => job[key] ?? null))).digest('hex');
+const populatedStageOne = (value: unknown) => Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : typeof value === 'number' && value > 0;
+
 export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[], syncStartedAt = 0, bookmarks: string[] = [], okPortalNames?: Set<string>, initialJobIds?: Set<string>, changedDuringSync?: Set<string>, changedFieldsById?: Map<string, Set<string>>): JobPosting[] {
+  freshJobs = freshJobs.map(job => job.enrichedAt ? job : { ...job, stageOneHash: stageOneHash(job) });
   const previous = new Map(currentStoreJobs.map(job => [canonicalSourceUrl(job.sourceUrl), job]));
   const freshByUrl = new Map(freshJobs.map(job => [canonicalSourceUrl(job.sourceUrl), job]));
   const merge = (old: JobPosting, job: JobPosting, crossUrl = false): JobPosting => {
@@ -376,15 +381,14 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (old.enrichedAt || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
       if (!job.dateModified && old.enrichedAt && !newerEnrichment) {
-        const stageOneKeys = ['lastDate', 'vacancies', 'qualification', 'advtNo', 'title', 'organization'] as const;
-        const populated = (value: unknown) => Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : typeof value === 'number' && value > 0;
-        const changed = stageOneKeys.some(key => populated(job[key]) && JSON.stringify(job[key]) !== JSON.stringify(old[key]));
+        const changed = Boolean(old.stageOneHash && job.stageOneHash && old.stageOneHash !== job.stageOneHash);
+        const missing = !old.stageOneHash && stageOneKeys.some(key => populatedStageOne(job[key]) && !populatedStageOne(old[key]));
         const stale = Date.now() - Date.parse(old.enrichedAt) > 86_400_000;
-        if (changed || stale) {
+        if (changed || missing || stale) {
           for (const key of stageOneKeys) {
-            if (populated(job[key])) Object.assign(merged, { [key]: job[key] });
+            if (populatedStageOne(job[key])) Object.assign(merged, { [key]: job[key] });
           }
-          if (populated(job.postedAt)) merged.postedAt = job.postedAt;
+          if (populatedStageOne(job.postedAt)) merged.postedAt = job.postedAt;
           merged.enrichedAt = undefined;
         }
       }
@@ -402,7 +406,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         }
       }
     }
-    if (old.level === 'national' || job.level === 'national') { merged.level = 'national'; merged.state = 'All India'; merged.examCenters = examCentersForState('All India'); }
+    if (job.level === 'national' || job.state === 'All India' || nationalPattern.test(`${job.organization} ${job.title}`)) { merged.level = 'national'; merged.state = 'All India'; merged.examCenters = examCentersForState('All India'); }
     updateStatus(merged);
     return merged;
   };
