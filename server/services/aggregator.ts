@@ -380,11 +380,11 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         const fresh = job[key];
         if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (old.enrichedAt || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
-      if (!job.dateModified && old.enrichedAt && !newerEnrichment) {
+      if (old.enrichedAt && !newerEnrichment) {
         const changed = Boolean(old.stageOneHash && job.stageOneHash && old.stageOneHash !== job.stageOneHash);
         const missing = !old.stageOneHash && stageOneKeys.some(key => populatedStageOne(job[key]) && !populatedStageOne(old[key]));
         const stale = Date.now() - Date.parse(old.enrichedAt) > 86_400_000;
-        if (changed || missing || stale) {
+        if (changed || (!job.dateModified && (missing || stale))) {
           for (const key of stageOneKeys) {
             if (populatedStageOne(job[key])) Object.assign(merged, { [key]: job[key] });
           }
