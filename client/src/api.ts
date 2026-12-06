@@ -70,7 +70,7 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
   return pending
 }
 export const api = {
-  jobs: (filters?: { includeNational?: boolean; categories?: string[] }) => { const query = new URLSearchParams(); if (filters?.includeNational !== undefined) query.set('includeNational', String(filters.includeNational)); filters?.categories?.forEach(category => query.append('category', category)); const suffix = query.toString(); return request<ApiJob[]>(`/jobs${suffix ? `?${suffix}` : ''}`, { cache: 'no-store' }).then(jobs => jobs.map(mapJob)) },
+  jobs: (filters?: { includeNational?: boolean; categories?: string[] }) => { const query = new URLSearchParams(); if (filters?.includeNational !== undefined) query.set('includeNational', String(filters.includeNational)); filters?.categories?.forEach(category => query.append('category', category)); const suffix = query.toString(); return request<ApiJob[]>(`/jobs${suffix ? `?${suffix}` : ''}`, { cache: 'no-store' }).then(jobs => { const mapped = jobs.map(mapJob); mergeSavedJobs(mapped); return mapped }) },
   jobDetail: (id: string | number): Promise<Job> => request<ApiJob>(`/jobs/${encodeURIComponent(id)}`).then(mapJob),
   mergeSavedJobs,
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
@@ -79,5 +79,5 @@ export const api = {
   removeBookmark: async (id: string | number) => { recordBookmarkChange(id, false); const saved = readLocal<(string | number)[]>(bookmarksKey, []).filter(value => String(value) !== String(id)); localStorage.setItem(bookmarksKey, JSON.stringify(saved)); mergeSavedJobs([]) },
   profile: async (): Promise<Profile | null> => { const p = await migrate<(Profile & { name?: string }) | null>(profileKey, null, async () => { const p = await request<ApiProfile | null>('/profile', undefined, true); return p ? { ...(p.name ? { name: p.name } : {}), homeState: p.homeState, preferredCenters: p.preferredCenters, age: p.age ?? '', qualification: p.qualification ?? '', targetExams: p.targetCategories } : null }); return p && (p.name?.trim() || p.homeState?.trim() || p.age || p.qualification?.trim() || p.preferredCenters?.length || p.targetExams?.length) ? p : null },
   saveProfile: async (profile: Profile) => { localStorage.setItem(profileKey, JSON.stringify(profile)) },
-  sync: async (): Promise<SyncResult> => { if (!import.meta.env.VITE_CF_DEPLOY) return request<SyncResult>('/sync', json('POST')); const [jobs, meta] = await Promise.all([request<ApiJob[]>('/jobs', { cache: 'no-store' }), request<ApiMeta>('/meta')]); return { jobs, portalStatuses: meta.portalStatuses } },
+  sync: async (): Promise<SyncResult> => { if (!import.meta.env.VITE_CF_DEPLOY) return request<SyncResult>('/sync', json('POST', { bookmarkedIds: readLocal<(string | number)[]>(bookmarksKey, []) })); const [jobs, meta] = await Promise.all([request<ApiJob[]>('/jobs', { cache: 'no-store' }), request<ApiMeta>('/meta')]); return { jobs, portalStatuses: meta.portalStatuses } },
 }

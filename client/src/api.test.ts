@@ -68,6 +68,25 @@ it('bypasses the HTTP cache for repeated listings requests', async () => {
   }
 })
 
+it('sends browser bookmarks when syncing', async () => {
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify(['job-1', 2]))
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ jobs: [], portalStatuses: [] }) })
+  vi.stubGlobal('fetch', fetchMock)
+  await api.sync()
+  expect(fetchMock).toHaveBeenCalledWith('/api/sync', expect.objectContaining({ method: 'POST', body: JSON.stringify({ bookmarkedIds: ['job-1', 2] }) }))
+})
+
+it('hydrates snapshots from job listings without adding saved jobs to filtered results', async () => {
+  const old = { id: 1, title: 'Old', organization: 'Board', category: 'SSC' }
+  const missing = { ...old, id: 2, title: 'Missing' }
+  await api.saveBookmark(old.id, old)
+  await api.saveBookmark(missing.id, missing)
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [{ ...old, id: '1', title: 'Fresh', level: 'national' }] }))
+  const jobs = await api.jobs({ categories: ['SSC'] })
+  expect(jobs).toHaveLength(1)
+  expect(api.mergeSavedJobs([])).toEqual([jobs[0], missing])
+})
+
 it.each([null, emptyProfile, { ...emptyProfile, name: '' }])('returns null for empty locally saved profiles', async profile => {
   values.set('bharat-exam-radar:profile', JSON.stringify(profile))
   expect(await api.profile()).toBeNull()
