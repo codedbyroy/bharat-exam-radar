@@ -19,12 +19,12 @@ const realistic=(key:string,value:unknown)=>{
  return true;
 };
 function mergeJobs(a:JobPosting,b:JobPosting):JobPosting {
+ const aRevision=Date.parse(a.dateModified || ''), bRevision=Date.parse(b.dateModified || '');
+ if (!Number.isNaN(aRevision) && !Number.isNaN(bRevision) && aRevision !== bRevision) return {...(bRevision>aRevision ? b : a)};
  let preferred=b.enrichedAt && !a.enrichedAt ? b : a;
  if (a.enrichedAt && b.enrichedAt) {
-  const aRevision=Date.parse(a.dateModified || ''), bRevision=Date.parse(b.dateModified || '');
   const aEnriched=Date.parse(a.enrichedAt), bEnriched=Date.parse(b.enrichedAt);
-  if (!Number.isNaN(aRevision) && !Number.isNaN(bRevision) && aRevision !== bRevision) preferred=bRevision>aRevision ? b : a;
-  else if (!Number.isNaN(bEnriched) && (Number.isNaN(aEnriched) || bEnriched>aEnriched)) preferred=b;
+  if (!Number.isNaN(bEnriched) && (Number.isNaN(aEnriched) || bEnriched>aEnriched)) preferred=b;
  }
  const other=preferred===a ? b : a;
  const result={...preferred};

@@ -26,6 +26,17 @@ it('prefers newer source revisions or enrichment timestamps among enriched dupli
  expect(normalizeJobs([enriched, old] as any)[0].title).toBe('enriched')
 })
 
+it('does not retain stale enrichment from an older source revision', async () => {
+ const { normalizeJobs } = await import('../services/store.js')
+ const old = {id:'same', title:'old', dateModified:'2026-01-01', enrichedAt:'2026-03-01', summary:'stale details'}
+ const revised = {id:'same', title:'revised', dateModified:'2026-02-01', summary:''}
+ for (const jobs of [[old, revised], [revised, old]]) {
+  const [job] = normalizeJobs(jobs as any)
+  expect(job).toEqual(revised)
+  expect(job.enrichedAt).toBeUndefined()
+ }
+})
+
 it('returns no seed records from empty store endpoints', async () => {
  const json = vi.fn()
  const status = vi.fn(() => ({ json }))
