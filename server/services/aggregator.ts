@@ -232,7 +232,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     else { const state = states.find(([pattern]) => pattern.test(classification))?.[1]; if (state) { job.level = 'state'; job.state = state; } }
     job.examCenters = examCentersForState(job.state);
     job.shortName = job.organization;
-    const dateIndex = headers.findIndex((header, i) => i !== boardIndex && i !== titleIndex && !/post(?:ed)?\s*date|start\s*date|\b(?:exam(?:ination)?|admit\s*card|result|fee|correction|objection)\s*(?:date|deadline|window)\b/i.test(header) && /last\s*date|closing\s*(?:date|on)|deadline|end\s*date|due\s*date|apply(?:\s*online)?\s*by|(?:apply|application)\s*(?:cut[\s-]*off\s*(?:window|date)|window)/i.test(header));
+    const dateIndex = headers.findIndex((header, i) => i !== boardIndex && i !== titleIndex && !/post(?:ed)?\s*date|start\s*date|\b(?:exam(?:ination)?|admit\s*card|result|fee|correction|objection)\b/i.test(header) && /last\s*date|closing\s*(?:date|on)|deadline|end\s*date|due\s*date|apply(?:\s*online)?\s*by|(?:apply|application)\s*(?:cut[\s-]*off\s*(?:window|date)|window)/i.test(header));
     const qualificationIndex = index(/qualification|eligibility/i, -1);
     const eligibleVacancyHeader = (header: string, i: number) => i !== titleIndex && i !== boardIndex && !/\bdate\b|\bpost\s*code\b|\bpostal\s*address\b/i.test(header);
     let vacancyIndex = headers.findIndex((header, i) => eligibleVacancyHeader(header, i) && /\b(?:total\s*|no\.?\s*of\s*)?vacanc(?:y|ies)\b|\bvacancy\s*details\b/i.test(header));
@@ -603,7 +603,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
             const explicitRowContext = inferRowContext(rowLabel) || (/selection process|vacancy details/i.test(rowLabel) ? rowLabel : '');
             $(cell).find('ul li, ol li').each((_, li) => {
               const item = text(li);
-              if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${rowLabel} ${effectiveCellHeading || section}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
+              if (/\bselection\s*process\b|how.*select|mode of selection/i.test(explicitRowContext || effectiveCellHeading || section) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
               const [label, ...value] = item.split(/\s*:\s*/);
               if (value.length && value.join(': ').trim()) {
                 const itemValue = value.join(': ');
@@ -653,7 +653,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     });
     if (dateRows.length) {
       enriched.importantDates = dateRows;
-      enriched.lastDate = dateRows.find(row => /last|closing|end/i.test(row.label))?.date || enriched.lastDate;
+      enriched.lastDate = dateRows.find(row => /last|closing|end|deadline|due/i.test(row.label))?.date || enriched.lastDate;
       enriched.startDate = dateRows.find(row => /start|begin|opening/i.test(row.label))?.date || enriched.startDate;
     }
     const pageText = $('article, main').length ? text($('article, main').first()) : text($('body'));
@@ -687,7 +687,13 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     $('table').each((_, table) => {
       const heading = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first()) || text($(table).find('tr').first());
       if (!/selection process|how.*select|mode of selection/i.test(heading)) return;
-      const steps = $(table).find('li').toArray().map(text).filter(step => Boolean(step) && !/view appendix/i.test(step));
+      const steps = $(table).find('li').toArray().filter(li => {
+        const cell = $(li).closest('td, th');
+        const rowLabel = text(cell.prev('td, th'));
+        const cellHeading = text(cell.find('strong, b, h2, h3, h4').not('li, li *').first());
+        const context = inferRowContext(rowLabel) || (sectionKeywords.test(rowLabel) ? rowLabel : '') || (sectionKeywords.test(cellHeading) ? cellHeading : '') || heading;
+        return /\bselection\s*process\b|how.*select|mode of selection/i.test(context);
+      }).map(text).filter(step => Boolean(step) && !/view appendix/i.test(step));
       if (steps.length) enriched.selectionProcess = steps;
     });
     $('article a[href], main a[href], body a[href]').each((_, el) => {

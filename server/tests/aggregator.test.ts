@@ -1292,3 +1292,27 @@ it('retains the enclosing fee section for unrecognized cell headings', async () 
   expect((await enrichJobDetail(job)).fees).toEqual([{ label: 'Other Charges', value: '100' }]);
   vi.unstubAllGlobals();
 });
+
+
+it('does not treat exam end dates as application deadlines', () => {
+  const html = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Exam End Date</th><th>Qualification</th><th>Links</th></tr><tr><td>SSC</td><td><a href="/articles/job">Clerk Recruitment</a></td><td>01-01-2020</td><td>Graduate</td><td>Details</td></tr></table>`;
+  const jobs = parseLatestTableRows(html);
+  expect(jobs).toHaveLength(1);
+  expect(jobs[0].lastDate).toBe('');
+});
+
+it('uses an application deadline from important dates', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/date">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Application Deadline</td><td>31-12-2099</td></tr></table>')));
+  expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-31');
+  vi.unstubAllGlobals();
+});
+
+it('keeps fee lists out of an enclosing selection section', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/fees">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<h2>Selection Process</h2><table><tr><td>Application Fee</td><td><ul><li>General: Rs. 500</li></ul></td></tr></table>')));
+  const result = await enrichJobDetail(job);
+  expect(result.fees).toEqual([{ label: 'General', value: 'Rs. 500' }]);
+  expect(result.selectionProcess).toEqual([]);
+  vi.unstubAllGlobals();
+});
