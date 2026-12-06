@@ -56,6 +56,12 @@ describe('notice presentation', () => {
   expect(render('https://official.gov/other')).toContain('View notice on official.gov')
   expect(render('https://official.gov/apply')).toContain('View notice on official.gov')
  })
+ it('retains the source notice without a valid distinct notification hostname', () => {
+  for (const notificationUrl of [undefined, '', 'invalid', 'ftp://official.gov/notice', 'https://source.example/other']) {
+   const html = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, sourceUrl: 'https://source.example/notice', notificationUrl, applyUrl: 'https://official.gov/apply', officialSiteUrl: 'https://official.gov/' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
+   expect(html).toContain('View notice on source.example')
+  }
+ })
  it('distinguishes failed syncs and displays last successful sync', () => {
   const html = renderToStaticMarkup(createElement(SyncStatusBar, { meta: { portals: [ { name: 'A', status: 'cached', error: 'failed', lastSynced: '2026-01-01T00:00:00Z' }, { name: 'B', status: 'error' }, { name: 'C', status: 'cached' } ] }, sync: () => {}, syncing: false }))
   expect(html).toContain('Sync failed; retained results shown')
