@@ -257,9 +257,9 @@ it('parses natural and ISO dates in important dates, summaries and structured da
   vi.unstubAllGlobals();
 });
 
-it('uses the extended deadline from important dates', async () => {
+it.each(['Last Date', 'Due Date'])('uses the extended deadline from important dates for %s', async label => {
   const [job] = parseHtmlToJobs('<a href="/articles/date">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>30-11-2099 (extended to 31-12-2099)</td></tr></table>')));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<table><tr><th>Important Dates</th></tr><tr><td>${label}</td><td>30-11-2099 (extended to 31-12-2099)</td></tr></table>`)));
   expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-31');
 });
 
@@ -311,8 +311,8 @@ it.each([
   [['Board', 'Assistant Recruitment', 'Graduate', '01/2026', '31-12-2099'], 0, '01/2026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2026', '31-12-2099'], 0, '2026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2034', '31-12-2099'], 0, '2034'],
-  [['Board', 'Assistant Recruitment', 'Graduate', '2040', '31-12-2099'], 2040, undefined],
-  [['Board', 'Assistant Recruitment', 'Graduate', '2019', '31-12-2099'], 2019, undefined],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2040', '31-12-2099'], 0, '2040'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2019', '31-12-2099'], 0, '2019'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2025', '31-12-2099', 'Get Details'], 0, '2025'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2025 Posts', '31-12-2099'], 2025, undefined],
 ])('infers headerless columns in %j', (cells, vacancies, advtNo) => {
