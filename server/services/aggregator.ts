@@ -527,6 +527,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
   }));
   await updateStore(store => { store.portalCache = { ...store.portalCache, ...Object.fromEntries(results.map((result,i) => [portals[i].id,result.jobs])) }; if (results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok') store.trending = trendingItems; });
   const okPortalNames = new Set(results.filter(result => result.status.status === 'ok').map(result => result.status.name));
+  const freshUrls = new Set(results.filter(result => result.status.status === 'ok').flatMap(result => result.jobs.map(job => canonicalSourceUrl(job.sourceUrl))));
   const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), syncStartedAt, saved.bookmarks, okPortalNames);
   const retained = jobs;
   const now = Date.now();
@@ -566,7 +567,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       const keys = new Set([...Object.keys(initial), ...Object.keys(job)]);
       changedFieldsById.set(job.id, new Set([...keys].filter(key => JSON.stringify(initial[key as keyof JobPosting]) !== JSON.stringify(job[key as keyof JobPosting]))));
     }
-    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks, okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => store.bookmarks.includes(job.id) || (!expired(job) && (!okPortalNames.has(job.sourcePortal) || !staleUndated(job))));
+    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks, okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => store.bookmarks.includes(job.id) || (!expired(job) && (!okPortalNames.has(job.sourcePortal) || freshUrls.has(canonicalSourceUrl(job.sourceUrl)) || !staleUndated(job))));
     for (const job of store.jobs) { const item = trending.find(t => t.url === job.sourceUrl); job.isTrending = !!item; job.trendingScore = item?.views; }
   });
   if (!process.env.VITEST) setTimeout(() => { void enrichPendingJobs().catch(error => console.error('Background enrichment failed:', error)); }, 0);
