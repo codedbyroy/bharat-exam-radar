@@ -20,7 +20,8 @@ export function getTrendingItems(): TrendingItem[] { return trendingItems; }
 const cache = new Map<string, JobPosting[]>();
 const enrichmentRetryAt = new Map<string, number>();
 const enrichmentCooldown = 5 * 60 * 1000;
-let syncProtectedIds = new Set<string>();
+const syncProtectedIds = new Set<string>();
+let syncPruned = false;
 let syncInFlight: Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> | undefined;
 
 export function isAggregatorHost(hostname: string): boolean {
@@ -478,10 +479,11 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
 }
 
 export function syncAllPortals(protectedBookmarkIds: Iterable<string | number> = []): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
-  if (!syncInFlight && protectedBookmarkIds instanceof Set) syncProtectedIds = protectedBookmarkIds as Set<string>;
-  else for (const id of protectedBookmarkIds) syncProtectedIds.add(String(id));
+  const ids = Array.from(protectedBookmarkIds, String);
+  if (syncInFlight && syncPruned) return syncInFlight.then(() => syncAllPortals(ids));
+  for (const id of ids) syncProtectedIds.add(id);
   if (!syncInFlight) {
-    syncInFlight = runPortalSync().finally(() => { syncInFlight = undefined; syncProtectedIds.clear(); });
+    syncInFlight = runPortalSync().finally(() => { syncInFlight = undefined; syncPruned = false; syncProtectedIds.clear(); });
   }
   return syncInFlight;
 }
@@ -574,6 +576,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
   const trending = results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
   trendingItems = trending;
   const updated = await updateStore(store => {
+    syncPruned = true;
     const changedDuringSync = new Set(store.jobs.filter(job => initialJobs.has(job.id) && initialJobs.get(job.id) !== JSON.stringify(job)).map(job => job.id));
     const changedFieldsById = new Map<string, Set<string>>();
     for (const job of store.jobs) {

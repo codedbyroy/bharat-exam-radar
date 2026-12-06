@@ -302,7 +302,8 @@ it('collects bookmarks from overlapping sync callers', async () => {
  const aggregator = await import('../services/aggregator.js')
  let release!: () => void
  const pending = new Promise<void>(r => { release = r })
- const spy = vi.spyOn(aggregator, 'syncAllPortals').mockImplementation(async ids => { await pending; state.jobs = state.jobs.filter(job => Array.from(ids ?? [], String).includes(job.id)); return {jobs:state.jobs, portals:[], trending:[]} })
+ const protectedIds = new Set<string>()
+ const spy = vi.spyOn(aggregator, 'syncAllPortals').mockImplementation(async ids => { for (const id of ids ?? []) protectedIds.add(String(id)); await pending; state.jobs = state.jobs.filter(job => protectedIds.has(job.id)); return {jobs:state.jobs, portals:[], trending:[]} })
  state.jobs = [{id:'first'}, {id:'second'}, {id:'unprotected'}]
  try {
   const next = vi.fn()
@@ -313,4 +314,27 @@ it('collects bookmarks from overlapping sync callers', async () => {
   expect(state.jobs.map(job => job.id)).toEqual(['first', 'second'])
   expect(next).not.toHaveBeenCalled()
  } finally { spy.mockRestore(); state.jobs=[] }
+})
+
+
+it('starts a fresh sync for bookmarks arriving during endpoint store update', async () => {
+ const aggregator = await import('../services/aggregator.js')
+ const store = await import('../services/store.js')
+ let release!: () => void
+ let entered!: () => void
+ const blocked = new Promise<void>(r => { release = r })
+ const updating = new Promise<void>(r => { entered = r })
+ const sync = vi.spyOn(aggregator, 'syncAllPortals').mockImplementation(async () => ({jobs:state.jobs, portals:[], trending:[]}))
+ vi.mocked(store.updateStore).mockImplementationOnce(async update => { entered(); await blocked; update(state); return state as any })
+ try {
+  const next = vi.fn()
+  const first = handlers.get('/api/sync')!({}, {json:vi.fn()}, next)
+  await updating
+  const second = handlers.get('/api/sync')!({body:{bookmarkedIds:['expired']}}, {json:vi.fn()}, next)
+  release()
+  await Promise.all([first, second])
+  expect(sync).toHaveBeenCalledTimes(2)
+  expect(sync.mock.calls[1][0]).toEqual(new Set(['expired']))
+  expect(next).not.toHaveBeenCalled()
+ } finally { release(); sync.mockRestore() }
 })
