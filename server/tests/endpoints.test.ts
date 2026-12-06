@@ -80,7 +80,7 @@ it('enriches and persists article details on first request', async () => {
   expect(json.mock.lastCall?.[0].lastDate).toBe('2027-01-01')
   expect(state.jobs[0].importantDates).toHaveLength(1)
   await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(fetch).toHaveBeenCalledTimes(1)
  } finally { state.jobs = []; vi.unstubAllGlobals() }
 })
 
