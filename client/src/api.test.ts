@@ -3,7 +3,7 @@ import { api } from './api'
 import { emptyProfile } from './types'
 
 const values = new Map<string, string>()
-const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value) }
+const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) }
 beforeEach(() => { values.clear(); vi.stubGlobal('localStorage', storage) })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -62,4 +62,42 @@ it('persists valid empty JSON responses', async () => {
   await api.bookmarks(); await api.profile()
   expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual([])
   expect(values.has('bharat-exam-radar:profile')).toBe(true)
+})
+
+
+it('merges pending changes after a transient migration failure', async () => {
+  const fetchMock = vi.fn().mockImplementation(async (_url: string, options: RequestInit) => {
+    if (options.method) throw new Error('offline')
+    if (fetchMock.mock.calls.filter(call => !call[1].method).length === 1) throw new Error('offline')
+    return { ok: true, json: async () => ['server', 'removed'] }
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  expect(await api.bookmarks()).toEqual([])
+  await api.saveBookmark('added')
+  await api.removeBookmark('removed')
+  expect(await api.bookmarks()).toEqual(['server', 'added'])
+})
+
+it('syncs local writes using server endpoints', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
+  vi.stubGlobal('fetch', fetchMock)
+  await api.saveBookmark(123)
+  await api.removeBookmark(123)
+  await api.saveProfile(emptyProfile)
+  expect(fetchMock.mock.calls.map(([url, options]) => [url, options.method, options.body && JSON.parse(options.body)])).toEqual([
+    ['/api/bookmarks', 'POST', { id: '123' }],
+    ['/api/bookmarks/123', 'DELETE', undefined],
+    ['/api/profile', 'PUT', { ...emptyProfile, targetCategories: emptyProfile.targetExams }],
+  ])
+})
+
+it('merges changes made while migration is in flight', async () => {
+  let resolveServer!: (value: unknown) => void
+  const server = new Promise(resolve => { resolveServer = resolve })
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async (_url: string, options: RequestInit) => options.method ? { ok: false, status: 404 } : server))
+  const migration = api.bookmarks()
+  await api.saveBookmark('added')
+  await api.removeBookmark('removed')
+  resolveServer({ ok: true, json: async () => ['server', 'removed'] })
+  expect(await migration).toEqual(['server', 'added'])
 })
