@@ -271,6 +271,14 @@ it('parses five, six and seven cell tables with generic links', () => {
 });
 
 it.each([
+  [['Recruitment Board', 'Post Name', 'Post Code', 'Postal Address', 'Vacancies', 'Last Date'], ['SSC', 'Clerk Recruitment', '123', '456 Main Street', '100', '31-12-2099']],
+  [['Recruitment Board', 'Post Name', 'Post Code', 'Total Posts', 'Last Date'], ['SSC', 'Clerk Recruitment', '123', '200', '31-12-2099']],
+])('selects vacancy counts from %j', (headers, cells) => {
+  const html = `<table><tr>${headers.map(header => `<th>${header}</th>`).join('')}</tr><tr>${cells.map((cell, i) => `<td>${i === 1 ? `<a href="/articles/job">${cell}</a>` : cell}</td>`).join('')}</tr></table>`;
+  expect(parseLatestTableRows(html)[0]).toMatchObject({ vacancies: headers.includes('Vacancies') ? 100 : 200, lastDate: '2099-12-31' });
+});
+
+it.each([
   [['Board', 'Assistant Recruitment', '100', '31-12-2099', 'Get Details'], 100, undefined],
   [['Board', 'Assistant Recruitment', 'Graduate', '100', '31-12-2099', 'Apply Online'], 100, undefined],
   [['Board', 'General Counsellor - 2 Posts', 'Graduate', '8535', '31-12-2099'], 2, '8535'],
