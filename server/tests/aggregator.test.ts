@@ -425,6 +425,29 @@ it.each(['<h2>Vacancy Details</h2><table>', '<table><tr><th>Vacancy Details</th>
   vi.unstubAllGlobals();
 });
 
+it.each([
+  ['<td><ul><li>Application Fee: 100</li></ul></td><td>Other</td>', 'Application Fee'],
+  ['<td>Application Fee</td><td><ul><li>SC/ST: 100</li></ul></td>', 'SC/ST'],
+])('isolates fee context under vacancy headings: %s', async (cells, label) => {
+  const [job] = parseHtmlToJobs('<a href="/articles/fees">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<h2>Vacancy Details</h2><table><tr>${cells}</tr></table>`)));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result.fees).toEqual([{ label, value: '100' }]);
+    expect(result.vacancies).toBe(0);
+    expect(result.vacancyBreakdown || []).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('accumulates selection stages across table rows', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/selection">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = '<h2>Vacancy Details</h2><table><tr><td>Selection Process</td><td><ul><li>Written Exam</li></ul></td></tr><tr><td>Selection Process</td><td><ul><li>Interview</li></ul></td></tr></table>';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    expect((await enrichJobDetail(job)).selectionProcess).toEqual(['Written Exam', 'Interview']);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it.each(['Application Deadline', 'Application Cut Off Window'])('extracts deadlines under %s headers', header => {
   const html = `<table><tr><th>Posted Date</th><th>Recruitment Board</th><th>Post Name</th><th>Qualification</th><th>${header}</th><th>Links</th></tr><tr><td>01-01-2099</td><td>SSC</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>Graduate</td><td>31-12-2099</td><td>Links</td></tr></table>`;
   expect(parseLatestTableRows(html)[0].lastDate).toBe('2099-12-31');
