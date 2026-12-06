@@ -607,10 +607,12 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
 }
 
 let backgroundEnrichment: Promise<void> | undefined;
+let backgroundEnrichController: AbortController | undefined;
 export function enrichPendingJobs(options: { maxJobs?: number; maxDurationMs?: number } = {}): Promise<void> {
-  const controller = new AbortController();
   const deadline = options.maxDurationMs === undefined ? Infinity : Date.now() + Math.max(0, options.maxDurationMs);
-  if (!backgroundEnrichment) backgroundEnrichment = (async () => {
+  if (!backgroundEnrichment) {
+    const controller = backgroundEnrichController = new AbortController();
+    backgroundEnrichment = (async () => {
     const store = await readStore();
     const now = Date.now();
     const needsDetails = (job: JobPosting) => !job.lastDate || !job.qualification.length || (!job.applyUrl && !job.notificationUrl);
@@ -631,11 +633,13 @@ export function enrichPendingJobs(options: { maxJobs?: number; maxDurationMs?: n
         }
       });
     }
-  })().finally(() => { backgroundEnrichment = undefined; });
+    })().finally(() => { backgroundEnrichment = undefined; backgroundEnrichController = undefined; });
+  }
   if (options.maxDurationMs === undefined) return backgroundEnrichment;
   const running = backgroundEnrichment;
+  const controller = backgroundEnrichController!;
   return new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => { controller.abort(); resolve(); }, Math.max(0, deadline - Date.now()));
+    const timer = setTimeout(() => { controller.abort(); }, Math.max(0, deadline - Date.now()));
     running.then(() => { clearTimeout(timer); resolve(); }, error => { clearTimeout(timer); reject(error); });
   });
 }
