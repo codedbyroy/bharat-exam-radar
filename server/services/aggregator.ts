@@ -238,7 +238,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       const vacancy = remaining.find(({ value }) => {
         if (/^[\d,]+\s*(?:posts?|vacancies)$/i.test(value)) return true;
         const number = Number(value.replace(/,/g, ''));
-        return !titleHasVacancies && /^[\d,]{1,6}$/.test(value) && !/^0/.test(value) && number <= 250000 && !(number >= 2020 && number <= 2035 && /^\d{4}$/.test(value));
+        return !titleHasVacancies && /^[\d,]{1,6}$/.test(value) && !/^0/.test(value) && number <= 250000;
       });
       if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.value.match(/[\d,]+/)![0].replace(/,/g, ''));
       const advertisements = remaining.filter(cell => cell !== vacancy);
@@ -549,6 +549,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
             const cellHeading = text($(cell).find('strong, b, h2, h3, h4').not('li, li *').first());
             $(cell).find('ul li, ol li').each((_, li) => {
               const item = text(li);
+              if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${labelText} ${cellHeading}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
               const [label, ...value] = item.split(/\s*:\s*/);
               if (value.length && value.join(': ').trim()) {
                 addPair({ label, value: value.join(': ') }, cellHeading || section || labelText);
@@ -556,7 +557,6 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
               } else if (!value.length && labelText && item) {
                 const context = cellHeading || section;
                 addPair({ label: labelText, value: item }, `${context} ${/^(?:last|closing|end) date/i.test(labelText) ? 'Important Dates' : labelText}`);
-                if (/selection\s*process|how.*select|mode of selection/i.test(labelText) && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
                 extracted = true;
               }
             });
