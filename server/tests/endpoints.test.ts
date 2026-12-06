@@ -12,7 +12,7 @@ vi.mock('express', () => {
  const app = { use: vi.fn(), get: (path: string, handler: (...args: any[]) => Promise<void>) => handlers.set(path, handler), post: (path: string, handler: (...args: any[]) => Promise<void>) => handlers.set(path, handler), put: vi.fn(), delete: vi.fn(), listen: vi.fn() }
  return { default: Object.assign(() => app, { json: () => vi.fn(), static: () => vi.fn() }) }
 })
-vi.mock('../services/store.js', () => ({ readStore: async () => structuredClone(state), updateStore: vi.fn(async (update: (store: typeof state) => void) => { update(state); return state }) }))
+vi.mock('../services/store.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../services/store.js')>()), readStore: async () => structuredClone(state), updateStore: vi.fn(async (update: (store: typeof state) => void) => { update(state); return state }) }))
 import '../index.js'
 
 it('returns no seed records from empty store endpoints', async () => {
@@ -129,4 +129,55 @@ it('persists enriched arrays after separate store reads', async () => {
   expect(next).not.toHaveBeenCalled()
   expect(state.jobs[0].importantDates).not.toEqual(job.importantDates)
  } finally { state.jobs = []; vi.unstubAllGlobals() }
+})
+
+it('isolates the default Vitest store and honors STORE_PATH dynamically', async () => {
+ const store = await vi.importActual<typeof import('../services/store.js')>('../services/store.js')
+ const path = await import('node:path')
+ const os = await import('node:os')
+ vi.stubEnv('STORE_PATH', '')
+ expect(store.storePath()).not.toBe(path.resolve('server/data/store.json'))
+ expect(path.dirname(store.storePath())).toBe(os.tmpdir())
+ vi.stubEnv('STORE_PATH', path.join(os.tmpdir(), 'custom-store.json'))
+ expect(store.storePath()).toBe(path.join(os.tmpdir(), 'custom-store.json'))
+})
+
+it('collapses duplicate IDs and canonical URLs and removes leaked fixtures on read and update', async () => {
+ const store = await vi.importActual<typeof import('../services/store.js')>('../services/store.js')
+ const fs = await import('node:fs/promises')
+ const path = await import('node:path')
+ const os = await import('node:os')
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'radar-store-test-'))
+ const file = path.join(dir, 'store.json')
+ vi.stubEnv('STORE_PATH', file)
+ const jobs = [
+  {id:'a',sourceUrl:'http://example.com/job/',title:'Real job',lastDate:''},
+  {id:'b',sourceUrl:'https://example.com/job#details',title:'Real job',enrichedAt:'2026-01-01',lastDate:'2027-01-01'},
+  {id:'b',sourceUrl:'https://example.com/other',title:'Real job',organization:'Real organization'},
+  {id:'leak',sourceUrl:'https://official.gov.in/trending',title:'Fixture'},
+  {id:'leak2',sourceUrl:'https://example.com/fixture',title:'Recruitment 2099'},
+ ]
+ try {
+  await fs.writeFile(file, JSON.stringify({jobs,trending:[{title:'Unique Trending Recruitment',url:'https://example.com'},{title:'Real',url:'https://example.com'}]}))
+  const read = await store.readStore()
+  expect(read.jobs).toHaveLength(1)
+  expect(read.jobs[0]).toMatchObject({id:'b',enrichedAt:'2026-01-01',lastDate:'2027-01-01',organization:'Real organization'})
+  expect(read.trending).toEqual([{title:'Real',url:'https://example.com'}])
+  const updated = await store.updateStore(s => { s.jobs.push(...jobs as any) })
+  expect(updated.jobs).toHaveLength(1)
+  expect(JSON.parse(await fs.readFile(file,'utf8')).jobs).toHaveLength(1)
+ } finally { await fs.rm(dir,{recursive:true,force:true}) }
+})
+
+it('normalizes duplicate IDs and canonical URLs after sync', async () => {
+ const aggregator = await import('../services/aggregator.js')
+ const spy = vi.spyOn(aggregator, 'syncAllPortals').mockResolvedValue({jobs:[],portals:[],trending:[]})
+ state.jobs=[{id:'same',sourceUrl:'http://example.com/job/',title:'Job'}, {id:'same',sourceUrl:'https://example.com/other',title:'Job',enrichedAt:'now'}, {id:'other',sourceUrl:'https://example.com/job#section',title:'Job'}]
+ try {
+  const json=vi.fn(), next=vi.fn()
+  await handlers.get('/api/sync')!({}, {json}, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(json.mock.lastCall?.[0].jobs).toHaveLength(1)
+  expect(state.jobs[0]).toMatchObject({id:'same',enrichedAt:'now'})
+ } finally { spy.mockRestore(); state.jobs=[] }
 })
