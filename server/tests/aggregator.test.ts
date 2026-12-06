@@ -287,8 +287,8 @@ it.each([
   [['RCF', 'Technician Trainee - 56 Posts', 'Graduate', '15072026', '31-12-2099'], 56, '15072026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '01/2026', '31-12-2099'], 0, '01/2026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2026', '31-12-2099'], 0, '2026'],
-  [['Board', 'Assistant Recruitment', 'Graduate', '2040', '31-12-2099'], 0, '2040'],
-  [['Board', 'Assistant Recruitment', 'Graduate', '2019', '31-12-2099'], 0, '2019'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2040', '31-12-2099'], 2040, undefined],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2019', '31-12-2099'], 2019, undefined],
   [['Board', 'Assistant Recruitment', 'Graduate', '2025', '31-12-2099', 'Get Details'], 0, '2025'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2025 Posts', '31-12-2099'], 2025, undefined],
 ])('infers headerless columns in %j', (cells, vacancies, advtNo) => {
@@ -333,6 +333,23 @@ it.each(['Overview', 'Application Fee'])('treats pay list values as salary, not 
   const result = await enrichJobDetail(job);
   expect(result.salary).toBe('Rs. 50000');
   expect(result.fees ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Pay' })]));
+  vi.unstubAllGlobals();
+});
+
+it('associates numeric pay labels with list values', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/pay">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><td>Pay Level 7</td><td><ul><li>Rs. 44900</li></ul></td></tr></table>')));
+  const result = await enrichJobDetail(job);
+  expect(result.salary).toBe('Rs. 44900');
+  expect(result.fees ?? []).toEqual([]);
+  vi.unstubAllGlobals();
+});
+
+it('retains the row pair when a list cannot be associated', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/pay">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><td>Pay Level: monthly</td><td><ul><li>Rs. 44900</li></ul></td></tr></table>')));
+  const result = await enrichJobDetail(job);
+  expect(result.salary).toBe('Rs. 44900');
   vi.unstubAllGlobals();
 });
 
