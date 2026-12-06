@@ -1,6 +1,6 @@
 import { enrichPendingJobs, syncAllPortals } from '../server/services/aggregator.js';
 import { readStore } from '../server/services/store.js';
-import type { PortalStatus, TrendingItem } from '../server/types.js';
+import type { JobPosting, PortalStatus, TrendingItem } from '../server/types.js';
 
 const endpoint = process.env.WORKER_URL;
 const secret = process.env.SYNC_SECRET;
@@ -8,6 +8,22 @@ if (!endpoint || !secret) throw new Error('WORKER_URL and SYNC_SECRET are requir
 const result = await syncAllPortals();
 await enrichPendingJobs();
 const store = await readStore();
+const jobsResponse = await fetch(new URL('/api/jobs', endpoint), { signal: AbortSignal.timeout(10000), cache: 'no-store' });
+if (!jobsResponse.ok) throw new Error(`Worker jobs fetch failed: ${jobsResponse.status}`);
+const existing: unknown = await jobsResponse.json();
+if (!Array.isArray(existing)) throw new Error('Worker jobs response is invalid');
+const existingById = new Map((existing as JobPosting[]).map(job => [job.id, job]));
+const jobs = store.jobs.filter(job => !job.isSample).map(job => {
+  const old = existingById.get(job.id);
+  if (!old?.enrichedAt || job.enrichedAt ||
+      (old.dateModified ?? '') !== (job.dateModified ?? '') ||
+      (old.stageOneHash && job.stageOneHash && old.stageOneHash !== job.stageOneHash) ||
+      (!old.stageOneHash && !job.dateModified) || (!job.stageOneHash && !job.dateModified)) return job;
+  const merged = { ...job };
+  const keys = ['enrichedAt', 'summary', 'qualification', 'minAge', 'maxAge', 'startDate', 'lastDate', 'examDate', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode'] as const;
+  for (const key of keys) if (old[key] !== undefined) Object.assign(merged, { [key]: old[key] });
+  return merged;
+});
 let previous: { portalStatuses?: PortalStatus[]; trending?: TrendingItem[] } = {};
 try {
   const meta = await fetch(new URL('/api/meta', endpoint), { signal: AbortSignal.timeout(10000) });
@@ -30,7 +46,7 @@ const trending = trendingFailed || result.trending.length === 0
 const response = await fetch(new URL('/api/sync', endpoint), {
   method: 'POST',
   headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-  body: JSON.stringify({ jobs: store.jobs.filter(job => !job.isSample), portalStatuses, trending }),
+  body: JSON.stringify({ jobs, portalStatuses, trending }),
 });
 if (!response.ok) throw new Error(`Worker sync failed: ${response.status} ${await response.text()}`);
 console.log('Worker sync complete:', await response.text());
