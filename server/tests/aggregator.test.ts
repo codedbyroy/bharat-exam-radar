@@ -52,6 +52,21 @@ describe('portal aggregation', () => {
     const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
     expect(deduplicateJobs([job, { ...job, title: job.title.toUpperCase().replace(' - ', ' ') }, { ...job, id: 'other', sourceUrl: 'https://example.com/other', organization: 'Other' }])).toHaveLength(2);
   });
+  it('retains enriched details when merging duplicate jobs', () => {
+    const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
+    const details = {
+      enrichedAt: '2026-12-06T12:00:00Z', summary: 'Enriched summary', lastDate: '2027-01-31',
+      startDate: '2027-01-01', examDate: '2027-02-01', minAge: 18, maxAge: 30,
+      feeGeneral: '500', feeReserved: '0', importantDates: [{ label: 'Exam', date: '2027-02-01' }],
+      vacancyBreakdown: [{ label: 'General', value: '20' }], fees: [{ label: 'General', value: '500' }],
+      selectionProcess: ['Exam'], applyUrl: 'https://example.com/apply',
+      notificationUrl: 'https://example.com/notice', officialSiteUrl: 'https://example.com/official',
+      salary: '10000', advtNo: 'ADV 1', applyMode: 'Online', dateModified: '2026-12-05', status: 'active' as const,
+    };
+    const enriched = { ...job, ...details };
+    expect(deduplicateJobs([job, enriched])[0]).toMatchObject(details);
+    expect(deduplicateJobs([enriched, job])[0]).toMatchObject(details);
+  });
   it('isolates portal failures and falls back to cached jobs', async () => {
     try {
       expect(getInitialPortalStatuses()).toHaveLength(12);
