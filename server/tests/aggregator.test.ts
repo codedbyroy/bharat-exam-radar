@@ -368,6 +368,19 @@ it('retains partial-feed jobs through 14 days or an open deadline', () => {
   } finally { vi.useRealTimers(); }
 });
 
+it('retains missing result and admit card notices through 45 days', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+  try {
+    const [base] = parseHtmlToJobs('<a href="/base">Base Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
+    const jobs = (['result', 'admit_card', 'unverified'] as const).map(status => ({...base, id: status, title: `${status} notice`, sourceUrl: `https://example.com/${status}`, status, postedAt: '2026-11-16T12:00:00Z', lastDate: ''}));
+    expect(jobs.map(job => job.status)).toEqual(['result', 'admit_card', 'unverified']);
+    expect(mergeSyncedJobs(jobs, [], 0, [], new Set(['FreeJobAlert RSS'])).map(job => job.status)).toEqual(['result', 'admit_card']);
+    const old = jobs.map(job => ({...job, postedAt: '2026-10-22T11:59:59Z'}));
+    expect(mergeSyncedJobs(old, [], 0, [], new Set(['FreeJobAlert RSS']))).toEqual([]);
+  } finally { vi.useRealTimers(); }
+});
+
 it('coalesces concurrent syncs and preserves jobs added during the sync', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/added">Added Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
