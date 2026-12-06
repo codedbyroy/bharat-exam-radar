@@ -462,6 +462,25 @@ it.each([
   } finally { vi.unstubAllGlobals(); }
 });
 
+it.each([['Pay Level', '7'], ['Grade Pay', '4600']])('excludes %s from vacancy rows', async (label, value) => {
+  const [job] = parseHtmlToJobs('<a href="/articles/pay">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<h2>Vacancy Details</h2><table><tr><td>${label}</td><td>${value}</td></tr></table>`)));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result.vacancyBreakdown || []).toEqual([]);
+    expect(result.vacancies).toBe(0);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it.each(['<h2>Selection Process</h2><table>', '<table><tr><th colspan="2">Selection Process</th></tr>'])('extracts selection lists under section heading: %s', async heading => {
+  const [job] = parseHtmlToJobs('<a href="/articles/selection">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `${heading}<tr><td><ul><li>Written Exam</li></ul></td><td><ul><li>Interview</li></ul></td></tr></table>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    expect((await enrichJobDetail(job)).selectionProcess).toEqual(['Written Exam', 'Interview']);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('accumulates selection stages across table rows', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/selection">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   const page = '<h2>Vacancy Details</h2><table><tr><td>Selection Process</td><td><ul><li>Written Exam</li></ul></td></tr><tr><td>Selection Process</td><td><ul><li>Interview</li></ul></td></tr></table>';
