@@ -128,7 +128,7 @@ describe('portal aggregation', () => {
     expect(deduplicateJobs([older, newer])[0]).toMatchObject({ lastDate: newer.lastDate, vacancies: 50, qualification: ['Diploma'], advtNo: 'NEW', dateModified: newer.dateModified, stageOneHash: newer.stageOneHash });
     if (revision === 'dateModified') expect(deduplicateJobs([newer, older])[0].lastDate).toBe(newer.lastDate);
   });
-  it.each(['result', 'admit_card', 'answer_key'] as const)('reconciles %s across unenriched duplicates', status => {
+  it.each(['result', 'admit_card', 'answer_key', 'syllabus'] as const)('reconciles %s across unenriched duplicates', status => {
     const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
     const notice = { ...job, status, title: `${job.title} notice` };
     expect(deduplicateJobs([job, notice])[0].status).toBe(status);
@@ -1694,8 +1694,10 @@ it('selects only the matching JobPosting from structured data', async () => {
 
 it('classifies syllabus and score card notices on general feeds', () => {
   for (const portal of ['Generic', 'FreeJobAlert Bihar', 'Sarkari Result']) {
-    const jobs = parseHtmlToJobs('<a href="/syllabus-notice">SSC Syllabus 2099</a><a href="/score-notice">SSC Score Card 2099</a>', portal, 'https://example.com/');
-    expect(jobs.map(job => job.status)).toEqual(['unverified', 'result']);
+    const jobs = parseHtmlToJobs('<a href="/syllabus-notice">SSC Syllabus 2099</a><a href="/score-notice">SSC Score Card 2099</a><a href="/score-syllabus">SSC Score Card Syllabus 2099</a>', portal, 'https://example.com/');
+    expect(jobs.map(job => job.status)).toEqual(['syllabus', 'result', 'syllabus']);
+    jobs.forEach(updateStatus);
+    expect(jobs.map(job => job.status)).toEqual(['syllabus', 'result', 'syllabus']);
   }
 });
 

@@ -1,4 +1,5 @@
 import { noticeSummary } from './components/summary'
+import { formatStatus } from './components/format'
 import { describe, expect, it, vi } from 'vitest'
 import { api } from './api'
 import { createElement } from 'react'
@@ -11,6 +12,7 @@ import { emptyProfile, type Job } from './types'
 
 const job: Job = { id: '1', title: 'Exam notice', organization: 'Board', category: 'SSC', qualification: [], minAge: 0, maxAge: 0, state: 'All India', notificationUrl: 'https://example.org/notice', applyUrl: 'https://example.org/notice' }
 describe('notice presentation', () => {
+ it('formats syllabus status', () => { expect(formatStatus('syllabus')).toBe('Syllabus') })
  it('includes unknown eligibility in personalised results', () => {
   expect(eligibilityMatches(job, 'Graduate', '')).toBe(true)
   expect(eligibilityMatches(job, '', 25)).toBe(true)
@@ -47,6 +49,13 @@ describe('notice presentation', () => {
   expect(detail).toContain('Notification PDF on example.org')
   expect(detail).toContain('Apply on example.org')
   expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('Apply on example.org')
+ })
+ it('deduplicates only matching exam dates', () => {
+  const html = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, examDate: '2026-12-31', importantDates: [{ label: 'Tier 1 Exam Date', date: '2026-12-31T00:00:00Z' }, { label: 'Tier 2 Exam Date', date: '2027-01-15' }] }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
+  expect(html).not.toContain('Tier 1 Exam Date')
+  expect(html).toContain('Tier 2 Exam Date')
+  expect(html).toContain('15 Jan 2027')
+  expect(html.match(/31 Dec 2026/g)).toHaveLength(1)
  })
  it('omits the trailing last date only when a matching important date exists', () => {
   const render = (importantDates: NonNullable<Job['importantDates']>) => renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, lastDate: '2026-12-31', importantDates }, close: () => {}, bookmarked: false, onBookmark: () => {} }))

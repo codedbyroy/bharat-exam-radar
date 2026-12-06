@@ -123,14 +123,14 @@ it('matches all opening statuses for New Jobs', () => {
  const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC' }
  for (const status of ['active', 'closing_soon', 'upcoming']) expect(statusMatches({ ...job, status }, 'openings')).toBe(true)
  expect(statusMatches({ ...job, status: 'unverified', lastDate: undefined }, 'openings')).toBe(true)
- for (const status of ['result', 'admit_card', 'answer_key', 'closed', 'expired']) expect(statusMatches({ ...job, status }, 'openings')).toBe(false)
+ for (const status of ['result', 'admit_card', 'answer_key', 'syllabus', 'closed', 'expired']) expect(statusMatches({ ...job, status }, 'openings')).toBe(false)
 })
 
 it('counts active notices and applies the expired toggle', () => {
  const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC', status: 'active' }
  const now = new Date(2026, 11, 6, 12).getTime()
  const expired = { ...job, lastDate: '2026-12-05' }
- expect(activeJobCount([job, { ...job, status: 'active', lastDate: '2026-12-06' }, expired, ...['result', 'admit_card', ' ANSWER_KEY ', 'expired', 'closed'].map(status => ({ ...job, status }))], now)).toBe(2)
+ expect(activeJobCount([job, { ...job, status: 'active', lastDate: '2026-12-06' }, expired, ...['result', 'admit_card', ' ANSWER_KEY ', ' SYLLABUS ', 'expired', 'closed'].map(status => ({ ...job, status }))], now)).toBe(2)
  expect(showUnexpired({ ...job, status: ' CLOSED ' }, defaultFilters, now)).toBe(false)
  expect(showUnexpired({ ...job, status: 'expired' }, defaultFilters, now)).toBe(false)
  expect(showUnexpired({ ...job, status: 'closed' }, { ...defaultFilters, hideExpired: false }, now)).toBe(true)
