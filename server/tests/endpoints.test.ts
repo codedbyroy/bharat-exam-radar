@@ -155,21 +155,26 @@ it('collapses duplicate IDs and canonical URLs and removes leaked fixtures on re
   {id:'b',sourceUrl:'https://example.com/job#details',title:'Real job',enrichedAt:'2026-01-01',lastDate:'2027-01-01'},
   {id:'b',sourceUrl:'https://example.com/other',title:'Real job',organization:'Real organization'},
   {id:'leak',sourceUrl:'https://official.gov.in/trending',title:'Fixture'},
-  {id:'leak2',sourceUrl:'https://example.com/fixture',title:'Recruitment 2099'},
+  {id:'leak2',sourceUrl:'https://example.com/fixture',title:'SSC Clerk Recruitment 2099'},
+  {id:'leak3',sourceUrl:'https://example.com/fixture2',title:'Unique Trending Recruitment 2027'},
+  {id:'legitimate',sourceUrl:'https://example.com/legitimate',title:'Recruitment for 2099 vacancies'},
  ]
  try {
-  await fs.writeFile(file, JSON.stringify({jobs,bookmarks:['a','b','a','unrelated'],trending:[{title:'Unique Trending Recruitment',url:'https://example.com'},{title:'Real',url:'https://example.com'}]}))
-  expect(store.normalizeJobs(jobs as any)).toHaveLength(1)
+  await fs.writeFile(file, JSON.stringify({jobs,bookmarks:['a','b','a','unrelated'],trending:[{title:'Unique Trending Recruitment 2027',url:'https://example.com'},{title:'Real',url:'https://example.com'}]}))
+  expect(store.normalizeJobs(jobs as any)).toHaveLength(2)
   const read = await store.readStore()
-  expect(read.jobs).toHaveLength(1)
+  expect(read.jobs).toHaveLength(2)
   expect(read.jobs[0]).toMatchObject({id:'b',enrichedAt:'2026-01-01',lastDate:'2027-01-01',organization:'Real organization'})
+  expect(read.jobs[1]).toMatchObject({id:'legitimate',title:'Recruitment for 2099 vacancies'})
   expect(read.bookmarks).toEqual(['b','unrelated'])
   expect(read.trending).toEqual([{title:'Real',url:'https://example.com'}])
   const updated = await store.updateStore(s => { s.jobs.push(...jobs as any); s.bookmarks.push('a','b') })
-  expect(updated.jobs).toHaveLength(1)
+  expect(updated.jobs).toHaveLength(2)
+  expect(updated.jobs[1]).toMatchObject({id:'legitimate',title:'Recruitment for 2099 vacancies'})
   expect(updated.bookmarks).toEqual(['b','unrelated'])
   const persisted = JSON.parse(await fs.readFile(file,'utf8'))
-  expect(persisted.jobs).toHaveLength(1)
+  expect(persisted.jobs).toHaveLength(2)
+  expect(persisted.jobs[1]).toMatchObject({id:'legitimate',title:'Recruitment for 2099 vacancies'})
   expect(persisted.bookmarks).toEqual(['b','unrelated'])
  } finally { await fs.rm(dir,{recursive:true,force:true}) }
 })
