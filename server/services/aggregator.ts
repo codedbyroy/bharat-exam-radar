@@ -214,12 +214,14 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     else { const state = states.find(([pattern]) => pattern.test(classification))?.[1]; if (state) { job.level = 'state'; job.state = state; } }
     job.examCenters = examCentersForState(job.state);
     job.shortName = job.organization;
-    const dateIndex = index(/last date|closing date/i, -1);
+    const dateIndex = headers.findIndex((header, i) => i !== boardIndex && i !== titleIndex && !/post(?:ed)?\s*date/i.test(header) && /last date|closing date|deadline|end date|due date|apply(?: online)? by|closing on/i.test(header));
     const qualificationIndex = index(/qualification|eligibility/i, -1);
     const vacancyIndex = headers.findIndex((header, i) => i !== titleIndex && i !== boardIndex && !/post(?:ed)?\s*date/i.test(header) && /vacanc|(?:no\.?\s*of\s*|total\s*)?posts?/i.test(header));
     let qualification = '';
     if (headers.length) {
-      job.lastDate = dateIndex >= 0 ? parseDate(values[dateIndex] || '') : '';
+      const dateCandidates = values.map((value, i) => ({ value, i })).filter(({ i }) => i !== boardIndex && i !== titleIndex && i !== advtIndex && i !== qualificationIndex && i !== vacancyIndex && !/post(?:ed)?\s*date/i.test(headers[i] || ''));
+      dateCandidates.sort((a, b) => Number(b.i > offset + 1) - Number(a.i > offset + 1));
+      job.lastDate = dateIndex >= 0 ? parseDate(values[dateIndex] || '') : parseDate(dateCandidates.find(({ value }) => parseDate(value))?.value || '');
       qualification = qualificationIndex >= 0 ? values[qualificationIndex] || '' : '';
       const vacancy = vacancyIndex >= 0 ? values[vacancyIndex]?.match(/^[\d,]+/)?.[0] : undefined;
       if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.replace(/,/g, ''));
@@ -539,14 +541,28 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         else if (headerRow && /\b(?:post|category)\b.*\bvacanc/i.test(heading)) section = 'Vacancy Details';
         const listCells = $(row).children('td').filter((_, cell) => $(cell).find('ul li, ol li').length > 0);
         if (cells.length > 1 && listCells.length) {
+          let extracted = false;
+          const labelCell = listCells.length === 1 ? $(row).children('th,td').filter((_, cell) => !$(cell).find('ul li, ol li').length).first() : null;
+          const labelText = labelCell?.length ? text(labelCell) : '';
+          const selectionItems: string[] = [];
           listCells.each((_, cell) => {
             const cellHeading = text($(cell).find('strong, b, h2, h3, h4').not('li, li *').first());
             $(cell).find('ul li, ol li').each((_, li) => {
-              const [label, ...value] = text(li).split(/\s*:\s*/);
-              addPair({ label, value: value.join(': ') }, cellHeading || section);
+              const item = text(li);
+              const [label, ...value] = item.split(/\s*:\s*/);
+              if (value.length && value.join(': ').trim()) {
+                addPair({ label, value: value.join(': ') }, cellHeading || section || labelText);
+                extracted = true;
+              } else if (!value.length && labelText && item) {
+                const context = cellHeading || section;
+                addPair({ label: labelText, value: item }, `${context} ${/^(?:last|closing|end) date/i.test(labelText) ? 'Important Dates' : labelText}`);
+                if (/selection\s*process|how.*select|mode of selection/i.test(labelText) && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
+                extracted = true;
+              }
             });
           });
-          return;
+          if (selectionItems.length) enriched.selectionProcess = selectionItems;
+          if (extracted) return;
         }
         const context = section;
         const pairs = cells.length >= 2 ? [{ label: cells[0], value: cells.slice(1).join(' ') }] : $(row).find('li').toArray().map(li => {
