@@ -52,3 +52,9 @@
 .ticker-window { position: relative; overflow: hidden; mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent); }
 
 .status-pills,.detail-tabs{display:flex;gap:6px;overflow-x:auto}.status-pills{margin:0 0 20px}.status-pills button,.detail-tabs button{position:relative;flex:none;border:1px solid #ffffff18;border-radius:999px;background:#ffffff08;color:#aab9c7;padding:9px 14px;font-size:11px}.status-pills button[aria-pressed=true],.detail-tabs button[aria-selected=true]{color:#151b22;border-color:#f5a914}.status-pills button>span:last-child,.detail-tabs button>span:last-child{position:relative}.status-pill-indicator,.detail-tab-indicator{position:absolute;inset:0;border-radius:inherit;background:#f5a914}.detail-tabs{margin-top:24px}.detail-tabs button{padding:9px 11px}.job-details{display:flex;flex-wrap:wrap;gap:8px}.job-details span{border:1px solid #ffffff18;border-radius:999px;padding:6px 9px}.jobs-grid{gap:18px}.job-card{padding:24px}.footer-disclaimer{max-width:520px;margin:0;font:11px/1.6 Inter,sans-serif;letter-spacing:0;color:#a6b3be}.detail-row strong{text-align:right}
+
+.detail-row > span { flex-shrink: 0; white-space: nowrap; }
+.filter-helper { margin: 10px 0 0; color: #91a0ae; font-size: 11px; font-weight: 400; line-height: 1.5; }
+.drawer { padding-bottom: max(25px, env(safe-area-inset-bottom)); }
+.portals { display: block; min-width: 0; }
+.portals[open] span { margin-top: 8px; overflow-wrap: anywhere; }
