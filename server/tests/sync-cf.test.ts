@@ -64,6 +64,30 @@ it('does not upload when existing jobs cannot be fetched', async () => {
   expect(fetchMock).toHaveBeenCalledTimes(1);
 });
 
+it('restores enrichment only when both hashes match, including missing hashes', async () => {
+  vi.stubEnv('WORKER_URL', 'https://worker.example');
+  vi.stubEnv('SYNC_SECRET', 'secret');
+  const dateModified = '2026-01-01';
+  const jobs = [
+    { id: 'old-missing', stageOneHash: 'hash', dateModified },
+    { id: 'new-missing', dateModified },
+    { id: 'both-missing', dateModified },
+  ];
+  const old = [
+    { id: 'old-missing', dateModified },
+    { id: 'new-missing', stageOneHash: 'hash', dateModified },
+    { id: 'both-missing', dateModified },
+  ].map(job => ({ ...job, enrichedAt: 'yes', summary: 'restored' }));
+  vi.mocked(readStore).mockResolvedValueOnce({ jobs } as never);
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(old))).mockResolvedValueOnce(new Response('{}')).mockResolvedValueOnce(new Response('ok'));
+  vi.stubGlobal('fetch', fetchMock);
+  await import('../../scripts/sync-cf.js');
+  const uploaded = JSON.parse(fetchMock.mock.calls[2][1].body).jobs;
+  expect(uploaded[0]).not.toHaveProperty('summary');
+  expect(uploaded[1]).not.toHaveProperty('summary');
+  expect(uploaded[2].summary).toBe('restored');
+});
+
  it('recalculates restored deadline statuses and preserves special statuses', async () => {
   vi.stubEnv('WORKER_URL', 'https://worker.example');
   vi.stubEnv('SYNC_SECRET', 'secret');
