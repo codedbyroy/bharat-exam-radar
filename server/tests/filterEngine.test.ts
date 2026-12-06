@@ -64,3 +64,7 @@ it('hides closed and expired statuses while retaining result and admit card', ()
   expect(filterJobs(entries, {hideExpired: true}).map(job => job.id).sort()).toEqual(['admit_card', 'result']);
   expect(filterJobs(entries.map(job => ({...job, lastDate: ''})), {hideExpired: true}).map(job => job.id).sort()).toEqual(['admit_card', 'result']);
 });
+
+it('matches both levels for all, case-insensitively', () => {
+  expect(filterJobs(jobs, {level: 'AlL'}).map(job => job.id).sort()).toEqual(['1', '2']);
+});

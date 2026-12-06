@@ -27,31 +27,33 @@ function supportsEnrichment(sourceUrl: string): boolean {
   } catch { return false; }
 }
 const states: [RegExp, string][] = [
-  [/\b(?:uttar pradesh|uppsc|upsssc|up police|upessc|up primary|up tgt|up pgt)\b/i, 'Uttar Pradesh'],
+  [/\b(?:uttar pradesh|uppsc|upsssc|up police|upessc|up primary|up tgt|up pgt|uptet)\b/i, 'Uttar Pradesh'],
   [/\b(?:bihar|bpsc|bssc)\b/i, 'Bihar'], [/\b(?:rajasthan|rpsc|rssb|rsmssb)\b/i, 'Rajasthan'],
   [/\b(?:maharashtra|mpsc|mahadiscom|bmc)\b/i, 'Maharashtra'], [/\b(?:madhya pradesh|mppsc|mpesb|mp police)\b/i, 'Madhya Pradesh'],
   [/\b(?:uttarakhand|ukpsc|uksssc)\b/i, 'Uttarakhand'], [/\b(?:jharkhand|jpsc|jssc)\b/i, 'Jharkhand'],
   [/\b(?:haryana|hpsc|hssc)\b/i, 'Haryana'], [/\b(?:punjab|ppsc|psssb)\b/i, 'Punjab'],
   [/\b(?:delhi|dsssb)\b/i, 'Delhi'], [/\b(?:west bengal|wbpsc)\b/i, 'West Bengal'],
   [/\b(?:odisha|opsc|ossc)\b/i, 'Odisha'], [/\b(?:gujarat|gpsc)\b/i, 'Gujarat'],
-  [/\b(?:tamil nadu|tnpsc)\b/i, 'Tamil Nadu'], [/\b(?:telangana|tspsc|tgspsc)\b/i, 'Telangana'],
-  [/\b(?:andhra pradesh|appsc)\b/i, 'Andhra Pradesh'], [/\b(?:karnataka|kpsc)\b/i, 'Karnataka'],
+  [/\b(?:tamil nadu|tnpsc|tnrd)\b/i, 'Tamil Nadu'], [/\b(?:telangana|tspsc|tgspsc)\b/i, 'Telangana'],
+  [/\b(?:andhra pradesh|appsc|slprb ap)\b/i, 'Andhra Pradesh'], [/\b(?:karnataka|kpsc)\b/i, 'Karnataka'],
+  [/\b(?:himachal pradesh|hpsebl)\b/i, 'Himachal Pradesh'], [/\b(?:khagaria)\b/i, 'Bihar'],
   [/\b(?:kerala)\b/i, 'Kerala'], [/\b(?:assam|apsc)\b/i, 'Assam'],
 ];
 const categories: [RegExp, ExamCategory, string][] = [
-  [/\b(?:medical|health|shsb|anm|nurse|cho|aiims)\b/i, 'Medical', 'Medical'],
-  [/\b(?:collectorate|pds|welfare|patwari|clerk|state govt)\b/i, 'State Govt', 'State Govt'],
-  [/\b(?:court|judiciary|judicial)\b/i, 'Judiciary', 'Judiciary'],
-  [/\b(?:stet|tre|tet|teacher|teaching|lecturer|kvs|nvs)\b/i, 'Teaching', 'Teaching'],
-  [/\b(?:bssc|ssc|staff selection commission)\b/i, 'SSC', 'SSC'],
-  [/\b(?:csbc|bpssc|police|constable|si|sub[ -]inspector|daroga|home guard)\b/i, 'Police', 'Police'],
-  [/\b(?:bpsc|uppsc|mppsc|rpsc|mpsc|a edo|aedo|psc|civil services)\b/i, 'State PSC', 'State PSC'],
-  [/\b(?:railway|railways|rrb|rrc)\b/i, 'Railways', 'Railways'],
-  [/\b(?:ibps|sbi|rbi|bank(?:ing)?)\b/i, 'Banking', 'Banking'],
+  [/\b(?:medical|health|shsb|anm|nurse|cho|aiims|doctor|physician|paramedic|pharmacist|mbbs|nbems|jipmer|pgimer|esic|nhm|gmch|hospital|hbch)\b/i, 'Medical', 'Medical'],
+  [/\b(?:ibps|sbi|rbi|bank(?:ing)?|nabard|sidbi|sebi|irdai|lic|nicl|niacl|uiic|oicl|ippb|nafbid|pnb|canara|bob|bank of baroda|indian bank|central bank)\b/i, 'Banking', 'Banking'],
   [/\b(?:upsc|nda|cds|ias|union public service commission)\b/i, 'UPSC', 'UPSC'],
+  [/\b(?:bssc|ssc|staff selection commission)\b/i, 'SSC', 'SSC'],
+  [/\b(?:railway|railways|rrb|rrc)\b/i, 'Railways', 'Railways'],
   [/\b(?:army|navy|air force|agniveer|defence|defense)\b/i, 'Defence', 'Defence'],
-  [/\b(?:psu|ntpc|ongc|bhel|sail|isro|drdo)\b/i, 'PSU', 'Recruitment'],
+  [/\b(?:csbc|bpssc|police|constable|si|sub[ -]inspector|daroga|home guard|slprb)\b/i, 'Police', 'Police'],
+  [/\b(?:court|judiciary|judicial|dlsa)\b/i, 'Judiciary', 'Judiciary'],
+  [/\b(?:stet|tre|tet|teacher|teaching|lecturer|kvs|nvs|professor|faculty|tgt|pgt|prt|uptet|ctet|btet|htet|reet|emrs|iit|nit|iiit|central university|curaj|shikshak)\b/i, 'Teaching', 'Teaching'],
+  [/\b(?:bpsc|uppsc|mppsc|rpsc|mpsc|a edo|aedo|psc|civil services)\b/i, 'State PSC', 'State PSC'],
+  [/\b(?:psu|ntpc|ongc|bhel|sail|isro|drdo|iocl|hpcl|bpcl|gail|rcf|nlc|iffco|kribhco|bel|hal|barc|csir|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|bric)\b/i, 'PSU', 'Recruitment'],
+  [/\b(?:collectorate|pds|welfare|patwari|clerk|state govt)\b/i, 'State Govt', 'State Govt'],
 ];
+const nationalPattern = /\b(?:ippb|nafbid|nabard|sidbi|sebi|irdai|lic|nicl|niacl|uiic|oicl|pnb|canara|bob|bank of baroda|indian bank|central bank|aiims|iit|nit|iiit|curaj|central university|csir|bric|iffco|kribhco|rcf|nlc|nbems|jipmer|pgimer|esic|barc|iocl|hpcl|bpcl|gail|bel|hal|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|ntpc|ongc|bhel|sail|upsc|ssc|ibps|sbi|rbi|rrb|railway|crpf|bsf|cisf|itbp|nda|cds|agniveer|army|navy|air force|isro|drdo|neet|gate|supreme court|all india|central)\b/i;
 
 const day = 86400000;
 
@@ -141,14 +143,15 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     // Generic portal navigation and unrelated news are not job postings.
 
     const match = portalCategory && /\bcivil services\b/i.test(title) ? portalCategory : categoryMatch ?? portalCategory ?? categories.find(c => c[1] === 'State Govt')!;
-    const national = /\b(?:ippb|nafbid|aiims|iit|nit|csir|barc|iocl|bel|hal|upsc|ssc|ibps|sbi|rbi|rrb|railway|crpf|bsf|cisf|itbp|nda|cds|agniveer|army|navy|air force|isro|drdo|neet|gate|supreme court|all india|central)\b/i.test(title);
+    const national = nationalPattern.test(title);
     const hubState: Record<string,string> = {UP:'Uttar Pradesh', MAHARASHTRA:'Maharashtra', MH:'Maharashtra', RAJASTHAN:'Rajasthan', DELHI:'Delhi', MP:'Madhya Pradesh', WB:'West Bengal', TN:'Tamil Nadu'};
     const slug = new URL(baseUrl).pathname.match(/^\/(maharashtra|mh|up|mp|rajasthan|delhi|wb|tn)-government-jobs\/?$/i)?.[1].toUpperCase();
     const state = national ? 'All India' : states.find(([pattern]) => pattern.test(title))?.[1] ?? (bihar ? 'Bihar' : hubState[slug ?? portalName.replace(/^FreeJobAlert\s+/i,'').toUpperCase()] ?? 'All India');
     const level: JobLevel = state === 'All India' ? 'national' : 'state';
     const vacancyMatch = title.match(/\b([\d,]+)\s*(?:posts?|vacanc(?:y|ies))\b/i);
     const vacancies = vacancyMatch ? Number(vacancyMatch[1].replace(/,/g, '')) : 0;
-    const organization = match[2];
+    const prefix = title.match(/^(.+?)(?:\s+(?:recruitment|vacanc(?:y|ies)|notification|exam|posts?|clerk)\b|\s*[-–—|])/i)?.[1]?.trim();
+    const organization = match[1] === 'State Govt' ? (prefix || (level === 'national' ? 'Central Govt' : 'State Govt')) : match[2];
     const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
@@ -187,21 +190,36 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     const values = cells.map(cell => $(cell).text().replace(/\s+/g, ' ').trim());
     const hasLeadingDate = Boolean(parseDate(values[0]));
     const offset = hasLeadingDate ? 1 : 0;
-    const title = values[offset + 1] || anchor.text().trim();
-    const markup = cheerio.load('<a></a>'); markup('a').attr('href',href).text(title);
+    const table = $(row).closest('table');
+    const headerRow = table.find('thead tr').first().length ? table.find('thead tr').first() : table.find('tr').first();
+    const headers = headerRow.children('th').toArray().map(cell => $(cell).text().trim());
+    const index = (pattern: RegExp, fallback: number) => { const found = headers.findIndex(header => pattern.test(header)); return found >= 0 ? found : fallback; };
+    const boardIndex = index(/recruitment board|organization|department/i, offset);
+    const titleIndex = index(/post name|job title/i, offset + 1);
+    const advtIndex = index(/advt|advertisement/i, headers.length ? -1 : offset + 3);
+    const title = values[titleIndex] || anchor.text().trim();
+    const markup = cheerio.load('<a></a>'); markup('a').attr('href',href).text(title.length < 12 ? `${values[boardIndex]} ${title} Recruitment` : title);
     const job = parseHtmlToJobs(markup.html(),portalName,baseUrl)[0];
     if (!job) return;
+    job.title = title;
     if (hasLeadingDate) job.postedAt = new Date(`${parseDate(values[0])}T00:00:00Z`).toISOString();
-    job.organization = values[offset] || job.organization;
-    if (/\b(?:ippb|nafbid|aiims|iit|nit|csir|barc|iocl|bel|hal)\b/i.test(`${job.organization} ${job.title}`)) { job.level = 'national'; job.state = 'All India'; }
+    job.organization = values[boardIndex] || job.organization;
+    const classification = `${job.organization} ${title}`;
+    job.category = categories.find(([pattern]) => pattern.test(classification))?.[1] ?? 'State Govt';
+    if (nationalPattern.test(classification)) { job.level = 'national'; job.state = 'All India'; }
+    else { const state = states.find(([pattern]) => pattern.test(classification))?.[1]; if (state) { job.level = 'state'; job.state = state; } }
     job.shortName = job.organization;
     const rest = values.slice(offset + 2).filter(value => !/^(?:get details|click here|view)$/i.test(value));
-    job.lastDate = rest.map(parseDate).find(Boolean) || '';
-    const qualification = rest.find(value => qualificationsFromText(value).length > 0) || '';
+    const dateIndex = index(/last date|closing date/i, -1);
+    job.lastDate = (dateIndex >= 0 ? parseDate(values[dateIndex] || '') : rest.map(parseDate).find(Boolean)) || '';
+    const qualificationIndex = index(/qualification|eligibility/i, -1);
+    const qualification = (qualificationIndex >= 0 ? values[qualificationIndex] : rest.find(value => qualificationsFromText(value).length > 0)) || '';
     job.qualification = qualificationsFromText(qualification);
-    const vacancy = rest.find(value => /^[\d,]+$/.test(value));
-    if (vacancy) job.vacancies = Number(vacancy.replace(/,/g, ''));
-    const advt = values[offset + 3];
+    const vacancyIndex = index(/vacanc|(?:no\.? of )?posts/i, -1);
+    const candidates = vacancyIndex >= 0 ? [values[vacancyIndex]] : values.filter((_, i) => i >= offset + 2 && i !== advtIndex);
+    const vacancy = candidates.find(value => value && /^(?:[\d,]+)(?:\s*(?:posts?|vacancies))?$/i.test(value) && !/^\d{8}$/.test(value) && Number(value.match(/[\d,]+/)?.[0].replace(/,/g, '')) <= 250000);
+    if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.match(/[\d,]+/)![0].replace(/,/g, ''));
+    const advt = values[advtIndex];
     if (advt && !parseDate(advt) && !/^(?:get details|click here|view|[-–—])$/i.test(advt)) job.advtNo = advt;
     const facts = [job.vacancies ? `${job.vacancies} vacancies` : '', qualification ? `qualification: ${qualification}` : ''].filter(Boolean);
     job.summary = `${job.organization} published ${job.title}.${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).length ? ` ${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).join('; ')}.` : ''}`;
@@ -458,7 +476,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
             if (item.datePublished && !isNaN(Date.parse(item.datePublished))) enriched.postedAt = new Date(item.datePublished).toISOString();
             const summary = item.description ?? item.summary;
             if (typeof summary === 'string' && cheerio.load(summary).text().trim()) {
-              enriched.summary = cheerio.load(summary).text().trim();
+              enriched.summary = (cheerio.load(summary).text().replace(/\s+/g, ' ').trim().split(/\s+(?=Check the vacancy details|Read the complete)/i)[0].match(/[^.!?]+[.!?]+|[^.!?]+$/g) || []).slice(0, 2).map(sentence => sentence.trim()).join(' ').trim();
               hadDeterministicSummary = true;
             }
             const org = typeof item.hiringOrganization === 'string' ? item.hiringOrganization : item.hiringOrganization?.name;
@@ -475,26 +493,26 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     const feeRows: {label:string; value:string}[] = [];
     const addPair = (pair: {label:string; value:string}, context: string) => {
       const {label, value} = pair;
-      if (!value) return;
+      if (!value || /^(?:view appendix|page(?: no| number)?|contents?)\b/i.test(label) || /^(?:view appendix|page\s*\d)/i.test(value)) return;
       if (/^(?:advertisement|advt)\s*(?:no|number)/i.test(label)) enriched.advtNo = value;
       if (/salary|pay scale/i.test(label)) enriched.salary = value;
       if (/apply mode|mode of application/i.test(label)) enriched.applyMode = value;
-      if (/selection process/i.test(label)) enriched.selectionProcess = value.split(/\s*(?:,|;|→)\s*/).filter(Boolean);
-      if (/important dates/i.test(context) && parseDate(value)) dateRows.push({label, date: parseDate(value)});
-      if ((/vacancy details/i.test(context) || /total vacanc/i.test(label)) && /\d/.test(value) && !/date|fee/i.test(label)) vacancyRows.push(pair);
-      if (/application fee/i.test(context) && /\d|nil|free/i.test(value) && !/date/i.test(label)) feeRows.push(pair);
+      if (/selection process|how.*select|mode of selection/i.test(label) && !/view appendix/i.test(value)) enriched.selectionProcess = value.split(/\s*(?:,|;|→)\s*/).filter(Boolean);
+      if (/important dates/i.test(context) && !/advertisement|panel year|vacanc|salary/i.test(label) && parseDate(value)) dateRows.push({label, date: parseDate(value)});
+      if ((/vacancy details/i.test(context) || /total vacanc/i.test(label)) && /^\s*[\d,]+\s*$/.test(value) && !/date|fee|category.wise vacancy details|page|advertisement|panel year|salary/i.test(label)) vacancyRows.push(pair);
+      if (/application fee/i.test(context) && /\d|nil|free|exempt/i.test(value) && !/^\s*\d+\s*[-–]\s*\d+\s*$/.test(value) && !/date|advertisement|advt|panel year|total vacanc|salary|page/i.test(label)) feeRows.push(pair);
     };
     $('table').each((_, table) => {
-      const tableText = text(table);
-      let section = text($(table).prevAll('h2, h3, h4, strong').first());
+      let section = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first());
+      if (!section) section = text($(table).find('tr').first());
       $(table).find('tr').each((_, row) => {
         const cells = $(row).children('th,td').toArray().map(text).filter(Boolean);
         if (!cells.length) return;
         const heading = cells.join(' ');
-        if (/important dates|vacancy details|application fee|selection process|age limit|qualification|important links/i.test(heading)) {
+        if (cells.length === 1 && /important dates|vacancy details|application fee|selection process|how.*select|mode of selection|age limit|qualification|important links/i.test(heading)) {
           section = heading;
         }
-        const context = section || tableText;
+        const context = section;
         const pairs = cells.length >= 2 ? [{ label: cells[0], value: cells.slice(1).join(' ') }] : $(row).find('li').toArray().map(li => {
           const value = text(li); const parts = value.split(/\s*:\s*/); return { label: parts.shift() || '', value: parts.join(': ') };
         });
@@ -503,10 +521,10 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     });
     $('h2, h3, h4, strong').not('table *').each((_, heading) => {
       const section = text(heading);
-      if (!/important dates|vacancy details|application fee|selection process/i.test(section)) return;
+      if (!/important dates|vacancy details|application fee|selection process|how.*select|mode of selection/i.test(section)) return;
       $(heading).nextUntil('h2, h3, h4, strong').filter('ul, ol').each((_, list) => {
         const items = $(list).children('li').toArray().map(text).filter(Boolean);
-        if (/selection process/i.test(section) && items.length) enriched.selectionProcess = items;
+        if (/selection process|how.*select|mode of selection/i.test(section) && items.length) enriched.selectionProcess = items.filter(item => !/view appendix/i.test(item));
         for (const item of items) {
           const [label, ...value] = item.split(/\s*:\s*/);
           addPair({ label, value: value.join(': ') }, section);
@@ -547,8 +565,9 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       const match = pageText.match(pattern); if (match) enriched[key] = match[1].trim();
     }
     $('table').each((_, table) => {
-      if (!/selection process/i.test(text(table))) return;
-      const steps = $(table).find('li').toArray().map(text).filter(Boolean);
+      const heading = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first()) || text($(table).find('tr').first());
+      if (!/selection process|how.*select|mode of selection/i.test(heading)) return;
+      const steps = $(table).find('li').toArray().map(text).filter(step => Boolean(step) && !/view appendix/i.test(step));
       if (steps.length) enriched.selectionProcess = steps;
     });
     $('article a[href], main a[href], body a[href]').each((_, el) => {
