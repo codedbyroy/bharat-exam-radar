@@ -869,7 +869,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     }
     enriched.summary ||= `${enriched.organization} published ${enriched.title}.${enriched.lastDate ? ` The application deadline is ${enriched.lastDate}.` : ''}`;
     if (extractionCompleted) enriched.enrichedAt = new Date().toISOString();
-    if (!job.lastDate && enriched.lastDate) updateStatus(enriched);
+    if (job.lastDate !== enriched.lastDate) updateStatus(enriched);
     return enriched;
   } catch { return job; }
 }

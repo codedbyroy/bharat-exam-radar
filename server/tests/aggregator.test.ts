@@ -249,6 +249,14 @@ it('validates every enrichment redirect before fetching it', async () => {
   } finally { vi.unstubAllGlobals(); }
 });
 
+it('recomputes status when enrichment replaces an existing deadline', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = '<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>31/12/2099</td></tr></table>';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  const result = await enrichJobDetail({ ...job, lastDate: '2020-01-01', status: 'unverified' });
+  expect(result).toMatchObject({ lastDate: '2099-12-31', status: 'active' });
+});
+
 it('enriches article structured data, tables and official links', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   const page = `<script type="application/ld+json">{"@type":"JobPosting","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission"}}</script>
