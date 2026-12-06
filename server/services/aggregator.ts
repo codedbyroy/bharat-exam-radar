@@ -216,7 +216,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     job.shortName = job.organization;
     const dateIndex = index(/last date|closing date/i, -1);
     const qualificationIndex = index(/qualification|eligibility/i, -1);
-    const vacancyIndex = headers.findIndex((header, i) => i !== titleIndex && i !== boardIndex && /^(?:total\s*)?(?:vacanc(?:y|ies)|(?:no\.?\s*of\s*)?posts?|total\s*posts?)$/i.test(header));
+    const vacancyIndex = headers.findIndex((header, i) => i !== titleIndex && i !== boardIndex && !/post(?:ed)?\s*date/i.test(header) && /vacanc|(?:no\.?\s*of\s*|total\s*)?posts?/i.test(header));
     let qualification = '';
     if (headers.length) {
       job.lastDate = dateIndex >= 0 ? parseDate(values[dateIndex] || '') : '';
@@ -540,7 +540,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         const listCells = $(row).children('td').filter((_, cell) => $(cell).find('ul li, ol li').length > 0);
         if (cells.length > 1 && listCells.length) {
           listCells.each((_, cell) => {
-            const cellHeading = text($(cell).find('strong, h2, h3, h4').first());
+            const cellHeading = text($(cell).find('strong, b, h2, h3, h4').not('li, li *').first());
             $(cell).find('ul li, ol li').each((_, li) => {
               const [label, ...value] = text(li).split(/\s*:\s*/);
               addPair({ label, value: value.join(': ') }, cellHeading || section);
