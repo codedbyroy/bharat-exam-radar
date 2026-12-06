@@ -48,7 +48,7 @@ const categories: [RegExp, ExamCategory, string][] = [
   [/\b(?:army|navy|air force|agniveer|defence|defense)\b/i, 'Defence', 'Defence'],
   [/\b(?:csbc|bpssc|police|constable|si|sub[ -]inspector|daroga|home guard|slprb)\b/i, 'Police', 'Police'],
   [/\b(?:court|judiciary|judicial|dlsa)\b/i, 'Judiciary', 'Judiciary'],
-  [/\b(?:stet|tre|tet|teacher|teaching|lecturer|kvs|nvs|professor|faculty|tgt|pgt|prt|uptet|ctet|btet|htet|reet|emrs|iit|nit|iiit|central university|curaj|shikshak)\b/i, 'Teaching', 'Teaching'],
+  [/(?<!non[- ])\b(?:stet|tre|tet|teacher|teaching|lecturer|kvs|nvs|dsssb|nta|ugc|professor|faculty|tgt|pgt|prt|uptet|ctet|btet|htet|reet|emrs|central university|curaj|shikshak)\b/i, 'Teaching', 'Teaching'],
   [/\b(?:bpsc|uppsc|mppsc|rpsc|mpsc|a edo|aedo|psc|civil services)\b/i, 'State PSC', 'State PSC'],
   [/\b(?:psu|ntpc|ongc|bhel|sail|isro|drdo|iocl|hpcl|bpcl|gail|rcf|nlc|iffco|kribhco|bel|hal|barc|csir|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|bric)\b/i, 'PSU', 'Recruitment'],
   [/\b(?:collectorate|pds|welfare|patwari|clerk|state govt)\b/i, 'State Govt', 'State Govt'],
