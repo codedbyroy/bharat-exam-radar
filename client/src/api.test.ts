@@ -16,6 +16,16 @@ it('reads existing bookmarks when locks and IndexedDB are unavailable', async ()
   expect(values.has('bharat-exam-radar:bookmarks:migrated')).toBe(false)
 })
 
+it('reads saved snapshots when locks and IndexedDB are unavailable', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  const saved = { id: 1, title: 'Saved' }
+  const removed = { id: 2, title: 'Removed' }
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify([1]))
+  values.set('bharat-exam-radar:bookmarks:jobs', JSON.stringify({ 1: saved, 2: removed }))
+  expect(await api.savedJobs()).toEqual([saved])
+})
+
 it.each(['unavailable', 'open throws', 'open fails', 'transaction fails', 'transaction aborts'])('rejects bookmark writes when IndexedDB is %s', async condition => {
   vi.stubGlobal('navigator', {})
   values.set('bharat-exam-radar:bookmarks', JSON.stringify(['existing']))
