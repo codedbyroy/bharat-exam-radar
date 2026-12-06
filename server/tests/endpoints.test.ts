@@ -204,15 +204,25 @@ it('collapses duplicate IDs and canonical URLs while retaining all jobs on read 
 
 it('normalizes duplicate IDs and canonical URLs after sync', async () => {
  const aggregator = await import('../services/aggregator.js')
+ const store = await import('../services/store.js')
+ const actual = await vi.importActual<typeof import('../services/store.js')>('../services/store.js')
+ const fs = await import('node:fs/promises')
+ const path = await import('node:path')
+ const os = await import('node:os')
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'radar-sync-test-'))
+ vi.stubEnv('STORE_PATH', path.join(dir, 'store.json'))
+ await fs.writeFile(path.join(dir, 'store.json'), JSON.stringify({jobs:[],bookmarks:[]}))
  const spy = vi.spyOn(aggregator, 'syncAllPortals').mockResolvedValue({jobs:[],portals:[],trending:[]})
- state.jobs=[{id:'same',sourceUrl:'http://example.com/job/',title:'Job'}, {id:'same',sourceUrl:'https://example.com/other',title:'Job',enrichedAt:'now'}, {id:'other',sourceUrl:'https://example.com/job#section',title:'Job'}]
+ const jobs=[{id:'same',sourceUrl:'http://example.com/job/',title:'Job'}, {id:'same',sourceUrl:'https://example.com/other',title:'Job',enrichedAt:'now'}, {id:'other',sourceUrl:'https://example.com/job#section',title:'Job'}]
+ vi.mocked(store.updateStore).mockImplementationOnce(update => actual.updateStore(s => { s.jobs.push(...jobs as any); s.bookmarks.push('other'); update(s) }))
  try {
   const json=vi.fn(), next=vi.fn()
   await handlers.get('/api/sync')!({}, {json}, next)
   expect(next).not.toHaveBeenCalled()
   expect(json.mock.lastCall?.[0].jobs).toHaveLength(1)
-  expect(state.jobs[0]).toMatchObject({id:'same',enrichedAt:'now'})
- } finally { spy.mockRestore(); state.jobs=[] }
+  expect(json.mock.lastCall?.[0].jobs[0]).toMatchObject({id:'same',enrichedAt:'now'})
+  expect((await actual.readStore()).bookmarks).toEqual(['same'])
+ } finally { spy.mockRestore(); await fs.rm(dir,{recursive:true,force:true}) }
 })
 
 
