@@ -317,6 +317,20 @@ it('preserves fresh populated fields when newer enrichment is empty', () => {
   expect(mergeSyncedJobs([old], [fresh])[0]).toMatchObject({lastDate: fresh.lastDate, vacancies: 12, qualification: ['Graduate'], summary: 'Enriched'});
 });
 
+it('prefers fresh enrichment when its timestamp is newer', () => {
+  const [base] = parseHtmlToJobs('<a href="/newer">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, id: 'stable', dateModified: 'same', enrichedAt: '2026-12-06T11:00:00Z', organization: 'Old', vacancies: 10, summary: 'Old'};
+  const fresh = {...base, dateModified: 'same', enrichedAt: '2026-12-06T12:00:00Z', organization: 'Fresh', vacancies: 42, summary: 'Fresh'};
+  expect(mergeSyncedJobs([old], [fresh], Date.parse('2026-12-06T10:00:00Z'))[0]).toMatchObject({id: 'stable', organization: 'Fresh', vacancies: 42, summary: 'Fresh', enrichedAt: fresh.enrichedAt});
+});
+
+it('preserves enrichment when only scrape-time postedAt changes', () => {
+  const [base] = parseHtmlToJobs('<a href="/posted">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, enrichedAt: new Date().toISOString(), postedAt: '2026-12-01T00:00:00Z', summary: 'Enriched'};
+  const fresh = {...base, postedAt: '2026-12-02T00:00:00Z'};
+  expect(mergeSyncedJobs([old], [fresh])[0]).toMatchObject({postedAt: old.postedAt, summary: 'Enriched', enrichedAt: old.enrichedAt});
+});
+
 it('preserves enriched fields across stage-one sync until modification changes', () => {
   const [base] = parseHtmlToJobs('<a href="https://example.com/preserve">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
   const old = {...base, dateModified: 'same', enrichedAt: '2026-12-01', lastDate: '2099-12-31', vacancies: 42, qualification: ['Graduate' as const], summary: 'Enriched', postedAt: '2026-01-01T00:00:00Z'};
