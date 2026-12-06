@@ -7,6 +7,26 @@ const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (k
 beforeEach(() => { values.clear(); vi.stubGlobal('localStorage', storage) })
 afterEach(() => vi.unstubAllGlobals())
 
+it('falls back to the queue when an IndexedDB transaction fails before the action', async () => {
+  const close = vi.fn()
+  const write = vi.fn(storage.setItem)
+  const request = { onsuccess: undefined as undefined | (() => void), onerror: undefined as undefined | (() => void) }
+  const transaction = { objectStore: () => ({ get: () => request }), onerror: undefined as undefined | (() => void), onabort: undefined as undefined | (() => void), oncomplete: undefined as undefined | (() => void) }
+  const openRequest = { result: { transaction: () => transaction, close }, onsuccess: undefined as undefined | (() => void) }
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('localStorage', { ...storage, setItem: write })
+  vi.stubGlobal('indexedDB', { open: () => { queueMicrotask(() => openRequest.onsuccess?.()); return openRequest } })
+  const result = api.saveBookmark('job-1')
+  await new Promise<void>(resolve => setTimeout(resolve, 0))
+  transaction.onerror?.()
+  transaction.onabort?.()
+  request.onsuccess?.()
+  await result
+  expect(write.mock.calls.filter(([key]) => key === 'bharat-exam-radar:bookmarks')).toHaveLength(1)
+  expect(close).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['job-1'])
+})
+
 it('migrates server data once and reads persisted values', async () => {
   const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => url.endsWith('/bookmarks') ? ['job-1'] : { homeState: 'Bihar', preferredCenters: ['Patna'], targetCategories: ['SSC'], age: 25, qualification: 'Graduate' } }))
   vi.stubGlobal('fetch', fetchMock)
