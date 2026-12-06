@@ -48,6 +48,29 @@ describe('portal aggregation', () => {
 
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([missingLinks.sourceUrl, missingDate.sourceUrl, complete.sourceUrl]);
   });
+  it('limits the number of jobs and stops at the time budget', async () => {
+    const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
+    (await store.readStore()).jobs = [1, 2, 3].map(id => ({ ...base, id: `budget-${id}`, sourceUrl: `https://www.freejobalert.com/articles/budget-${id}` }));
+    const fetchMock = vi.fn().mockResolvedValue(new Response('<html><body>Job details</body></html>'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await enrichPendingJobs({ maxJobs: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await enrichPendingJobs({ maxDurationMs: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it('returns at the time budget when a provider does not respond', async () => {
+    const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
+    (await store.readStore()).jobs = [{ ...base, id: 'budget-stalled', sourceUrl: 'https://www.freejobalert.com/articles/budget-stalled' }];
+    let respond!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { respond = resolve; })));
+
+    await enrichPendingJobs({ maxDurationMs: 20 });
+    expect(respond).toBeTypeOf('function');
+    respond(new Response('<html></html>'));
+    await enrichPendingJobs();
+    expect((await store.readStore()).jobs[0].enrichedAt).toBeUndefined();
+  });
   it('preserves a row when its deadline extends an expired title date', () => {
     const row = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Vacancies</th><th>Qualification</th><th>Last Date</th></tr><tr><td>SSC</td><td><a href="/articles/ssc">SSC Recruitment Last Date: 01/01/2020</a></td><td>100</td><td>Graduate</td><td>31/12/2099</td></tr></table>`;
     expect(parseLatestTableRows(row)).toMatchObject([{ lastDate: '2099-12-31', status: 'active' }]);

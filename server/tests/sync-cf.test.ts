@@ -15,6 +15,23 @@ import { enrichPendingJobs, syncAllPortals } from '../services/aggregator.js';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 
+it('uploads jobs when enrichment fails', async () => {
+  vi.stubEnv('WORKER_URL', 'https://worker.example');
+  vi.stubEnv('SYNC_SECRET', 'secret');
+  vi.mocked(enrichPendingJobs).mockRejectedValueOnce(new Error('provider offline'));
+  const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response('[]')).mockResolvedValueOnce(new Response('{}')).mockResolvedValueOnce(new Response('ok'));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    await import('../../scripts/sync-cf.js');
+    expect(enrichPendingJobs).toHaveBeenCalledWith({ maxJobs: 30, maxDurationMs: 90000 });
+    expect(fetchMock.mock.calls[2][0].pathname).toBe('/api/sync');
+    expect(warning).toHaveBeenCalled();
+  } finally {
+    warning.mockRestore();
+  }
+});
+
 it('fetches Worker state and seeds jobs before syncing and enriching', async () => {
   vi.stubEnv('WORKER_URL', 'https://worker.example');
   vi.stubEnv('SYNC_SECRET', 'secret');
