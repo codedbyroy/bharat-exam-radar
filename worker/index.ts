@@ -22,6 +22,7 @@ export default {
   if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
   if (request.method === 'GET' && path === '/api/health') return json({ status: 'ok' });
   if (request.method === 'GET' && path === '/api/jobs') {
+   if (url.searchParams.get('bookmarkedOnly') === 'true') return json({ error: 'bookmarkedOnly is unsupported on the Worker; bookmarks are stored locally in the browser.' }, 400);
    const p = url.searchParams, clauses: string[] = [], values: string[] = [];
    for (const key of ['status', 'state', 'category'] as const) {
     if (key === 'category') continue;

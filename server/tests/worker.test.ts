@@ -56,6 +56,14 @@ it('requires a configured bearer secret before accepting sync', async () => {
  expect(response.status).toBe(400);
 });
 
+it('rejects the locally stored bookmarks filter', async () => {
+ const db = { prepare: vi.fn(), batch: vi.fn() };
+ const response = await worker.fetch(new Request('https://example.com/api/jobs?bookmarkedOnly=true'), { DB: db, ASSETS: { fetch: vi.fn() } });
+ expect(response.status).toBe(400);
+ expect(await response.json()).toEqual({ error: 'bookmarkedOnly is unsupported on the Worker; bookmarks are stored locally in the browser.' });
+ expect(db.prepare).not.toHaveBeenCalled();
+});
+
 it('uses indexed filters, returns jobs, and sets cache headers', async () => {
  const job = { id: '1', title: 'Notice', organization: 'Office', state: 'Bihar', category: 'Police', level: 'state', status: 'active', lastDate: '', postedAt: '2025-01-01', qualification: [], examCenters: [], vacancies: 1 };
  const statement = { bind: vi.fn().mockReturnThis(), all: vi.fn().mockResolvedValue({ results: [{ data: JSON.stringify(job) }] }), first: vi.fn() };
