@@ -227,6 +227,26 @@ it('hydrates snapshots from job listings without adding saved jobs to filtered r
   expect(await api.savedJobs()).toEqual([jobs[0], missing])
 })
 
+it('preserves the newest enrichment for matching revisions and replaces changed revisions', async () => {
+  const prev = { id: 1, title: 'Enriched', organization: 'Board', category: 'SSC', dateModified: '2025-01-01', stageOneHash: 'a', enrichedAt: '2025-01-03T00:00:00Z' }
+  await api.saveBookmark(prev.id, prev)
+  const listing = { ...prev, title: 'Listing', enrichedAt: undefined }
+  await api.mergeSavedJobs([listing])
+  expect(await api.savedJobs()).toEqual([prev])
+  await api.mergeSavedJobs([{ ...prev, title: 'Older', enrichedAt: '2025-01-02T00:00:00Z' }])
+  expect(await api.savedJobs()).toEqual([prev])
+  const newer = { ...prev, title: 'Newer', enrichedAt: '2025-01-04T00:00:00Z' }
+  await api.mergeSavedJobs([newer])
+  expect(await api.savedJobs()).toEqual([newer])
+  const changedDate = { ...listing, dateModified: '2025-01-02' }
+  await api.mergeSavedJobs([changedDate])
+  expect(await api.savedJobs()).toEqual([changedDate])
+  await api.mergeSavedJobs([prev])
+  const changedHash = { ...listing, stageOneHash: 'b' }
+  await api.mergeSavedJobs([changedHash])
+  expect(await api.savedJobs()).toEqual([changedHash])
+})
+
 it.each([null, emptyProfile, { ...emptyProfile, name: '' }])('returns null for empty locally saved profiles', async profile => {
   values.set('bharat-exam-radar:profile', JSON.stringify(profile))
   expect(await api.profile()).toBeNull()

@@ -14,7 +14,12 @@ const mergeSavedJobs = (jobs: Job[], strict = false): Job[] => {
   if (typeof localStorage === 'undefined') return jobs
   const ids = new Set(readLocal<(string | number)[]>(bookmarksKey, []).map(String))
   const snapshots = readLocal<Record<string, Job>>(snapshotsKey, {})
-  for (const job of jobs) if (ids.has(String(job.id))) snapshots[String(job.id)] = job
+  for (const job of jobs) if (ids.has(String(job.id))) {
+    const id = String(job.id), prev = snapshots[id]
+    const sameRevision = prev && (prev.dateModified ?? '') === (job.dateModified ?? '') && (prev.stageOneHash ?? '') === (job.stageOneHash ?? '')
+    if (sameRevision && prev.enrichedAt && (!job.enrichedAt || Date.parse(prev.enrichedAt) > Date.parse(job.enrichedAt))) continue
+    snapshots[id] = job
+  }
   for (const id of Object.keys(snapshots)) if (!ids.has(id)) delete snapshots[id]
   if (Object.keys(snapshots).length) {
     if (strict) localStorage.setItem(snapshotsKey, JSON.stringify(snapshots))
