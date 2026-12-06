@@ -403,6 +403,16 @@ it('revives an expired unbookmarked stored job from a matching cross-URL deadlin
     .toMatchObject([{id: 'old', sourceUrl: old.sourceUrl, lastDate: fresh.lastDate}]);
 });
 
+it('retains the original portal with its URL across subsequent syncs', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const old = {...base, id: 'old', postedAt: '2000-01-01T00:00:00Z'};
+  const fresh = {...old, id: 'fresh', sourceUrl: 'https://example.com/fresh', sourcePortal: 'FreeJobAlert RSS'};
+  const merged = mergeSyncedJobs([old], [fresh], 0, [], new Set([fresh.sourcePortal]));
+  expect(merged).toMatchObject([{id: old.id, sourceUrl: old.sourceUrl, sourcePortal: old.sourcePortal}]);
+  expect(mergeSyncedJobs(merged, [], 0, [], new Set([fresh.sourcePortal])))
+    .toMatchObject([{id: old.id, sourceUrl: old.sourceUrl, sourcePortal: old.sourcePortal}]);
+});
+
 it('updates every bookmarked job sharing a fresh source URL', () => {
   const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
   const first = {...base, id: 'first', vacancies: 1};

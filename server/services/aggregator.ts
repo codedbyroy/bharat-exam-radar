@@ -235,6 +235,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   const merge = (old: JobPosting, job: JobPosting, crossUrl = false): JobPosting => {
     const merged = {...job, id: old.id, sourceUrl: old.sourceUrl};
     if (crossUrl) {
+      if (old.sourcePortal?.trim()) merged.sourcePortal = old.sourcePortal;
       for (const [key, value] of Object.entries(old)) {
         const fresh = job[key as keyof JobPosting];
         if (key !== 'enrichedAt' && (fresh == null || fresh === '' || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
