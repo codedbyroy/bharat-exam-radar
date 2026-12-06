@@ -256,3 +256,31 @@ it('does not refresh bookmarked snapshots when fetching job details', async () =
   expect(detail.title).toBe('Updated')
   expect(api.mergeSavedJobs([])).toEqual([job])
 })
+
+it('waits for a cross-tab lease and reads bookmarks after it is released', async () => {
+  vi.stubGlobal('navigator', {})
+  const key = 'bharat-exam-radar:bookmarks'
+  const leaseKey = `${key}:lease`
+  values.set(leaseKey, JSON.stringify({ owner: 'other-tab', expires: Date.now() + 1000 }))
+  const mutation = api.saveBookmark('local')
+  await new Promise(resolve => setTimeout(resolve, 30))
+  expect(values.has(key)).toBe(false)
+  values.set(key, JSON.stringify(['other']))
+  values.delete(leaseKey)
+  await mutation
+  expect(JSON.parse(values.get(key)!)).toEqual(['other', 'local'])
+  expect(values.has(leaseKey)).toBe(false)
+})
+
+it('reclaims an expired lease and releases it after a failed mutation', async () => {
+  vi.stubGlobal('navigator', {})
+  const leaseKey = 'bharat-exam-radar:bookmarks:lease'
+  values.set(leaseKey, JSON.stringify({ owner: 'expired', expires: Date.now() - 1 }))
+  const error = new Error('write failed')
+  vi.stubGlobal('localStorage', { ...storage, setItem: (key: string, value: string) => {
+    if (key === 'bharat-exam-radar:bookmarks') throw error
+    storage.setItem(key, value)
+  } })
+  await expect(api.saveBookmark('local')).rejects.toBe(error)
+  expect(values.has(leaseKey)).toBe(false)
+})

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs } from './App'
+import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -44,7 +44,7 @@ it('keeps unknown requirements while excluding known conflicts', () => {
  expect(matchesProfile({ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] }, profile)).toBe(true)
  expect(matchesProfile({ ...job, minAge: 26 }, profile)).toBe(false)
  expect(matchesProfile({ ...job, qualification: ['Diploma'] }, profile)).toBe(false)
- const renderCard = (notice: Job) => renderToStaticMarkup(createElement(JobCard, { job: notice, eligibilityMatch: !!notice.qualification?.includes(profile.qualification) && !!notice.minAge && !!notice.maxAge && profile.age >= notice.minAge && profile.age <= notice.maxAge, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
+ const renderCard = (notice: Job) => renderToStaticMarkup(createElement(JobCard, { job: notice, eligibilityMatch: badgeEligibilityMatches(notice, profile.qualification, profile.age), bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
  expect(renderCard(job)).not.toContain('Eligibility unknown')
  expect(renderCard({ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] })).toContain('Eligibility match')
 })
@@ -65,6 +65,18 @@ it('matches explicit eligibility only when requirements are known', () => {
  expect(explicitEligibilityMatches(job, '', 25)).toBe(false)
  expect(explicitEligibilityMatches({ ...job, qualification: ['Graduate'], minAge: 18, maxAge: 30 }, 'Graduate', 25)).toBe(true)
  expect(explicitEligibilityMatches({ ...job, qualification: ['Diploma'], minAge: 18, maxAge: 30 }, 'Graduate', 25)).toBe(false)
+})
+
+it('requires every stated criterion for the eligibility badge', () => {
+ const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC', qualification: ['Graduate'], minAge: 18, maxAge: 30 }
+ expect(badgeEligibilityMatches(job, 'Graduate', '')).toBe(false)
+ expect(badgeEligibilityMatches(job, '', 25)).toBe(false)
+ expect(badgeEligibilityMatches(job, 'Graduate', 25)).toBe(true)
+ expect(badgeEligibilityMatches({ ...job, qualification: [] }, '', 18)).toBe(true)
+ expect(badgeEligibilityMatches({ ...job, minAge: 0, maxAge: 0 }, 'Graduate', '')).toBe(true)
+ expect(badgeEligibilityMatches({ ...job, minAge: 18, maxAge: 0 }, 'Graduate', 17)).toBe(false)
+ expect(badgeEligibilityMatches({ ...job, minAge: 0 }, 'Graduate', 31)).toBe(false)
+ expect(badgeEligibilityMatches({ ...job, qualification: [], minAge: 0, maxAge: 0 }, 'Graduate', 25)).toBe(false)
 })
 
 it('matches status labels and API values', () => {
