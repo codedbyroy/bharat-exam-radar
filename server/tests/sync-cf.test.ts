@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-vi.mock('../services/aggregator.js', () => ({
+vi.mock('../services/aggregator.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/aggregator.js')>()),
   syncAllPortals: vi.fn(async () => ({ portals: [
     { id: 'failed', status: 'error', lastSyncedAt: '', fetchedCount: 0 },
     { id: 'free-job-alert-trending', status: 'error', lastSyncedAt: '', fetchedCount: 0 },
@@ -60,4 +61,23 @@ it('does not upload when existing jobs cannot be fetched', async () => {
   vi.stubGlobal('fetch', fetchMock);
   await expect(import('../../scripts/sync-cf.js')).rejects.toThrow('Worker jobs fetch failed: 503');
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+ it('recalculates restored deadline statuses and preserves special statuses', async () => {
+  vi.stubEnv('WORKER_URL', 'https://worker.example');
+  vi.stubEnv('SYNC_SECRET', 'secret');
+  const cases = [
+    ['expired', '2000-01-01', 'active', 'unverified'],
+    ['future', '2099-01-01', 'unverified', 'active'],
+    ['result', '2000-01-01', 'result', 'result'],
+    ['admit', '2000-01-01', 'admit_card', 'admit_card'],
+  ];
+  const jobs = cases.map(([id, , status]) => ({ id, status, stageOneHash: 'same', lastDate: '' }));
+  const old = cases.map(([id, lastDate]) => ({ id, lastDate, stageOneHash: 'same', enrichedAt: 'yes' }));
+  vi.mocked(readStore).mockResolvedValueOnce({ jobs } as never);
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(old))).mockResolvedValueOnce(new Response('{}')).mockResolvedValueOnce(new Response('ok'));
+  vi.stubGlobal('fetch', fetchMock);
+  await import('../../scripts/sync-cf.js');
+  const uploaded = JSON.parse(fetchMock.mock.calls[2][1].body).jobs;
+  expect(uploaded.map((job: { status: string }) => job.status)).toEqual(cases.map(([, , , expected]) => expected));
 });
