@@ -269,6 +269,16 @@ it('recomputes status when enrichment replaces an existing deadline', async () =
   expect(result).toMatchObject({ lastDate: '2099-12-31', status: 'active' });
 });
 
+it('recomputes status when enrichment adds a future start date', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = '<table><tr><th>Important Dates</th></tr><tr><td>Start Date</td><td>01/06/2099</td></tr></table>';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    const result = await enrichJobDetail({ ...job, lastDate: '2099-12-31', status: 'active' });
+    expect(result).toMatchObject({ startDate: '2099-06-01', lastDate: '2099-12-31', status: 'upcoming' });
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('enriches article structured data, tables and official links', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   const page = `<script type="application/ld+json">{"@type":"JobPosting","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission"}}</script>
