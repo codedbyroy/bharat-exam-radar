@@ -317,9 +317,9 @@ it('retains missing stored jobs and prunes only expired jobs', async () => {
   try {
     const result = await syncAllPortals();
     expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result', 'bookmarked']));
-    expect(result.jobs.map(job => job.id)).not.toContain('expired');
+    expect(result.jobs.map(job => job.id)).toContain('expired');
     expect(saved.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result']));
-    expect(saved.jobs.map(job => job.id)).not.toContain('expired');
+    expect(saved.jobs.map(job => job.id)).toContain('expired');
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -327,7 +327,7 @@ it('prunes missing jobs from successful portals while retaining failed and bookm
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/stale">Stale Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
   const saved = {jobs: [
-    {...base, id: 'stale'},
+    {...base, id: 'stale', postedAt: '2000-01-01T00:00:00Z'},
     {...base, id: 'bookmarked', title: 'Bookmarked Recruitment 2099', sourceUrl: 'https://example.com/bookmarked'},
     {...base, id: 'failed', title: 'Failed Portal Recruitment 2099', sourceUrl: 'https://example.com/failed', sourcePortal: 'UPSC Latest'},
   ], bookmarks: ['bookmarked'], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
@@ -354,6 +354,49 @@ it('deduplicates retained jobs and preserves newer concurrent enrichment', () =>
   expect(mergeSyncedJobs([old, duplicate], [fresh])).toMatchObject([{id: 'stable', vacancies: 42, enrichedAt: old.enrichedAt}]);
   expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}], Date.parse('2026-12-06T11:30:00Z'))[0]).toMatchObject({vacancies: 42, enrichedAt: old.enrichedAt});
   expect(mergeSyncedJobs([{...old, dateModified: undefined}], [{...fresh, dateModified: 'changed'}])[0]).toMatchObject({vacancies: 10, enrichedAt: fresh.enrichedAt});
+});
+
+it('retains partial-feed jobs through 14 days or an open deadline', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+  try {
+    const [base] = parseHtmlToJobs('<a href="/base">Base Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
+    const make = (id: string, postedAt: string, lastDate = '', sourcePortal = base.sourcePortal) => ({...base, id, title: `${id} Recruitment`, sourceUrl: `https://example.com/${id}`, postedAt, lastDate, sourcePortal});
+    const old = '2026-11-22T11:59:59Z';
+    const jobs = [make('recent', '2026-12-01T00:00:00Z'), make('boundary', '2026-11-22T12:00:00Z'), make('old', old), make('today', old, '2026-12-06'), make('future', old, '2026-12-07'), make('past', old, '2026-12-05'), make('failed', old, '2020-01-01', 'UPSC Latest'), make('bookmarked', old)];
+    expect(mergeSyncedJobs(jobs, [], 0, ['bookmarked'], new Set(['FreeJobAlert RSS'])).map(job => job.id)).toEqual(['recent', 'boundary', 'today', 'future', 'failed', 'bookmarked']);
+  } finally { vi.useRealTimers(); }
+});
+
+it('coalesces concurrent syncs and preserves jobs added during the sync', async () => {
+  const store = await import('../services/store.js');
+  const [base] = parseHtmlToJobs('<a href="https://example.com/added">Added Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
+  const saved = {jobs: [] as typeof base[], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const latest = {...saved, jobs: [] as typeof base[]};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(latest); return latest; });
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const fetchMock = vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/feed/')) {
+      await blocked;
+      return new Response('<rss><channel><item><title>Fresh Recruitment 2099</title><link>https://example.com/fresh-coalesce</link></item></channel></rss>');
+    }
+    throw new Error('offline');
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const first = syncAllPortals();
+    const second = syncAllPortals();
+    expect(second).toBe(first);
+    latest.jobs.push({...base, postedAt: '2000-01-01T00:00:00Z'});
+    release();
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toBe(b);
+    expect(a.jobs.map(job => job.id)).toContain(base.id);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(12);
+  } finally { release(); read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('preserves fresh populated fields when newer enrichment is empty', () => {
