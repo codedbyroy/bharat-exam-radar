@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { api } from './api'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { eligibilityMatches, matchesProfile, findTrendingJob, updateJob } from './App'
+import { eligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs } from './App'
 import { JobCard } from './components/JobCard'
 import { JobDetailModal, destinationLabel, loadCurrentDetail } from './components/JobDetailModal'
 import { SyncStatusBar } from './components/SyncStatusBar'
@@ -93,3 +93,8 @@ it('discards a detail response that resolves after sync', async () => {
  expect(result ? updateJob([synced], result) : [synced]).toEqual([synced])
  request.mockRestore()
 })
+
+ it('keeps only the first job for each string-equivalent ID', () => {
+  const jobs = [{ id: 1 }, { id: '1' }, { id: '2' }] as Job[]
+  expect(uniqueJobs(jobs)).toEqual([jobs[0], jobs[2]])
+ })

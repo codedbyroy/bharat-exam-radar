@@ -25,7 +25,7 @@
 .portals[open] span { display: block; }
 @media (max-width: 760px) { .sticky-header .header { flex-wrap: wrap; gap: 8px; padding-top: 8px; padding-bottom: 8px; } .sticky-header .view-tabs { order: 3; width: 100%; } .compact-hero { flex-direction: column; align-items: stretch; } .compact-hero .search-box { width: 100%; } .preference-strip { flex-wrap: wrap; } }
 
-.modal-backdrop { z-index: 50; }
+.modal-backdrop, .drawer-backdrop { z-index: 50; }
 .detail-modal, .profile-modal { z-index: 50; }
 
 .profile-fields > label > input, .profile-fields > label > select { display: block; margin-top: 10px; }
