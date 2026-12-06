@@ -214,14 +214,12 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     else { const state = states.find(([pattern]) => pattern.test(classification))?.[1]; if (state) { job.level = 'state'; job.state = state; } }
     job.examCenters = examCentersForState(job.state);
     job.shortName = job.organization;
-    const dateIndex = headers.findIndex((header, i) => i !== boardIndex && i !== titleIndex && !/post(?:ed)?\s*date/i.test(header) && /last date|closing date|deadline|end date|due date|apply(?: online)? by|closing on/i.test(header));
+    const dateIndex = headers.findIndex((header, i) => i !== boardIndex && i !== titleIndex && !/post(?:ed)?\s*date|start\s*date|exam\s*date/i.test(header) && /last\s*date|closing\s*(?:date|on)|deadline|end\s*date|due\s*date|apply(?:\s*online)?\s*by|cut[\s-]*off\s*(?:window|date)/i.test(header));
     const qualificationIndex = index(/qualification|eligibility/i, -1);
     const vacancyIndex = headers.findIndex((header, i) => i !== titleIndex && i !== boardIndex && !/post(?:ed)?\s*date/i.test(header) && /vacanc|(?:no\.?\s*of\s*|total\s*)?posts?/i.test(header));
     let qualification = '';
     if (headers.length) {
-      const dateCandidates = values.map((value, i) => ({ value, i })).filter(({ i }) => i !== boardIndex && i !== titleIndex && i !== advtIndex && i !== qualificationIndex && i !== vacancyIndex && !/post(?:ed)?\s*date/i.test(headers[i] || ''));
-      dateCandidates.sort((a, b) => Number(b.i > offset + 1) - Number(a.i > offset + 1));
-      job.lastDate = dateIndex >= 0 ? parseDate(values[dateIndex] || '') : parseDate(dateCandidates.find(({ value }) => parseDate(value))?.value || '');
+      job.lastDate = dateIndex >= 0 ? parseDate(values[dateIndex] || '') : '';
       qualification = qualificationIndex >= 0 ? values[qualificationIndex] || '' : '';
       const vacancy = vacancyIndex >= 0 ? values[vacancyIndex]?.match(/^[\d,]+/)?.[0] : undefined;
       if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.replace(/,/g, ''));
@@ -235,8 +233,17 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       qualification = qualifications.map(({ value }) => value).join(' ');
       const remaining = rest.filter(cell => cell !== date && !qualifications.includes(cell));
       const titleHasVacancies = job.vacancies > 0;
-      const vacancy = remaining.find(({ value }) => {
+      const vacancy = remaining.find(({ value, i }) => {
         if (/^[\d,]+\s*(?:posts?|vacancies)$/i.test(value)) return true;
+        if (/^20[23]\d$/.test(value)) {
+          const siblings = table.find('tr').toArray().filter(other => other !== row && $(other).closest('table')[0] === table[0]).map(other => {
+            const siblingCells = $(other).children('td').toArray();
+            return { value: $(siblingCells[i]).text().replace(/\s+/g, ' ').trim(), title: $(siblingCells[titleIndex]).text() };
+          }).filter(cell => cell.value);
+          const count = siblings.some(cell => /^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value) || (/^[\d,]{1,6}$/.test(cell.value) && !/^20[23]\d$/.test(cell.value) && !/^0/.test(cell.value) && Number(cell.value.replace(/,/g, '')) <= 250000));
+          const advt = siblings.some(cell => !/^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value) && (/[a-z/\-]/i.test(cell.value) || /\b\d[\d,]*\s*(?:posts?|vacancies)\b/i.test(cell.title)));
+          if (!count || advt || titleHasVacancies) return false;
+        }
         const number = Number(value.replace(/,/g, ''));
         return !titleHasVacancies && /^[\d,]{1,6}$/.test(value) && !/^0/.test(value) && number <= 250000;
       });
@@ -552,7 +559,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
               if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${labelText} ${cellHeading}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
               const [label, ...value] = item.split(/\s*:\s*/);
               if (value.length && value.join(': ').trim()) {
-                addPair({ label, value: value.join(': ') }, cellHeading || section || labelText);
+                addPair({ label, value: value.join(': ') }, [cellHeading || section, labelText].filter(Boolean).join(' '));
                 extracted = true;
               } else if (!value.length && labelText && item) {
                 const context = cellHeading || section;
