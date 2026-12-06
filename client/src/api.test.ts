@@ -245,7 +245,7 @@ it.each(['open throws', 'open fails', 'transaction fails', 'transaction aborts']
   expect(values).toEqual(before)
 })
 
-it.each(['open fails', 'transaction aborts'])('returns jobs without storage writes when IndexedDB %s', async condition => {
+it.each(['open fails', 'transaction aborts'])('rejects without storage writes when IndexedDB %s', async condition => {
   vi.stubGlobal('navigator', {})
   const jobs = [{ id: 'existing', title: 'Listing', organization: 'Board', category: 'SSC' }]
   values.set('bharat-exam-radar:bookmarks', JSON.stringify(['existing']))
@@ -263,7 +263,7 @@ it.each(['open fails', 'transaction aborts'])('returns jobs without storage writ
     queueMicrotask(() => request.onsuccess())
     return request
   } })
-  expect(await api.mergeSavedJobs(jobs)).toEqual(jobs)
+  await expect(api.mergeSavedJobs(jobs)).rejects.toThrow()
   expect(setItem).not.toHaveBeenCalled()
   expect(values).toEqual(before)
 })

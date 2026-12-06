@@ -69,6 +69,21 @@ describe('portal aggregation', () => {
     await enrichPendingJobs({ maxDurationMs: 0 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+  it('applies a joining caller’s remaining job budget to an active run', async () => {
+    const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
+    (await store.readStore()).jobs = [1, 2, 3, 4, 5].map(id => ({ ...base, id: `joined-budget-${id}`, sourceUrl: `https://www.freejobalert.com/articles/joined-budget-${id}` }));
+    let release!: (response: Response) => void;
+    let started!: () => void;
+    const firstStarted = new Promise<void>(resolve => { started = resolve; });
+    const fetchMock = vi.fn().mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; started(); })).mockResolvedValue(new Response('<html></html>'));
+    vi.stubGlobal('fetch', fetchMock);
+    const running = enrichPendingJobs();
+    await firstStarted;
+    const joined = enrichPendingJobs({ maxJobs: 1 });
+    release(new Response('<html></html>'));
+    await Promise.all([running, joined]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
   it('aborts and awaits an already-running enrichment at the time budget', async () => {
     const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
     (await store.readStore()).jobs = [{ ...base, id: 'budget-stalled', sourceUrl: 'https://www.freejobalert.com/articles/budget-stalled' }];

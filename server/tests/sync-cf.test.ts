@@ -24,6 +24,7 @@ it('uploads jobs when enrichment fails', async () => {
   vi.stubGlobal('fetch', fetchMock);
   try {
     await import('../../scripts/sync-cf.js');
+    expect(syncAllPortals).toHaveBeenCalledWith([], { backgroundEnrich: false });
     expect(enrichPendingJobs).toHaveBeenCalledWith({ maxJobs: 30, maxDurationMs: 90000 });
     expect(fetchMock.mock.calls[2][0].pathname).toBe('/api/sync');
     expect(warning).toHaveBeenCalled();

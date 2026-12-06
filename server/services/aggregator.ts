@@ -483,15 +483,18 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   return [...unique, ...bookmarked.filter(job => !retainedIds.has(job.id) && retainedIds.add(job.id))];
 }
 
-export function syncAllPortals(protectedBookmarkIds: Iterable<string | number> = []): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
+export function syncAllPortals(protectedBookmarkIds: Iterable<string | number> = [], options: { backgroundEnrich?: boolean } = {}): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
   const ids = Array.from(protectedBookmarkIds, String);
-  if (syncInFlight && syncPruned) return syncInFlight.then(() => syncAllPortals(ids));
+  if (syncInFlight && syncPruned) return syncInFlight.then(() => syncAllPortals(ids, options));
+  if (options.backgroundEnrich === false) syncBackgroundEnrich = false;
   for (const id of ids) syncProtectedIds.add(id);
   if (!syncInFlight) {
-    syncInFlight = runPortalSync().finally(() => { syncInFlight = undefined; syncPruned = false; syncProtectedIds.clear(); });
+    syncInFlight = runPortalSync().finally(() => { syncInFlight = undefined; syncPruned = false; syncProtectedIds.clear(); syncBackgroundEnrich = true; });
   }
   return syncInFlight;
 }
+
+let syncBackgroundEnrich = true;
 
 async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
   const syncStartedAt = Date.now();
@@ -603,26 +606,30 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
     for (const job of store.jobs) { const item = trending.find(t => t.url === job.sourceUrl); job.isTrending = !!item; job.trendingScore = item?.views; }
   });
   recentlyPrunedJobs = prunedJobs;
-  if (!process.env.VITEST) setTimeout(() => { void enrichPendingJobs().catch(error => console.error('Background enrichment failed:', error)); }, 0);
+  if (syncBackgroundEnrich && !process.env.VITEST) setTimeout(() => { void enrichPendingJobs().catch(error => console.error('Background enrichment failed:', error)); }, 0);
   return { jobs: updated.jobs, portals: results.map(result => result.status), trending };
 }
 
 let backgroundEnrichment: Promise<void> | undefined;
 let backgroundEnrichController: AbortController | undefined;
+let backgroundEnrichRemaining = Infinity;
 export function enrichPendingJobs(options: { maxJobs?: number; maxDurationMs?: number } = {}): Promise<void> {
   const deadline = options.maxDurationMs === undefined ? Infinity : Date.now() + Math.max(0, options.maxDurationMs);
+  if (backgroundEnrichment) backgroundEnrichRemaining = Math.min(backgroundEnrichRemaining, Math.max(0, options.maxJobs ?? Infinity));
   if (!backgroundEnrichment) {
+    backgroundEnrichRemaining = Math.max(0, options.maxJobs ?? Infinity);
     const controller = backgroundEnrichController = new AbortController();
     backgroundEnrichment = (async () => {
     const store = await readStore();
     const now = Date.now();
     const needsDetails = (job: JobPosting) => !job.lastDate || !job.qualification.length || (!job.applyUrl && !job.notificationUrl);
     const candidates = store.jobs.filter(job => !job.enrichedAt && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= now).sort((a, b) => Number(needsDetails(b)) - Number(needsDetails(a)));
-    const limit = Math.max(0, options.maxJobs ?? Infinity);
-    for (let i = 0; i < candidates.length && i < limit && Date.now() < deadline; i += 2) {
+    for (let i = 0; i < candidates.length && backgroundEnrichRemaining > 0 && Date.now() < deadline;) {
       if (i) await new Promise(resolve => setTimeout(resolve, 350));
       if (Date.now() >= deadline || controller.signal.aborted) break;
-      const batch = candidates.slice(i, Math.min(i + 2, limit));
+      const batch = candidates.slice(i, i + Math.min(2, backgroundEnrichRemaining));
+      i += batch.length;
+      backgroundEnrichRemaining -= batch.length;
       const enriched = await Promise.all(batch.map(job => enrichJobDetail(job, controller.signal)));
       if (controller.signal.aborted) break;
       await updateStore(current => {
