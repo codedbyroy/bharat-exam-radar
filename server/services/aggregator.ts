@@ -588,23 +588,26 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
               if (value.length && value.join(': ').trim()) {
                 const itemValue = value.join(': ');
                 const existingContext = explicitRowContext || cellHeading || (fallbackSection ? '' : section);
-                addPair({ label, value: itemValue }, [explicitRowContext || cellHeading || section, inferRowContext(rowLabel, itemValue, existingContext), inferRowContext(label, itemValue, existingContext)].filter(Boolean).join(' '));
+                const inferredItemContext = inferRowContext(label, itemValue, existingContext);
+                addPair({ label, value: itemValue }, explicitRowContext || cellHeading || inferredItemContext || inferRowContext(rowLabel, itemValue, existingContext) || section);
                 extracted = true;
               } else if (!value.length && rowLabel && item) {
                 const context = explicitRowContext || cellHeading || section;
-                addPair({ label: rowLabel, value: item }, `${context} ${inferRowContext(rowLabel, item, explicitRowContext || cellHeading || (fallbackSection ? '' : section))}`);
+                if (!/selection process|how.*select|mode of selection/i.test(rowLabel)) {
+                  addPair({ label: rowLabel, value: item }, explicitRowContext || cellHeading || inferRowContext(rowLabel, item, fallbackSection ? '' : section) || context);
+                }
                 extracted = true;
               }
             });
           });
-          if (selectionItems.length) enriched.selectionProcess = selectionItems;
+          if (selectionItems.length) enriched.selectionProcess = [...new Set([...enriched.selectionProcess, ...selectionItems])];
           if (extracted || (remainingCells.length && cells.length > 2)) {
             for (let i = 0; i < remainingCells.length; i++) {
               const parts = remainingCells[i].split(/\s*:\s*/);
               const label = parts.shift() || '';
               const value = parts.length ? parts.join(': ') : remainingCells[++i] || '';
               const inferred = inferRowContext(label, value, fallbackSection ? '' : section);
-              addPair({ label, value }, `${section} ${inferred}`);
+              addPair({ label, value }, inferred || section);
             }
             return;
           }
