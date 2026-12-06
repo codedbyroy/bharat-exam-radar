@@ -38,6 +38,21 @@ describe('portal aggregation', () => {
     const [job] = parseHtmlToJobs(`<a href="/articles/job">${org} Bihar Recruitment 2026</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
     expect(job).toMatchObject({ level: 'national', state: 'All India' });
   });
+  it.each(['IIT', 'NIT', 'IIIT'])('classifies %s posts by role while retaining national level', org => {
+    for (const role of ['Administrative Officer', 'Technical Assistant', 'Engineer', 'Non-Teaching']) {
+      const [job] = parseHtmlToJobs(`<a href="/articles/job">${org} Delhi ${role} Recruitment 2026</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
+      expect(job).toMatchObject({ category: 'State Govt', level: 'national', state: 'All India' });
+      expect(job.organization).toContain(org);
+    }
+    for (const role of ['Assistant Professor', 'Faculty', 'Lecturer']) {
+      const [job] = parseHtmlToJobs(`<a href="/articles/job">${org} Delhi ${role} Recruitment 2026</a>`, 'FreeJobAlert', 'https://www.freejobalert.com/');
+      expect(job).toMatchObject({ category: 'Teaching', level: 'national' });
+    }
+  });
+  it.each(['NTA', 'UGC', 'DSSSB', 'CTET', 'PGT'])('classifies %s teaching notices', keyword => {
+    const [job] = parseHtmlToJobs(`<a href="/notice">${keyword} Recruitment 2026</a>`, 'Generic', 'https://example.com/');
+    expect(job.category).toBe('Teaching');
+  });
   it.each(['Central Jail', 'Central Zone'])('keeps Bihar %s notices in the state', title => {
     const [job] = parseHtmlToJobs(`<a href="/articles/job">Bihar ${title} Recruitment 2026</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
     expect(job).toMatchObject({ level: 'state', state: 'Bihar' });
@@ -1319,7 +1334,7 @@ it.each([
   ['IBPS', 'Clerk', 'Banking', 'national', 'All India'],
   ['IOCL', 'Apprentice', 'PSU', 'national', 'All India'],
   ['CSIR CEERI', 'Technician', 'PSU', 'national', 'All India'],
-  ['IIIT Lucknow', 'Assistant', 'Teaching', 'national', 'All India'],
+  ['IIIT Lucknow', 'Assistant', 'State Govt', 'national', 'All India'],
   ['CURAJ', 'Assistant', 'Teaching', 'national', 'All India'],
   ['UPTET', 'Teacher', 'Teaching', 'state', 'Uttar Pradesh'],
   ['DM Khagaria', 'Assistant', 'State Govt', 'state', 'Bihar'],
