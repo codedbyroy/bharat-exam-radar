@@ -129,3 +129,23 @@ it('merges changes made while migration is in flight', async () => {
   resolveServer({ ok: true, json: async () => ['server', 'removed'] })
   expect(await migration).toEqual(['server', 'added'])
 })
+
+it('retains pruned bookmarked jobs and prefers fresh server versions', async () => {
+  const old = { id: 1, title: 'Old title', organization: 'Board', category: 'SSC' }
+  const fresh = { ...old, id: '1', title: 'Fresh title' }
+  const other = { id: 2, title: 'Other', organization: 'Board', category: 'SSC' }
+  await api.saveBookmark(old.id, old)
+  expect(api.mergeSavedJobs([other])).toEqual([other, old])
+  expect(api.mergeSavedJobs([fresh, other])).toEqual([fresh, other])
+  expect(api.mergeSavedJobs([])).toEqual([fresh])
+  await api.removeBookmark(1)
+  expect(api.mergeSavedJobs([])).toEqual([])
+})
+
+it('refreshes bookmarked snapshots from job details', async () => {
+  const job = { id: 'job-1', title: 'Saved', organization: 'Board', category: 'SSC' }
+  await api.saveBookmark(job.id, job)
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...job, title: 'Updated', level: 'national', summary: 'Details' }) }))
+  const detail = await api.jobDetail(job.id)
+  expect(api.mergeSavedJobs([])).toEqual([detail])
+})
