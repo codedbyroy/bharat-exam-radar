@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired } from './App'
+import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -92,4 +92,21 @@ it('counts active notices and applies the expired toggle', () => {
  expect(showUnexpired({ ...expired, status: 'admit_card' }, defaultFilters, now)).toBe(true)
  const html = renderToStaticMarkup(createElement(FilterSidebar, { filters: defaultFilters, setFilters: () => {}, clear: () => {}, hasCenters: false, hasDeadlines: false }))
  expect(html).toMatch(/Hide expired openings<\/span><input type="checkbox" checked=""/)
+})
+
+it('uses IST dates across browser timezones and at midnight', () => {
+ const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC', lastDate: '2026-12-06' }
+ const before = Date.parse('2026-12-06T18:29:59Z')
+ const after = Date.parse('2026-12-06T18:30:00Z')
+ expect(istToday(before)).toBe('2026-12-06')
+ expect(istToday(after)).toBe('2026-12-07')
+ expect(showUnexpired(job, defaultFilters, before)).toBe(true)
+ expect(showUnexpired(job, defaultFilters, after)).toBe(false)
+ expect(statusMatches(job, 'closing_soon', before)).toBe(true)
+ expect(statusMatches(job, 'closing_soon', after)).toBe(false)
+ const original = Intl.DateTimeFormat
+ vi.stubGlobal('Intl', { ...Intl, DateTimeFormat: function () { throw new RangeError('unsupported timezone') } })
+ expect(istToday(after)).toBe('2026-12-07')
+ vi.unstubAllGlobals()
+ expect(Intl.DateTimeFormat).toBe(original)
 })
