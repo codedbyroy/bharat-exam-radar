@@ -374,3 +374,20 @@ it('restores a pruned job bookmarked during the endpoint store update', async ()
   vi.mocked(store.updateStore).mockImplementation(async update => { update(state as any); return state as any })
  }
 })
+
+
+it('returns the existing job when enrichment throws', async () => {
+ const aggregator = await import('../services/aggregator.js')
+ const [job] = aggregator.parseHtmlToJobs('<a href="/articles/error">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
+ state.jobs = [job]
+ const error = new Error('upstream failure')
+ const spy = vi.spyOn(aggregator, 'enrichJobDetail').mockRejectedValue(error)
+ const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+ try {
+  const json = vi.fn(), next = vi.fn()
+  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
+  expect(json).toHaveBeenCalledWith(job)
+  expect(next).not.toHaveBeenCalled()
+  expect(log).toHaveBeenCalledWith('Job enrichment failed:', error)
+ } finally { spy.mockRestore(); log.mockRestore(); state.jobs = [] }
+})
