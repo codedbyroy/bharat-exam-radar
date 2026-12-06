@@ -117,6 +117,29 @@ it('preserves concurrent store changes during detail extraction', async () => {
  } finally { state.jobs=[]; vi.unstubAllGlobals() }
 })
 
+it('rejects stale detail extraction when stage-one facts change without a date change', async () => {
+ const { parseHtmlToJobs } = await import('../services/aggregator.js')
+ const [job] = parseHtmlToJobs('<a href="/articles/hash-race">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
+ job.stageOneHash = 'before'
+ state.jobs = [job]
+ let resolve!: (response: Response) => void
+ vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(r => { resolve = r })))
+ try {
+  const json=vi.fn(), next=vi.fn()
+  const pending=handlers.get('/api/jobs/:id')!({params:{id:job.id}}, {json}, next)
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+  state.jobs[0]={...job, title:'Updated stage-one title', stageOneHash:'after'}
+  resolve(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>'))
+  await pending
+  expect(next).not.toHaveBeenCalled()
+  expect(state.jobs[0]).toMatchObject({title:'Updated stage-one title', stageOneHash:'after'})
+  expect(state.jobs[0].enrichedAt).toBeUndefined()
+  expect(state.jobs[0].lastDate).toBe(job.lastDate)
+  expect(state.jobs[0].importantDates).toEqual(job.importantDates)
+  expect(json.mock.lastCall?.[0]).toEqual(state.jobs[0])
+ } finally { state.jobs=[]; vi.unstubAllGlobals() }
+})
+
 it('persists enriched arrays after separate store reads', async () => {
  const { parseHtmlToJobs } = await import('../services/aggregator.js')
  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
