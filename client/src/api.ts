@@ -45,6 +45,27 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
 const bookmarkPendingKey = `${bookmarksKey}:pending`
 type BookmarkChanges = Record<string, { id: string | number; saved: boolean }>
 let bookmarkLockTail: Promise<void> = Promise.resolve()
+const bookmarkLeaseKey = `${bookmarksKey}:lease`
+const withBookmarkLease = async <T>(action: () => T | Promise<T>): Promise<T> => {
+  const owner = `${Date.now()}-${Math.random()}-${Math.random()}`
+  const deadline = Date.now() + 5000
+  while (Date.now() < deadline) {
+    const lease = readLocal<{ owner: string; expires: number } | null>(bookmarkLeaseKey, null)
+    if (!lease || lease.expires <= Date.now()) {
+      localStorage.setItem(bookmarkLeaseKey, JSON.stringify({ owner, expires: Date.now() + 2000 }))
+      await new Promise(resolve => setTimeout(resolve, 20))
+      const acquired = readLocal<{ owner: string; expires: number } | null>(bookmarkLeaseKey, null)
+      if (acquired?.owner === owner && acquired.expires > Date.now()) {
+        try { return await action() }
+        finally {
+          if (readLocal<{ owner: string } | null>(bookmarkLeaseKey, null)?.owner === owner) removeLocal(bookmarkLeaseKey)
+        }
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  throw new Error('Timed out acquiring bookmark lock')
+}
 const withBookmarkLock = async <T>(action: () => T | Promise<T>): Promise<T> => {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
     const result = await navigator.locks.request('bharat_exam_radar_bookmarks', async () => {
@@ -54,7 +75,7 @@ const withBookmarkLock = async <T>(action: () => T | Promise<T>): Promise<T> => 
     if (!result.ok) throw result.error
     return result.value
   }
-  const result = bookmarkLockTail.then(action)
+  const result = bookmarkLockTail.then(() => withBookmarkLease(action))
   bookmarkLockTail = result.then(() => {}).catch(() => {})
   return result
 }
@@ -87,14 +108,17 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
         if (!(error instanceof UnsupportedEndpointError)) return readLocal(bookmarksKey, [])
         server = []
       }
-      return withBookmarkLock(() => {
+      try { return await withBookmarkLock(() => {
         if (hasLocal(bookmarksKey) && !hasLocal(bookmarkPendingKey)) return readLocal(bookmarksKey, [])
         const changes = readLocal<BookmarkChanges>(bookmarkPendingKey, {})
         const merged = server.filter(id => changes[String(id)]?.saved !== false)
         for (const change of Object.values(changes)) if (change.saved && !merged.some(id => String(id) === String(change.id))) merged.push(change.id)
         if (writeLocal(bookmarksKey, merged)) removeLocal(bookmarkPendingKey)
         return merged
-      })
+      }) } catch (error) {
+        if (error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'SecurityError')) return server
+        throw error
+      }
     })()
     migrations.set(bookmarksKey, pending)
     void pending.finally(() => migrations.delete(bookmarksKey)).catch(() => {})

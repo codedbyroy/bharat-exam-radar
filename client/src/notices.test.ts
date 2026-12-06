@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { api } from './api'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { eligibilityMatches, explicitEligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs } from './App'
+import { eligibilityMatches, badgeEligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs } from './App'
 import { JobCard } from './components/JobCard'
 import { JobDetailModal, destinationLabel, loadCurrentDetail } from './components/JobDetailModal'
 import { SyncStatusBar } from './components/SyncStatusBar'
@@ -21,9 +21,11 @@ describe('notice presentation', () => {
   const eligible = { ...job, qualification: ['Graduate'], minAge: 18, maxAge: 30 }
   const render = (eligibilityMatch: boolean) => renderToStaticMarkup(createElement(JobCard, { job: eligible, eligibilityMatch, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
   expect(render(false)).not.toContain('Eligibility match')
-  expect(render(explicitEligibilityMatches(eligible, 'Graduate', 25))).toContain('Eligibility match')
-  expect(render(explicitEligibilityMatches(eligible, 'Graduate', 35))).not.toContain('Eligibility match')
-  expect(explicitEligibilityMatches(job, 'Graduate', '')).toBe(false)
+  expect(render(badgeEligibilityMatches(eligible, 'Graduate', 25))).toContain('Eligibility match')
+  expect(render(badgeEligibilityMatches(eligible, 'Graduate', 35))).not.toContain('Eligibility match')
+  expect(render(badgeEligibilityMatches(eligible, 'Graduate', ''))).not.toContain('Eligibility match')
+  expect(render(badgeEligibilityMatches(eligible, '', 25))).not.toContain('Eligibility match')
+  expect(badgeEligibilityMatches(job, 'Graduate', '')).toBe(false)
  })
  it('hides missing details and displays distinct link actions', () => {
   const card = renderToStaticMarkup(createElement(JobCard, { job, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
