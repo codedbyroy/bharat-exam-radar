@@ -236,6 +236,29 @@ it.each(['open throws', 'open fails', 'transaction fails', 'transaction aborts']
   expect(values).toEqual(before)
 })
 
+it.each(['open fails', 'transaction aborts'])('returns jobs without storage writes when IndexedDB %s', async condition => {
+  vi.stubGlobal('navigator', {})
+  const jobs = [{ id: 'existing', title: 'Listing', organization: 'Board', category: 'SSC' }]
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify(['existing']))
+  const before = new Map(values)
+  const setItem = vi.fn(storage.setItem)
+  vi.stubGlobal('localStorage', { ...storage, get length() { return values.size }, setItem })
+  if (condition === 'open fails') vi.stubGlobal('indexedDB', { open: () => {
+    const request = { onerror: () => {}, error: new Error('open failed') }
+    queueMicrotask(() => request.onerror())
+    return request
+  } })
+  else vi.stubGlobal('indexedDB', { open: () => {
+    const tx = { onabort: () => {}, objectStore: () => ({ get: () => ({}) }) }
+    const request = { result: { transaction: () => { queueMicrotask(() => tx.onabort()); return tx }, close: () => {} }, onsuccess: () => {} }
+    queueMicrotask(() => request.onsuccess())
+    return request
+  } })
+  expect(await api.mergeSavedJobs(jobs)).toEqual(jobs)
+  expect(setItem).not.toHaveBeenCalled()
+  expect(values).toEqual(before)
+})
+
 it.each(['error', 'abort'])('rejects when transaction %s follows the action', async event => {
   vi.stubGlobal('navigator', {})
   values.set('bharat-exam-radar:bookmarks', '["existing"]')
