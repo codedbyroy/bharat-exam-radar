@@ -303,7 +303,7 @@ it.each([['BPSC', 'State PSC'], ['CSBC', 'Police'], ['UPSC Latest', 'UPSC']])('p
   expect(parseLatestTableRows(html, portal, 'https://example.com/')[0]).toMatchObject({ category });
 });
 
-it.each(['Start Date', 'Exam Date', 'Other'])('ignores dates under %s headers', header => {
+it.each(['Start Date', 'Exam Date', 'Other', 'Cut Off Date', 'Cut Off Window'])('ignores dates under %s headers', header => {
   const html = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>${header}</th><th>Other</th><th>Links</th></tr><tr><td>Board</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>01-01-2020</td><td>31-12-2099</td><td>Links</td></tr></table>`;
   const job = parseLatestTableRows(html)[0];
   expect(job).toMatchObject({ vacancies: 0, lastDate: '', qualification: [] });
@@ -404,7 +404,7 @@ it('extracts fee lists under an overview heading', async () => {
   vi.unstubAllGlobals();
 });
 
-it.each(['Application Deadline', 'Cut Off Window'])('extracts deadlines under %s headers', header => {
+it.each(['Application Deadline', 'Application Cut Off Window'])('extracts deadlines under %s headers', header => {
   const html = `<table><tr><th>Posted Date</th><th>Recruitment Board</th><th>Post Name</th><th>Qualification</th><th>${header}</th><th>Links</th></tr><tr><td>01-01-2099</td><td>SSC</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>Graduate</td><td>31-12-2099</td><td>Links</td></tr></table>`;
   expect(parseLatestTableRows(html)[0].lastDate).toBe('2099-12-31');
 });
