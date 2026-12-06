@@ -216,7 +216,9 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     job.shortName = job.organization;
     const dateIndex = headers.findIndex((header, i) => i !== boardIndex && i !== titleIndex && !/post(?:ed)?\s*date|start\s*date|exam\s*date/i.test(header) && /last\s*date|closing\s*(?:date|on)|deadline|end\s*date|due\s*date|apply(?:\s*online)?\s*by|cut[\s-]*off\s*(?:window|date)/i.test(header));
     const qualificationIndex = index(/qualification|eligibility/i, -1);
-    const vacancyIndex = headers.findIndex((header, i) => i !== titleIndex && i !== boardIndex && !/post(?:ed)?\s*date/i.test(header) && /vacanc|(?:no\.?\s*of\s*|total\s*)?posts?/i.test(header));
+    const eligibleVacancyHeader = (header: string, i: number) => i !== titleIndex && i !== boardIndex && !/\bdate\b|\bpost\s*code\b|\bpostal\s*address\b/i.test(header);
+    let vacancyIndex = headers.findIndex((header, i) => eligibleVacancyHeader(header, i) && /\b(?:total\s*|no\.?\s*of\s*)?vacanc(?:y|ies)\b|\bvacancy\s*details\b/i.test(header));
+    if (vacancyIndex < 0) vacancyIndex = headers.findIndex((header, i) => eligibleVacancyHeader(header, i) && !/\bpost\s*name\b/i.test(header) && (/^(?:no\.?\s*of\s*|total\s*)?posts?$/i.test(header) || /\b(?:no\.?\s*of|total)\s+posts?\b/i.test(header)));
     let qualification = '';
     if (headers.length) {
       job.lastDate = dateIndex >= 0 ? parseDate(values[dateIndex] || '') : '';
