@@ -294,7 +294,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   const preserve = (job: JobPosting) => bookmarks.includes(job.id) || changedDuringSync?.has(job.id) || (initialJobIds && !initialJobIds.has(job.id)) || (syncStartedAt > 0 && Date.parse(job.postedAt) >= syncStartedAt);
   const preserved = currentStoreJobs.filter(job => preserve(job) && !matchedIds.has(job.id));
   const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && (freshByUrl.has(job.sourceUrl) || freshJobs.some(fresh => jobKey(fresh) === jobKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))];
-  const priority = (job: JobPosting) => [Number(Boolean(job.enrichedAt)), Date.parse(job.dateModified ?? '') || 0, Date.parse(job.postedAt) || 0];
+  const priority = (job: JobPosting) => [Date.parse(job.dateModified ?? '') || 0, Number(Boolean(job.enrichedAt)), Date.parse(job.postedAt) || 0];
   const rankedFresh = [...freshJobs].sort((a, b) => {
     const left = priority(a), right = priority(b);
     return right[0] - left[0] || right[1] - left[1] || right[2] - left[2] || a.sourceUrl.localeCompare(b.sourceUrl);
