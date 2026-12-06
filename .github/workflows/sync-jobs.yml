@@ -1,0 +1,21 @@
+name: Sync jobs
+on:
+  schedule:
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/sync-cf.ts
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          SYNC_SECRET: ${{ secrets.SYNC_SECRET }}
