@@ -529,8 +529,8 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     const salaryLabel = /\bsalary\b|\bpay\s*(?:scale|band|level|matrix|grade|commission)\b|\b(?:basic|grade)\s*pay\b|^pay$|\bremuneration\b|\bstipend\b|\bemoluments?\b/i;
     const inferRowContext = (label: string, value = '', existingContext = '') => {
       if (/^(?:last|closing|end|start|begin|opening|exam(?:ination)?|admit\s*card|result|advertisement|release|apply|application)\b.*\bdate\b|\bdate\b.*\b(?:exam|apply|start|close|end)\b|\b(?:last|closing|end|start|exam)\s*date\b/i.test(label)) return 'Important Dates';
-      if (!salaryLabel.test(label) && !/\b(?:vacanc\w*|important dates|selection|eligibility|age limit|exam(?:ination)? cent(?:er|re)s?|document)\b/i.test(existingContext) && (
-        /\bfees?\b/i.test(label) || (
+      if (!salaryLabel.test(label) && (
+        /\bfees?\b/i.test(label) || (!/\b(?:vacanc\w*|important dates|selection|eligibility|age limit|exam(?:ination)? cent(?:er|re)s?|document)\b/i.test(existingContext) &&
           /\b(?:gen(?:eral)?|ur|obc|ews|sc(?:\/st)?|st|pwbd?|ph|female|ex[- ]servicemen|all\s*categor(?:y|ies))\b/i.test(label) &&
           (/application fee/i.test(existingContext) || ((!existingContext || /overview/i.test(existingContext)) && /(?:rs\.?|₹|\binr\b|\bnil\b|\bfree\b|exempt)/i.test(value)))
         )
@@ -580,18 +580,19 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
           listCells.each((_, cell) => {
             const cellHeading = text($(cell).find('strong, b, h2, h3, h4').not('li, li *').first());
             const rowLabel = associatedLabels.has(cell) ? cleanLabel(text(associatedLabels.get(cell))) : '';
+            const explicitRowContext = inferRowContext(rowLabel) || (/selection process|vacancy details/i.test(rowLabel) ? rowLabel : '');
             $(cell).find('ul li, ol li').each((_, li) => {
               const item = text(li);
               if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${rowLabel} ${cellHeading}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
               const [label, ...value] = item.split(/\s*:\s*/);
               if (value.length && value.join(': ').trim()) {
                 const itemValue = value.join(': ');
-                const existingContext = cellHeading || (fallbackSection ? '' : section);
-                addPair({ label, value: itemValue }, [cellHeading || section, inferRowContext(rowLabel, itemValue, existingContext), inferRowContext(label, itemValue, existingContext)].filter(Boolean).join(' '));
+                const existingContext = explicitRowContext || cellHeading || (fallbackSection ? '' : section);
+                addPair({ label, value: itemValue }, [explicitRowContext || cellHeading || section, inferRowContext(rowLabel, itemValue, existingContext), inferRowContext(label, itemValue, existingContext)].filter(Boolean).join(' '));
                 extracted = true;
               } else if (!value.length && rowLabel && item) {
-                const context = cellHeading || section;
-                addPair({ label: rowLabel, value: item }, `${context} ${inferRowContext(rowLabel, item, cellHeading || (fallbackSection ? '' : section))}`);
+                const context = explicitRowContext || cellHeading || section;
+                addPair({ label: rowLabel, value: item }, `${context} ${inferRowContext(rowLabel, item, explicitRowContext || cellHeading || (fallbackSection ? '' : section))}`);
                 extracted = true;
               }
             });
