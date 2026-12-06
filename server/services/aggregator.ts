@@ -221,7 +221,8 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     if (vacancyIndex < 0) vacancyIndex = headers.findIndex((header, i) => eligibleVacancyHeader(header, i) && !/\bpost\s*name\b/i.test(header) && (/^(?:no\.?\s*of\s*|total\s*)?posts?$/i.test(header) || /\b(?:no\.?\s*of|total)\s+posts?\b/i.test(header)));
     let qualification = '';
     if (headers.length) {
-      job.lastDate = dateIndex >= 0 ? parseDate(values[dateIndex] || '') : '';
+      const dates = dateIndex >= 0 ? [...(values[dateIndex] || '').matchAll(new RegExp(datePattern.source, 'gi'))].map(match => parseDate(match[0])).filter(Boolean) : [];
+      job.lastDate = dates.at(-1) || '';
       qualification = qualificationIndex >= 0 ? values[qualificationIndex] || '' : '';
       const vacancy = vacancyIndex >= 0 ? values[vacancyIndex]?.match(/^[\d,]+/)?.[0] : undefined;
       if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.replace(/,/g, ''));
@@ -548,6 +549,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       if ((/vacancy details/i.test(context) || /total vacanc/i.test(label)) && /^\s*[\d,]+\s*$/.test(value) && !/date|fee|category.wise vacancy details|page|advertisement|panel year|salary/i.test(label)) vacancyRows.push(pair);
       if (/application fee/i.test(context) && /\d|nil|free|exempt/i.test(value) && !/^\s*\d+\s*[-–]\s*\d+\s*$/.test(value) && !salaryLabel.test(label) && !/date|advertisement|advt|panel year|total vacanc|ctc|allowance|page/i.test(label)) feeRows.push(pair);
     };
+    const sectionKeywords = /important dates|vacancy details|application fee|selection process|how.*select|mode of selection|age limit|qualification|important links/i;
     $('table').each((_, table) => {
       let section = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first());
       let fallbackSection = !section;
@@ -558,7 +560,6 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         const cells = rowCells.filter(Boolean);
         if (!cells.length) return;
         const heading = cells.join(' ');
-        const sectionKeywords = /important dates|vacancy details|application fee|selection process|how.*select|mode of selection|age limit|qualification|important links/i;
         const headerRow = $(row).children('td').length === 0 && $(row).children('th').length > 0;
         if (headerRow && /\b(?:event|schedule)\b.*\bdate\b/i.test(heading)) { section = 'Important Dates'; fallbackSection = false; vacancyColumn = -1; }
         else if (headerRow && /\b(?:post|category)\b.*\bvacanc/i.test(heading)) { section = 'Vacancy Details'; fallbackSection = false; vacancyColumn = rowCells.findIndex(cell => /\bvacanc/i.test(cell)); }
@@ -579,6 +580,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
           const selectionItems: string[] = [];
           listCells.each((_, cell) => {
             const cellHeading = text($(cell).find('strong, b, h2, h3, h4').not('li, li *').first());
+            const effectiveCellHeading = sectionKeywords.test(cellHeading) ? cellHeading : '';
             const rowLabel = associatedLabels.has(cell) ? cleanLabel(text(associatedLabels.get(cell))) : '';
             const explicitRowContext = inferRowContext(rowLabel) || (/selection process|vacancy details/i.test(rowLabel) ? rowLabel : '');
             $(cell).find('ul li, ol li').each((_, li) => {
@@ -587,14 +589,14 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
               const [label, ...value] = item.split(/\s*:\s*/);
               if (value.length && value.join(': ').trim()) {
                 const itemValue = value.join(': ');
-                const existingContext = explicitRowContext || cellHeading || (fallbackSection ? '' : section);
+                const existingContext = explicitRowContext || effectiveCellHeading || (fallbackSection ? '' : section);
                 const inferredItemContext = inferRowContext(label, itemValue, existingContext);
-                addPair({ label, value: itemValue }, explicitRowContext || cellHeading || inferredItemContext || inferRowContext(rowLabel, itemValue, existingContext) || section);
+                addPair({ label, value: itemValue }, explicitRowContext || effectiveCellHeading || inferredItemContext || inferRowContext(rowLabel, itemValue, existingContext) || section);
                 extracted = true;
               } else if (!value.length && rowLabel && item) {
-                const context = explicitRowContext || cellHeading || section;
+                const context = explicitRowContext || effectiveCellHeading || section;
                 if (!/selection process|how.*select|mode of selection/i.test(rowLabel)) {
-                  addPair({ label: rowLabel, value: item }, explicitRowContext || cellHeading || inferRowContext(rowLabel, item, fallbackSection ? '' : section) || context);
+                  addPair({ label: rowLabel, value: item }, explicitRowContext || effectiveCellHeading || inferRowContext(rowLabel, item, fallbackSection ? '' : section) || context);
                 }
                 extracted = true;
               }
