@@ -79,27 +79,24 @@ const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
     let value: T
     let actionError: unknown
     let failed = false
-    let ran = false
     let settled = false
-    const finishFailure = () => {
+    const finishFailure = (err?: unknown) => {
       if (settled) return
       settled = true
       db.close()
-      if (!ran) reject(serializationError())
-      else if (failed) reject(actionError)
-      else resolve(value)
+      reject(failed ? actionError : (err ?? serializationError()))
     }
     try {
       const transaction = db.transaction('lock', 'readwrite')
       const request = transaction.objectStore('lock').get('bookmarks')
       request.onsuccess = () => {
         if (settled) return
-        try { ran = true; value = action() } catch (error) { failed = true; actionError = error; transaction.abort() }
+        try { value = action() } catch (error) { failed = true; actionError = error; transaction.abort() }
       }
-      request.onerror = finishFailure
+      request.onerror = () => finishFailure(request.error)
       transaction.oncomplete = () => { if (!settled) { settled = true; db.close(); resolve(value) } }
-      transaction.onabort = transaction.onerror = finishFailure
-    } catch { finishFailure() }
+      transaction.onabort = transaction.onerror = () => finishFailure(transaction.error)
+    } catch (error) { finishFailure(error) }
   })
 }
 const recordBookmarkChange = (id: string | number, saved: boolean, hadBookmarks: boolean) => {

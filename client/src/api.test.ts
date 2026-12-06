@@ -32,6 +32,22 @@ it.each(['unavailable', 'open throws', 'open fails', 'transaction fails', 'trans
   expect(values).toEqual(before)
 })
 
+it.each(['error', 'abort'])('rejects when transaction %s follows the action', async event => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', { open: () => {
+    const get = { onsuccess: () => {} }
+    const tx = { onerror: () => {}, onabort: () => {}, error: null, objectStore: () => ({ get: () => get }) }
+    const request = { result: { transaction: () => {
+      queueMicrotask(() => { get.onsuccess(); event === 'error' ? tx.onerror() : tx.onabort() })
+      return tx
+    }, close: () => {} }, onsuccess: () => {} }
+    queueMicrotask(() => request.onsuccess())
+    return request
+  } })
+  await expect(api.saveBookmark('new')).rejects.toThrow(/cannot be safely serialized/)
+  expect(values.get('bharat-exam-radar:bookmarks')).toContain('new')
+})
+
 it('migrates server data once and reads persisted values', async () => {
   const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => url.endsWith('/bookmarks') ? ['job-1'] : { homeState: 'Bihar', preferredCenters: ['Patna'], targetCategories: ['SSC'], age: 25, qualification: 'Graduate' } }))
   vi.stubGlobal('fetch', fetchMock)
