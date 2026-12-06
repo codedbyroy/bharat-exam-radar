@@ -47,7 +47,13 @@ type BookmarkChanges = Record<string, { id: string | number; saved: boolean }>
 let bookmarkLockTail: Promise<void> = Promise.resolve()
 const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-    return navigator.locks.request('bharat_exam_radar_bookmarks', action)
+    let actionError: unknown
+    let failed = false
+    const result = await navigator.locks.request('bharat_exam_radar_bookmarks', async () => {
+      try { return await action() } catch (error) { failed = true; actionError = error }
+    })
+    if (failed) throw actionError
+    return result as T
   }
   const queued = () => {
     const result = bookmarkLockTail.then(action)
