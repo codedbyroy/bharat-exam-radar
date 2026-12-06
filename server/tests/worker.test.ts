@@ -4,6 +4,23 @@ import { afterEach, expect, it, vi } from 'vitest';
 afterEach(() => vi.useRealTimers());
 import worker from '../../worker/index';
 
+it('preserves failed portal metadata and empty trending, while accepting successful updates', async () => {
+ const statements: { sql: string; values: unknown[] }[] = [];
+ const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ sql, values }) }), batch: async (items: typeof statements) => { statements.push(...items); } };
+ const sync = async (portalStatuses: object[], trending: object[]) => worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ jobs: [], portalStatuses, trending }) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
+ await sync([{ id: 'failed', status: 'error', lastSyncedAt: '', fetchedCount: 0 }, { id: 'good', status: 'ok', lastSyncedAt: '', fetchedCount: 0 }], []);
+ expect(statements.some(s => s.sql.startsWith('INSERT INTO meta'))).toBe(false);
+ const upserts = statements.filter(s => s.sql.startsWith('INSERT INTO portal_statuses')).map(({ sql, values }) => {
+  let index = 0;
+  return sql.replace(/\?/g, () => `'${String(values[index++]).replace(/'/g, "''")}'`);
+ });
+ const output = execFileSync('sqlite3', [':memory:'], { input: `CREATE TABLE portal_statuses (id TEXT PRIMARY KEY, data TEXT);\nINSERT INTO portal_statuses VALUES ('failed', '{"status":"ok","lastSyncedAt":"old","fetchedCount":9}'), ('good', '{"status":"error","lastSyncedAt":"old","fetchedCount":9}');\n${upserts.join(';\n')};\nSELECT id, json_extract(data, '$.status'), json_extract(data, '$.lastSyncedAt'), json_extract(data, '$.fetchedCount') FROM portal_statuses ORDER BY id;`, encoding: 'utf8' });
+ expect(output.trim().split('\n')).toEqual(['failed|error|old|9', 'good|ok||0']);
+ statements.length = 0;
+ await sync([{ id: 'free-job-alert-trending', status: 'ok' }], []);
+ expect(statements.some(s => s.sql.startsWith('INSERT INTO meta'))).toBe(true);
+});
+
 it('requires a configured bearer secret before accepting sync', async () => {
  const db = { prepare: vi.fn(), batch: vi.fn() };
  const env = { DB: db, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' };
