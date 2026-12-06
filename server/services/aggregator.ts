@@ -257,7 +257,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       job.lastDate = dateIndex >= 0 ? extractDeadlineFromCell(values[dateIndex] || '') : '';
       qualification = qualificationIndex >= 0 ? values[qualificationIndex] || '' : '';
       const vacancy = vacancyIndex >= 0 ? values[vacancyIndex]?.match(/^[\d,]+/)?.[0] : undefined;
-      if (vacancy && !job.vacancies && Number(vacancy.replace(/,/g, '')) <= 100000 && !/^20\d{2}$/.test(vacancy)) job.vacancies = Number(vacancy.replace(/,/g, ''));
+      if (vacancy && !job.vacancies && Number(vacancy.replace(/,/g, '')) <= 100000) job.vacancies = Number(vacancy.replace(/,/g, ''));
       const advt = values[advtIndex];
       if (advt && !parseDate(advt) && !/^(?:get details|click here|view|apply(?: online)?|links?|[-–—])$/i.test(advt)) job.advtNo = advt;
     } else {
