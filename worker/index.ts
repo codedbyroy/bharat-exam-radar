@@ -49,7 +49,7 @@ export default {
    const statements = [
     env.DB.prepare("DELETE FROM jobs WHERE last_date != '' AND last_date < date(?, '-30 days') AND status NOT IN ('result', 'admit_card', 'answer_key')").bind(today),
     ...retainedJobs.map(j => env.DB.prepare('INSERT INTO jobs (id, status, state, category, last_date, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, state=excluded.state, category=excluded.category, last_date=excluded.last_date, data=excluded.data').bind(j.id, j.status, j.state, j.category, j.lastDate, JSON.stringify(j))),
-    env.DB.prepare("UPDATE jobs SET status = CASE WHEN last_date < ? THEN 'expired' ELSE 'closing_soon' END, data = json_set(data, '$.status', CASE WHEN last_date < ? THEN 'expired' ELSE 'closing_soon' END) WHERE last_date != '' AND last_date <= date(?, '+7 days') AND status NOT IN ('result', 'admit_card', 'answer_key')").bind(today, today, today),
+    env.DB.prepare("UPDATE jobs SET status = CASE WHEN last_date < ? THEN 'expired' WHEN last_date <= date(?, '+7 days') THEN 'closing_soon' ELSE 'active' END, data = json_set(data, '$.status', CASE WHEN last_date < ? THEN 'expired' WHEN last_date <= date(?, '+7 days') THEN 'closing_soon' ELSE 'active' END) WHERE last_date != '' AND status NOT IN ('result', 'admit_card', 'answer_key')").bind(today, today, today, today),
     ...body.portalStatuses.map(p => env.DB.prepare('INSERT INTO portal_statuses (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(p.id, JSON.stringify(p))),
     ...(body.trending ? [env.DB.prepare("INSERT INTO meta (key, value) VALUES ('trending', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(body.trending))] : []),
    ];

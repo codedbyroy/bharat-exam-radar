@@ -30,7 +30,7 @@ it('retains missing listings and notices through 30 days after expiry', async ()
  vi.useFakeTimers();
  vi.setSystemTime(new Date('2026-12-05T20:00:00Z'));
  const job = (id: string, sourcePortal: string, lastDate = '') => ({ id, sourcePortal, lastDate, title: id, organization: 'Office', state: 'Bihar', category: 'Police', level: 'state', status: 'active', postedAt: '2025-01-01', qualification: [], examCenters: [], vacancies: 1 });
- const jobs = new Map([job('stale', 'Success'), job('failed', 'Failed'), job('expired', 'Failed', '2026-11-05'), job('boundary', 'Success', '2026-11-06'), job('recent', 'Success', '2026-12-05'), job('today', 'Success', '2026-12-06'), job('soon', 'Success', '2026-12-13'), job('later', 'Success', '2026-12-14'), job('updated', 'Success'), ...['result', 'admit_card', 'answer_key'].map(status => ({...job(`old-${status}`, 'Success', '2000-01-01'), status}))].map(j => [j.id, j]));
+ const jobs = new Map([job('stale', 'Success'), job('failed', 'Failed'), job('expired', 'Failed', '2026-11-05'), job('boundary', 'Success', '2026-11-06'), job('recent', 'Success', '2026-12-05'), job('today', 'Success', '2026-12-06'), job('soon', 'Success', '2026-12-13'), {...job('later', 'Success', '2026-12-14'), status: 'expired'}, job('updated', 'Success'), ...['result', 'admit_card', 'answer_key'].map(status => ({...job(`old-${status}`, 'Success', '2000-01-01'), status}))].map(j => [j.id, j]));
  const db = {
   prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ sql, values, all: async () => ({ results: [...jobs.values()].map(j => ({ data: JSON.stringify(j) })) }), first: async () => { const j = jobs.get(String(values[0])); return j ? { data: JSON.stringify(j) } : null; } }), all: vi.fn(), first: vi.fn() }),
   batch: async (statements: { sql: string; values: unknown[] }[]) => {
@@ -39,7 +39,7 @@ it('retains missing listings and notices through 30 days after expiry', async ()
     if (sql.startsWith('DELETE FROM jobs WHERE last_date')) for (const [id, j] of jobs) { if (j.lastDate && j.lastDate < '2026-11-06' && !['result', 'admit_card', 'answer_key'].includes(j.status)) jobs.delete(id); }
     else if (sql.startsWith('DELETE FROM jobs WHERE json_extract')) for (const [id, j] of jobs) { if (j.sourcePortal === values[0] && !JSON.parse(String(values[1])).includes(id)) jobs.delete(id); }
     else if (sql.startsWith('INSERT INTO jobs')) { const j = JSON.parse(String(values[5])); jobs.set(j.id, j); }
-    else if (sql.startsWith('UPDATE jobs SET status')) for (const j of jobs.values()) { if (j.lastDate && j.lastDate <= '2026-12-13' && !['result', 'admit_card', 'answer_key'].includes(j.status)) j.status = j.lastDate < String(values[0]) ? 'expired' : 'closing_soon'; }
+    else if (sql.startsWith('UPDATE jobs SET status')) for (const j of jobs.values()) { if (j.lastDate && !['result', 'admit_card', 'answer_key'].includes(j.status)) j.status = j.lastDate < String(values[0]) ? 'expired' : j.lastDate <= '2026-12-13' ? 'closing_soon' : 'active'; }
    }
   },
  };
