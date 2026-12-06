@@ -212,7 +212,7 @@ function qualificationsFromText(value: string): JobPosting['qualification'] {
     ['Post-Graduate', /\b(?:post[ -]?graduate|m\.?sc\.?|mba)\b/i],
     ['B.Tech', /\b(?:b\.?tech|bachelor of (?:engineering|technology))\b/i], ['Diploma', /\b(?:diploma|iti)\b/i],
   ];
-  return patterns.filter(([name, pattern]) => pattern.test(value) || (name === 'B.Tech' && /\bB\.E\b\.?|\bBE(?=\s*\/\s*B\.?Tech\b)/.test(value))).map(([name]) => name);
+  return patterns.filter(([name, pattern]) => pattern.test(value) || (name === 'B.Tech' && (/\bb\.e\b/i.test(value) || /\bBE\b/.test(value)))).map(([name]) => name);
 }
 
 export function parseLatestTableRows(html:string, portalName='FreeJobAlert', baseUrl='https://www.freejobalert.com/latest-notifications/'): JobPosting[] {
@@ -467,7 +467,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
           const modified = xml(item).find('updated, lastBuildDate').first().text();
           const description = cheerio.load(xml(item).find('description').first().text()).text().replace(/\s+/g, ' ').trim();
           const anchor = cheerio.load('<a></a>'); anchor('a').attr('href',link).text(title);
-          return parseHtmlToJobs(anchor.html(), portal.name, portal.url).map(job => {
+          return parseHtmlToJobs(anchor.html(), portal.name, portal.url, true).map(job => {
             Object.assign(job, {summary: description || job.summary, lastDate: deadline(description) || job.lastDate, dateModified: modified || undefined, postedAt: date && !isNaN(Date.parse(date)) ? new Date(date).toISOString() : new Date(Date.now() - index).toISOString()});
             updateStatus(job);
             return job;

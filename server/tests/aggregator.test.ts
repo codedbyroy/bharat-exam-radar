@@ -30,6 +30,10 @@ describe('portal aggregation', () => {
     const row = `<table><tr><td>01/12/2026</td><td>IPPB</td><td><a href="/articles/ippb">IPPB Recruitment 2026</a></td><td>Any Graduate, Post Graduate, M.Sc, B.Sc, B.E, ITI, CA, MBA, LLB, MBBS</td><td>ADV 42</td><td>31/12/2026</td><td>Get Details</td></tr></table>`;
     expect(parseLatestTableRows(row)[0]).toMatchObject({ postedAt: '2026-12-01T00:00:00.000Z', advtNo: 'ADV 42', qualification: ['Graduate', 'Post-Graduate', 'B.Tech', 'Diploma'] });
   });
+  it.each([['b.e', ['B.Tech']], ['BE', ['B.Tech']], ['must be eligible', []]])('recognizes engineering qualification in %s', (qualification, expected) => {
+    const row = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Vacancies</th><th>Qualification</th><th>Last Date</th></tr><tr><td>SSC</td><td><a href="/articles/ssc">SSC Recruitment</a></td><td>100</td><td>${qualification}</td><td>31/12/2099</td></tr></table>`;
+    expect(parseLatestTableRows(row)[0].qualification).toEqual(expected);
+  });
   it.each(['IPPB', 'AIIMS', 'IIT', 'BARC', 'HAL'])('classifies %s as national even in a state hub', org => {
     const [job] = parseHtmlToJobs(`<a href="/articles/job">${org} Bihar Recruitment 2026</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
     expect(job).toMatchObject({ level: 'national', state: 'All India' });
@@ -575,6 +579,18 @@ it('uses RSS descriptions for stage one summaries and deadlines', async () => {
   try {
     const result = await syncAllPortals();
     expect(result.jobs.find(job => job.sourceUrl === 'https://example.com/rss-clerk')).toMatchObject({summary:'Applications close. Last Date: 7 December 2099',lastDate:'2099-12-07'});
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('uses RSS description deadlines before filtering expired titles', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/feed/')) return new Response('<rss><channel><item><title>SSC Clerk Recruitment Last Date: 01/01/2020</title><link>https://example.com/rss-extended</link><description>Last Date: 31 December 2099</description></item><item><title>SSC Officer Recruitment Last Date: 01/01/2020</title><link>https://example.com/rss-expired</link><description>Last Date: 1 January 2021</description></item></channel></rss>');
+    throw new Error('offline');
+  }));
+  try {
+    const result = await syncAllPortals();
+    expect(result.jobs.find(job => job.sourceUrl === 'https://example.com/rss-extended')).toMatchObject({ lastDate: '2099-12-31', status: 'active' });
+    expect(result.jobs.find(job => job.sourceUrl === 'https://example.com/rss-expired')).toBeUndefined();
   } finally { vi.unstubAllGlobals(); }
 });
 
