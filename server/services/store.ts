@@ -6,7 +6,7 @@ import type { AspirantProfile, JobPosting, PortalStatus, TrendingItem } from '..
 export interface Store { jobs:JobPosting[]; bookmarks:string[]; profile:AspirantProfile; portalStatuses:PortalStatus[]; portalCache?:Record<string,JobPosting[]>; trending?:TrendingItem[] }
 export const storePath=()=>process.env.STORE_PATH || (process.env.VITEST ? path.join(os.tmpdir(),`bharat-exam-radar-vitest-${process.pid}-${process.env.VITEST_POOL_ID || '0'}.json`) : path.resolve('server/data/store.json'));
 const defaults=():Store=>({jobs:seedJobs.map(job => ({...job})),bookmarks:[],profile:{name:'',homeState:'',preferredCenters:[],targetCategories:[]},portalStatuses:[]});
-const leaked=(title?:string,url?:string)=>/2099|Unique Trending Recruitment/i.test(title || '') || /official\.gov\.in\/trending/i.test(url || '');
+const leaked=(title?:string,url?:string)=>title === 'SSC Clerk Recruitment 2099' || title === 'Unique Trending Recruitment 2027' || url === 'https://official.gov.in/trending';
 const canonicalUrl=(value?:string)=>{
  if (!value) return '';
  try { const url=new URL(value); url.hash=''; return `${url.host.toLowerCase()}${url.pathname.replace(/\/+$/,'')}${url.search}`; }
