@@ -258,6 +258,32 @@ it('parses five, six and seven cell tables with generic links', () => {
   }
 });
 
+it.each([
+  [['Board', 'Assistant Recruitment', '100', '31-12-2099', 'Get Details'], 100, undefined],
+  [['Board', 'Assistant Recruitment', 'Graduate', '100', '31-12-2099', 'Apply Online'], 100, undefined],
+  [['Board', 'General Counsellor - 2 Posts', 'Graduate', '8535', '31-12-2099'], 2, '8535'],
+  [['RCF', 'Technician Trainee - 56 Posts', 'Graduate', '15072026', '31-12-2099'], 56, '15072026'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '01/2026', '31-12-2099'], 0, '01/2026'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2026', '31-12-2099'], 0, '2026'],
+])('infers headerless columns in %j', (cells, vacancies, advtNo) => {
+  const html = `<table><tr>${cells.map((cell, i) => `<td>${i === 1 ? `<a href="/articles/job">${cell}</a>` : cell}</td>`).join('')}</tr></table>`;
+  const job = parseLatestTableRows(html)[0];
+  expect(job).toMatchObject({ vacancies, lastDate: '2099-12-31' });
+  expect(job.advtNo).toBe(advtNo);
+});
+
+it.each([['BPSC', 'State PSC'], ['CSBC', 'Police'], ['UPSC Latest', 'UPSC']])('preserves %s portal category', (portal, category) => {
+  const html = '<table><tr><td>Board</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>100</td><td>31-12-2099</td><td>Links</td></tr></table>';
+  expect(parseLatestTableRows(html, portal, 'https://example.com/')[0]).toMatchObject({ category });
+});
+
+it('does not infer data columns absent from table headers', () => {
+  const html = '<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Other</th><th>Other</th><th>Links</th></tr><tr><td>Board</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>100</td><td>31-12-2099</td><td>Links</td></tr></table>';
+  const job = parseLatestTableRows(html)[0];
+  expect(job).toMatchObject({ vacancies: 0, lastDate: '', qualification: [] });
+  expect(job.advtNo).toBeUndefined();
+});
+
 it('uses RSS descriptions for stage one summaries and deadlines', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
     if (String(input).endsWith('/feed/')) return new Response('<rss><channel><item><title>SSC Clerk Recruitment 2099</title><link>https://example.com/rss-clerk</link><description><![CDATA[<p>Applications close. Last Date: 7 December 2099</p>]]></description></item></channel></rss>');
