@@ -249,6 +249,14 @@ it('validates every enrichment redirect before fetching it', async () => {
   } finally { vi.unstubAllGlobals(); }
 });
 
+it('recomputes status when enrichment replaces an existing deadline', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = '<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>31/12/2099</td></tr></table>';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  const result = await enrichJobDetail({ ...job, lastDate: '2020-01-01', status: 'unverified' });
+  expect(result).toMatchObject({ lastDate: '2099-12-31', status: 'active' });
+});
+
 it('enriches article structured data, tables and official links', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   const page = `<script type="application/ld+json">{"@type":"JobPosting","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission"}}</script>
@@ -1629,4 +1637,17 @@ it('preserves stale undated jobs added or modified during sync', async () => {
     expect(result.jobs.find(job => job.id === 'modified')?.summary).toBe('Concurrent update');
     expect(result.jobs.map(job => job.id)).not.toContain('unchanged');
   } finally { release(); vi.unstubAllGlobals(); }
+});
+
+it('recomputes status after Stage-2 supplies a past deadline', async () => {
+  const bridge = await import('../services/llmBridge.js');
+  const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValueOnce({isNewJob: true, title: '', organization: '', level: 'national', state: '', category: 'SSC', summary: '', lastDate: '2020-12-02', qualification: [], minAge: 0, maxAge: 0, vacancies: 0, importantDates: [], vacancyBreakdown: [], fees: [], selectionProcess: []});
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  job.status = 'active';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html><body><main>Recruitment notice</main><aside>Unrelated vacancy</aside></body></html>')));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result).toMatchObject({ lastDate: '2020-12-02', status: 'unverified' });
+    expect(spy.mock.calls[0][0]).not.toContain('Unrelated vacancy');
+  } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
 });
