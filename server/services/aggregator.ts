@@ -154,7 +154,7 @@ function titleVacancies(title: string): number {
   return leading && /\b(?:posts?|vacanc(?:y|ies))\b/i.test(title) ? Number(leading.replace(/,/g, '')) : 0;
 }
 
-export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string): JobPosting[] {
+export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string, deferExpiry = false): JobPosting[] {
   const $ = cheerio.load(html);
   const jobs: JobPosting[] = [];
   const bihar = /^(?:FreeJobAlert Bihar|BPSC|BSSC|CSBC|BPSSC|BTSC|SHSB|BELTRON)$/i.test(portalName);
@@ -195,7 +195,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
       examCenters: examCentersForState(state), postingLocations: [], status: /\b(?:answer[\s_-]*keys?|admit[\s_-]*cards?|hall[\s_-]*tickets?|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
       sourcePortal: portalName, sourceUrl: url.href, summary: `${organization} published ${title}.${lastDate ? ` The application deadline is ${lastDate}.` : ''}`,  selectionProcess: [], postedAt: new Date(Date.now() - jobs.length).toISOString() });
     updateStatus(jobs[jobs.length - 1]);
-    if (expired(jobs[jobs.length - 1])) jobs.pop();
+    if (!deferExpiry && expired(jobs[jobs.length - 1])) jobs.pop();
   });
   const signal = (job: JobPosting) =>
     (/\b(?:recruitment|advertisements?|vacanc(?:y|ies)|posts?|forms?)\b/i.test(job.title) ? 4 : 0) +
@@ -236,7 +236,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     const advtIndex = index(/advt|advertisement/i, -1);
     const title = values[titleIndex] || anchor.text().trim();
     const markup = cheerio.load('<a></a>'); markup('a').attr('href',href).text(title.length < 12 ? `${values[boardIndex]} ${title} Recruitment` : title);
-    const job = parseHtmlToJobs(markup.html(),portalName,baseUrl)[0];
+    const job = parseHtmlToJobs(markup.html(),portalName,baseUrl,true)[0];
     if (!job) return;
     job.title = title;
     if (hasLeadingDate) job.postedAt = new Date(`${parseDate(values[0])}T00:00:00Z`).toISOString();
