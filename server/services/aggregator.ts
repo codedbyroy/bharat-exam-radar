@@ -2,6 +2,7 @@ import { deduplicateDates, parseFallbackDate } from './dateUtils.js';
 import { createHash } from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { readStore, updateStore } from './store.js';
+import { extractArticle } from './readability.js';
 import { extractWithFreeLlmBridge } from './llmBridge.js';
 import type { JobPosting, PortalStatus, ExamCategory, JobLevel, TrendingItem } from '../types.js';
 
@@ -631,7 +632,8 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       url = target;
     }
     if (!response.ok) return job;
-    const $ = cheerio.load(await response.text());
+    const html = await response.text();
+    const $ = cheerio.load(html);
     const enriched: JobPosting = { ...job, applyUrl: job.applyUrl === job.sourceUrl ? '' : job.applyUrl, notificationUrl: job.notificationUrl === job.sourceUrl ? '' : job.notificationUrl };
     let hadDeterministicSummary = false;
     const jobStructured: string[] = [];
@@ -834,10 +836,13 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     });
     let extractionCompleted = true;
     if (!hadDeterministicSummary || !enriched.lastDate || !enriched.qualification.length || (!enriched.applyUrl && !enriched.notificationUrl)) {
-      const externalLinks = $('a[href]').toArray().flatMap(el => { try { const u = new URL($(el).attr('href')!, url); return /^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname) && !/(^|\.)(whatsapp\.com|t\.me)$/i.test(u.hostname) ? [`${text(el)}: ${u.href}`] : []; } catch { return []; } }).slice(0,20).join(' ');
-      const sections = $('table').toArray().filter(el => !isIndexTable(el)).filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
-      const paragraphs = $('article p, main p').not('table p').toArray().filter(el => /eligib|qualif|age|last date|closing date|deadline|vacanc|posts?|overview|recruitment|application/i.test(`${text(el)} ${text($(el).prevAll('h1, h2, h3, h4').first())}`)).map(el => text(el)).join(' ');
-      const core = `${jobStructured.join(' ')} ${sections} ${externalLinks} ${paragraphs}`.replace(/\s+/g, ' ').slice(0, 3200);
+      let cleanArticle: { html: string; text: string };
+      try { cleanArticle = extractArticle(html); } catch { cleanArticle = { html: '', text: '' }; }
+      const article = cheerio.load(cleanArticle.html);
+      const externalLinks = article('a[href]').toArray().flatMap(el => { try { const u = new URL(article(el).attr('href')!, url); return /^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname) && !/(^|\.)(whatsapp\.com|t\.me)$/i.test(u.hostname) ? [`${text(el)}: ${u.href}`] : []; } catch { return []; } }).slice(0,20).join(' ');
+      const sections = article('table').toArray().filter(el => !isIndexTable(el)).filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
+      const paragraphs = article('p').not('table p').toArray().filter(el => /eligib|qualif|age|last date|closing date|deadline|vacanc|posts?|overview|recruitment|application/i.test(`${text(el)} ${text($(el).prevAll('h1, h2, h3, h4').first())}`)).map(el => text(el)).join(' ');
+      const core = `${jobStructured.join(' ')} ${sections} ${externalLinks} ${paragraphs} ${cleanArticle.text.trim() || $('body').text()}`.replace(/\s+/g, ' ').slice(0, 3200);
       const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined}, signal);
       extractionCompleted = extracted !== null;
       if (extracted) {
@@ -864,7 +869,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     }
     enriched.summary ||= `${enriched.organization} published ${enriched.title}.${enriched.lastDate ? ` The application deadline is ${enriched.lastDate}.` : ''}`;
     if (extractionCompleted) enriched.enrichedAt = new Date().toISOString();
-    updateStatus(enriched);
+    if (!job.lastDate && enriched.lastDate) updateStatus(enriched);
     return enriched;
   } catch { return job; }
 }
