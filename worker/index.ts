@@ -45,10 +45,11 @@ export default {
    if (!body || !Array.isArray(body.jobs) || !Array.isArray(body.portalStatuses) || (body.trending !== undefined && !Array.isArray(body.trending)) || body.jobs.some(j => !j || typeof j.id !== 'string' || !j.id || typeof j.status !== 'string' || typeof j.state !== 'string' || typeof j.category !== 'string' || typeof j.lastDate !== 'string' || !Array.isArray(j.qualification) || !Array.isArray(j.examCenters) || typeof j.title !== 'string' || typeof j.organization !== 'string' || typeof j.level !== 'string' || typeof j.postedAt !== 'string' || typeof j.vacancies !== 'number') || body.portalStatuses.some(p => !p || typeof p.id !== 'string' || !p.id)) return json({ error: 'Invalid sync payload' }, 400);
    const today = new Date().toISOString().slice(0, 10);
    const cutoff = new Date(`${today}T00:00:00Z`); cutoff.setUTCDate(cutoff.getUTCDate() - 30);
-   const retainedJobs = body.jobs.filter(j => j.status === 'result' || j.status === 'admit_card' || !j.lastDate || j.lastDate >= cutoff.toISOString().slice(0, 10));
+   const retainedJobs = body.jobs.filter(j => j.status === 'result' || j.status === 'admit_card' || j.status === 'answer_key' || !j.lastDate || j.lastDate >= cutoff.toISOString().slice(0, 10));
    const statements = [
-    env.DB.prepare("DELETE FROM jobs WHERE last_date != '' AND last_date < date(?, '-30 days') AND status NOT IN ('result', 'admit_card')").bind(today),
+    env.DB.prepare("DELETE FROM jobs WHERE last_date != '' AND last_date < date(?, '-30 days') AND status NOT IN ('result', 'admit_card', 'answer_key')").bind(today),
     ...retainedJobs.map(j => env.DB.prepare('INSERT INTO jobs (id, status, state, category, last_date, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, state=excluded.state, category=excluded.category, last_date=excluded.last_date, data=excluded.data').bind(j.id, j.status, j.state, j.category, j.lastDate, JSON.stringify(j))),
+    env.DB.prepare("UPDATE jobs SET status = CASE WHEN last_date < ? THEN 'expired' ELSE 'closing_soon' END, data = json_set(data, '$.status', CASE WHEN last_date < ? THEN 'expired' ELSE 'closing_soon' END) WHERE last_date != '' AND last_date <= date(?, '+7 days') AND status NOT IN ('result', 'admit_card', 'answer_key')").bind(today, today, today),
     ...body.portalStatuses.map(p => env.DB.prepare('INSERT INTO portal_statuses (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(p.id, JSON.stringify(p))),
     ...(body.trending ? [env.DB.prepare("INSERT INTO meta (key, value) VALUES ('trending', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(body.trending))] : []),
    ];
