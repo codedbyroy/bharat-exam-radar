@@ -12,7 +12,7 @@ it('reads existing bookmarks when locks and IndexedDB are unavailable', async ()
   vi.stubGlobal('indexedDB', undefined)
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ['server'] }))
   values.set('bharat-exam-radar:bookmarks', '["existing"]')
-  expect(await api.bookmarks()).toEqual(['existing'])
+  expect(await api.bookmarks()).toEqual(['server', 'existing'])
   expect(values.has('bharat-exam-radar:bookmarks:migrated')).toBe(false)
 })
 

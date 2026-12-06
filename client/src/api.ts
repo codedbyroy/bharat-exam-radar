@@ -54,6 +54,12 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
 const bookmarkPendingKey = `${bookmarksKey}:pending`
 const bookmarkMigratedKey = `${bookmarksKey}:migrated`
 type BookmarkChanges = Record<string, { id: string | number; saved: boolean }>
+const mergeBookmarkIds = (server: (string | number)[], local: (string | number)[], changes: BookmarkChanges) => {
+  const merged = server.filter(id => changes[String(id)]?.saved !== false)
+  for (const id of local) if (changes[String(id)]?.saved !== false && !merged.some(value => String(value) === String(id))) merged.push(id)
+  for (const change of Object.values(changes)) if (change.saved && !merged.some(id => String(id) === String(change.id))) merged.push(change.id)
+  return merged
+}
 const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
     let actionError: unknown
@@ -146,16 +152,11 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
       }
       try { return await withBookmarkLock(() => {
         if (readLocal<number>(bookmarkMigratedKey, 0) === 1) return readLocal(bookmarksKey, [])
-        const changes = readLocal<BookmarkChanges>(bookmarkPendingKey, {})
-        const merged = server.filter(id => changes[String(id)]?.saved !== false)
-        for (const id of readLocal<(string | number)[]>(bookmarksKey, [])) if (changes[String(id)]?.saved !== false && !merged.some(value => String(value) === String(id))) merged.push(id)
-        for (const change of Object.values(changes)) if (change.saved && !merged.some(id => String(id) === String(change.id))) merged.push(change.id)
+        const merged = mergeBookmarkIds(server, readLocal(bookmarksKey, []), readLocal(bookmarkPendingKey, {}))
         if (writeLocal(bookmarksKey, merged) && writeLocal(bookmarkMigratedKey, 1)) removeLocal(bookmarkPendingKey)
         return merged
-      }) } catch (error) {
-        if (hasLocal(bookmarksKey)) return readLocal(bookmarksKey, [])
-        if (error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'SecurityError')) return server
-        throw error
+      }) } catch {
+        return mergeBookmarkIds(server, readLocal(bookmarksKey, []), readLocal(bookmarkPendingKey, {}))
       }
     })()
     migrations.set(bookmarksKey, pending)
