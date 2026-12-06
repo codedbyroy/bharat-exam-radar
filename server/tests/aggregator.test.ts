@@ -239,14 +239,20 @@ it('enriches article structured data, tables and official links', async () => {
 });
 
 it('keeps deterministic article details when no LLM provider is configured', async () => {
+  const bridge = await import('../services/llmBridge.js');
+  const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValueOnce(null).mockResolvedValueOnce({isNewJob: true, title: '', organization: '', level: 'national', state: '', category: 'SSC', summary: 'LLM summary', lastDate: '', qualification: [], minAge: 0, maxAge: 0, vacancies: 0, importantDates: [], vacancyBreakdown: [], fees: [], selectionProcess: []});
   const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   const page = '<article><table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>31/12/2099</td></tr></table><p>Qualification: Graduate</p></article>';
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(page)));
   try {
     const result = await enrichJobDetail(job);
     expect(result).toMatchObject({ lastDate: '2099-12-31', qualification: ['Graduate'] });
-    expect(result.enrichedAt).toBeTruthy();
-  } finally { vi.unstubAllGlobals(); }
+    expect(result.enrichedAt).toBeUndefined();
+    const retried = await enrichJobDetail(result);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(retried).toMatchObject({ lastDate: '2099-12-31', qualification: ['Graduate'], summary: 'LLM summary' });
+    expect(retried.enrichedAt).toBeTruthy();
+  } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('keeps empty articles eligible for enrichment retry when no LLM is available', async () => {
