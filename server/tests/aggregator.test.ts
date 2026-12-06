@@ -264,7 +264,8 @@ it.each([
   [['Board', 'General Counsellor - 2 Posts', 'Graduate', '8535', '31-12-2099'], 2, '8535'],
   [['RCF', 'Technician Trainee - 56 Posts', 'Graduate', '15072026', '31-12-2099'], 56, '15072026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '01/2026', '31-12-2099'], 0, '01/2026'],
-  [['Board', 'Assistant Recruitment', 'Graduate', '2026', '31-12-2099'], 0, '2026'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2026', '31-12-2099'], 2026, undefined],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2025', '31-12-2099', 'Get Details'], 2025, undefined],
 ])('infers headerless columns in %j', (cells, vacancies, advtNo) => {
   const html = `<table><tr>${cells.map((cell, i) => `<td>${i === 1 ? `<a href="/articles/job">${cell}</a>` : cell}</td>`).join('')}</tr></table>`;
   const job = parseLatestTableRows(html)[0];
@@ -300,6 +301,16 @@ it('extracts mixed label and list rows alongside colon-separated lists', async (
   expect(result.lastDate).toBe('2099-12-31');
   expect(result.fees).toEqual([{ label: 'Application Fee', value: 'Rs. 100' }, { label: 'General', value: 'Rs. 200' }]);
   expect(result.selectionProcess).toEqual(['CBT', 'Interview']);
+  vi.unstubAllGlobals();
+});
+
+it('extracts colon-separated selection stages from a mixed table row', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/mixed">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = '<table><tr><td>Selection Process</td><td><ul><li>Stage 1: CBT</li><li>Stage 2: Interview</li></ul></td></tr></table>';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  expect((await enrichJobDetail(job)).selectionProcess).toEqual(['Stage 1: CBT', 'Stage 2: Interview']);
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><td>Selection Process</td><td><ul><li>Stage 1: CBT</li><li>Interview</li></ul></td></tr></table>')));
+  expect((await enrichJobDetail(job)).selectionProcess).toEqual(['Stage 1: CBT', 'Interview']);
   vi.unstubAllGlobals();
 });
 
