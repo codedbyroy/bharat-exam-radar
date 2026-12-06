@@ -699,8 +699,15 @@ it('deduplicates retained jobs and preserves newer concurrent enrichment', () =>
   const fresh = {...base, dateModified: 'same', enrichedAt: '2026-12-06T11:00:00Z', vacancies: 10};
   const duplicate = {...base, id: 'duplicate', sourceUrl: 'https://example.com/b'};
   expect(mergeSyncedJobs([old, duplicate], [fresh])).toMatchObject([{id: 'stable', vacancies: 42, enrichedAt: old.enrichedAt}]);
-  expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}], Date.parse('2026-12-06T11:30:00Z'))[0]).toMatchObject({vacancies: 42, enrichedAt: old.enrichedAt});
+  expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}], Date.parse('2026-12-06T11:30:00Z'))[0]).toMatchObject({vacancies: 10, enrichedAt: fresh.enrichedAt});
   expect(mergeSyncedJobs([{...old, dateModified: undefined}], [{...fresh, dateModified: 'changed'}])[0]).toMatchObject({vacancies: 10, enrichedAt: fresh.enrichedAt});
+});
+
+it('keeps fresh stage-one fields when the hash changes during enrichment', () => {
+  const [base] = parseHtmlToJobs('<a href="https://example.com/a">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const old = {...base, stageOneHash: 'old', enrichedAt: '2026-12-06T12:00:00Z', lastDate: '2099-01-01', vacancies: 42};
+  const fresh = {...base, lastDate: '2099-12-31', vacancies: 10};
+  expect(mergeSyncedJobs([old], [fresh], Date.parse('2026-12-06T11:30:00Z'))[0]).toMatchObject({lastDate: fresh.lastDate, vacancies: 10});
 });
 
 it('deduplicates a concurrently updated job against a matching fresh job', () => {
@@ -1038,7 +1045,7 @@ it('refreshes changed feed deadlines and vacancies without dateModified', () => 
   expect(mergeSyncedJobs([{...old, stageOneHash: undefined, lastDate: '', vacancies: 0}], [{...base, lastDate: '2099-11-30', vacancies: 10}])[0]).toMatchObject({lastDate: '2099-11-30', vacancies: 10, enrichedAt: undefined});
 });
 
-it('refreshes changed or stale stage-one fields without dateModified, unless concurrently enriched', () => {
+it('refreshes changed or stale stage-one fields without dateModified', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
   try {
@@ -1050,7 +1057,7 @@ it('refreshes changed or stale stage-one fields without dateModified, unless con
     const fresh = {...old, enrichedAt: undefined};
     expect(mergeSyncedJobs([{...old, enrichedAt: '2026-12-05T11:59:59Z'}], [fresh])[0].enrichedAt).toBeUndefined();
     expect(mergeSyncedJobs([{...old, enrichedAt: '2026-12-05T12:00:00Z'}], [fresh])[0].enrichedAt).toBe('2026-12-05T12:00:00Z');
-    expect(mergeSyncedJobs([old], [{...fresh, advtNo: 'NEW'}], Date.parse('2026-12-06T10:00:00Z'))[0]).toMatchObject({advtNo: 'OLD', enrichedAt: old.enrichedAt});
+    expect(mergeSyncedJobs([old], [{...fresh, advtNo: 'NEW'}], Date.parse('2026-12-06T10:00:00Z'))[0]).toMatchObject({advtNo: 'NEW', enrichedAt: undefined});
   } finally { vi.useRealTimers(); }
 });
 
@@ -1074,6 +1081,17 @@ it('replaces stage-one placeholder summaries with bridge summaries', async () =>
   try {
     expect(job.summary).toBeTruthy();
     expect((await enrichJobDetail(job)).summary).toBe('Detailed recruitment summary');
+  } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('keeps structured summaries when bridge fills missing fields', async () => {
+  const bridge = await import('../services/llmBridge.js');
+  const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValue({isNewJob: true, title: '', organization: '', level: 'national', state: '', category: 'SSC', summary: 'LLM summary', lastDate: '2099-12-31', qualification: [], minAge: 0, maxAge: 0, vacancies: 0, importantDates: [], vacancyBreakdown: [], fees: [], selectionProcess: []});
+  const [job] = parseHtmlToJobs('<a href="/articles/summary">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<script type="application/ld+json">{"@type":"JobPosting","description":"Source summary"}</script>')));
+  try {
+    expect(await enrichJobDetail(job)).toMatchObject({summary: 'Source summary', lastDate: '2099-12-31'});
+    expect(spy).toHaveBeenCalled();
   } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
 });
 
