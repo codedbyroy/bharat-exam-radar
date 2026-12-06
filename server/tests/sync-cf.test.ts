@@ -9,10 +9,27 @@ vi.mock('../services/aggregator.js', async (importOriginal) => ({
   ], trending: [] })),
   enrichPendingJobs: vi.fn(),
 }));
-vi.mock('../services/store.js', () => ({ readStore: vi.fn(async () => ({ jobs: [] })) }));
-import { readStore } from '../services/store.js';
+vi.mock('../services/store.js', () => ({ readStore: vi.fn(async () => ({ jobs: [] })), updateStore: vi.fn(async (fn) => fn({ jobs: [] })) }));
+import { readStore, updateStore } from '../services/store.js';
+import { enrichPendingJobs, syncAllPortals } from '../services/aggregator.js';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
+
+it('fetches Worker state and seeds jobs before syncing and enriching', async () => {
+  vi.stubEnv('WORKER_URL', 'https://worker.example');
+  vi.stubEnv('SYNC_SECRET', 'secret');
+  const existing = { id: 'one', enrichedAt: '2026-01-02', stageOneHash: 'same' };
+  const local = { id: 'local' };
+  const seeded = { jobs: [local] };
+  vi.mocked(updateStore).mockImplementationOnce(async fn => { fn(seeded as never); return seeded as never; });
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify([existing]))).mockResolvedValueOnce(new Response('{}')).mockResolvedValueOnce(new Response('ok'));
+  vi.stubGlobal('fetch', fetchMock);
+  await import('../../scripts/sync-cf.js');
+  expect(seeded.jobs).toEqual([existing, local]);
+  expect(fetchMock.mock.invocationCallOrder[1]).toBeLessThan(vi.mocked(updateStore).mock.invocationCallOrder.at(-1)!);
+  expect(vi.mocked(updateStore).mock.invocationCallOrder.at(-1)!).toBeLessThan(vi.mocked(syncAllPortals).mock.invocationCallOrder.at(-1)!);
+  expect(vi.mocked(syncAllPortals).mock.invocationCallOrder.at(-1)!).toBeLessThan(vi.mocked(enrichPendingJobs).mock.invocationCallOrder.at(-1)!);
+});
 
 it('preserves failed portal metadata and trending from the Worker', async () => {
   vi.stubEnv('WORKER_URL', 'https://worker.example');
@@ -62,6 +79,7 @@ it('does not upload when existing jobs cannot be fetched', async () => {
   vi.stubGlobal('fetch', fetchMock);
   await expect(import('../../scripts/sync-cf.js')).rejects.toThrow('Worker jobs fetch failed: 503');
   expect(fetchMock).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(syncAllPortals).mock.invocationCallOrder.at(-1) ?? 0).toBeLessThan(fetchMock.mock.invocationCallOrder[0]);
 });
 
 it('restores enrichment only when both hashes match, including missing hashes', async () => {
