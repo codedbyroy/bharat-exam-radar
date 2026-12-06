@@ -116,6 +116,10 @@ export function cleanTitle(value: string): string {
   return title;
 }
 
+function examCentersForState(state: string): string[] {
+  return ({'All India':['Delhi NCR','Patna','Lucknow','Jaipur','Mumbai','Bengaluru','Chennai','Kolkata','Hyderabad','Bhopal','Chandigarh','Guwahati'],Bihar:['Patna','Gaya','Muzaffarpur'],'Uttar Pradesh':['Lucknow','Prayagraj','Kanpur'],Maharashtra:['Mumbai','Pune','Nagpur'],Rajasthan:['Jaipur','Jodhpur'],Delhi:['Delhi NCR'],'Madhya Pradesh':['Bhopal','Indore']} as Record<string,string[]>)[state] ?? [];
+}
+
 export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string): JobPosting[] {
   const $ = cheerio.load(html);
   const jobs: JobPosting[] = [];
@@ -155,7 +159,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
-      examCenters: ({'All India':['Delhi NCR','Patna','Lucknow','Jaipur','Mumbai','Bengaluru','Chennai','Kolkata','Hyderabad','Bhopal','Chandigarh','Guwahati'],Bihar:['Patna','Gaya','Muzaffarpur'],'Uttar Pradesh':['Lucknow','Prayagraj','Kanpur'],Maharashtra:['Mumbai','Pune','Nagpur'],Rajasthan:['Jaipur','Jodhpur'],Delhi:['Delhi NCR'],'Madhya Pradesh':['Bhopal','Indore']} as Record<string,string[]>)[state] ?? [], postingLocations: [], status: /\b(?:answer[\s_-]*keys?|admit[\s_-]*cards?|hall[\s_-]*tickets?|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
+      examCenters: examCentersForState(state), postingLocations: [], status: /\b(?:answer[\s_-]*keys?|admit[\s_-]*cards?|hall[\s_-]*tickets?|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
       sourcePortal: portalName, sourceUrl: url.href, summary: `${organization} published ${title}.${lastDate ? ` The application deadline is ${lastDate}.` : ''}`,  selectionProcess: [], postedAt: new Date(Date.now() - jobs.length).toISOString() });
     updateStatus(jobs[jobs.length - 1]);
     if (expired(jobs[jobs.length - 1])) jobs.pop();
@@ -208,10 +212,11 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     job.category = categories.find(([pattern]) => pattern.test(classification))?.[1] ?? job.category;
     if (nationalPattern.test(classification)) { job.level = 'national'; job.state = 'All India'; }
     else { const state = states.find(([pattern]) => pattern.test(classification))?.[1]; if (state) { job.level = 'state'; job.state = state; } }
+    job.examCenters = examCentersForState(job.state);
     job.shortName = job.organization;
     const dateIndex = index(/last date|closing date/i, -1);
     const qualificationIndex = index(/qualification|eligibility/i, -1);
-    const vacancyIndex = index(/vacanc|(?:no\.?\s*of\s*)?posts/i, -1);
+    const vacancyIndex = headers.findIndex((header, i) => i !== titleIndex && i !== boardIndex && /^(?:total\s*)?(?:vacanc(?:y|ies)|(?:no\.?\s*of\s*)?posts?|total\s*posts?)$/i.test(header));
     let qualification = '';
     if (headers.length) {
       job.lastDate = dateIndex >= 0 ? parseDate(values[dateIndex] || '') : '';
@@ -527,8 +532,21 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         const cells = $(row).children('th,td').toArray().map(text).filter(Boolean);
         if (!cells.length) return;
         const heading = cells.join(' ');
-        if (cells.length === 1 && /important dates|vacancy details|application fee|selection process|how.*select|mode of selection|age limit|qualification|important links/i.test(heading)) {
-          section = heading;
+        const sectionKeywords = /important dates|vacancy details|application fee|selection process|how.*select|mode of selection|age limit|qualification|important links/i;
+        const headerRow = $(row).children('td').length === 0 && $(row).children('th').length > 0;
+        if ((cells.length === 1 || headerRow) && sectionKeywords.test(heading)) section = heading;
+        else if (headerRow && /\b(?:event|schedule)\b.*\bdate\b/i.test(heading)) section = 'Important Dates';
+        else if (headerRow && /\b(?:post|category)\b.*\bvacanc/i.test(heading)) section = 'Vacancy Details';
+        const listCells = $(row).children('td').filter((_, cell) => $(cell).find('ul li, ol li').length > 0);
+        if (cells.length > 1 && listCells.length) {
+          listCells.each((_, cell) => {
+            const cellHeading = text($(cell).find('strong, h2, h3, h4').first());
+            $(cell).find('ul li, ol li').each((_, li) => {
+              const [label, ...value] = text(li).split(/\s*:\s*/);
+              addPair({ label, value: value.join(': ') }, cellHeading || section);
+            });
+          });
+          return;
         }
         const context = section;
         const pairs = cells.length >= 2 ? [{ label: cells[0], value: cells.slice(1).join(' ') }] : $(row).find('li').toArray().map(li => {

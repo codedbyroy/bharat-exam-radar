@@ -985,3 +985,32 @@ it('extracts figure sections without TOC or metadata noise', async () => {
     expect(result.selectionProcess).toEqual(['Written exam']);
   } finally { vi.unstubAllGlobals(); }
 });
+
+it.each([
+  ['Posts', 'Other', 'Assistant Recruitment', 0],
+  ['Post Name', 'Vacancies', 'Assistant Recruitment', 123],
+  ['Title', 'Posts', 'Assistant Recruitment', 123],
+])('keeps title and vacancy columns separate: %s / %s', (titleHeader, countHeader, title, vacancies) => {
+  const html = `<table><tr><th>Recruitment Board</th><th>${titleHeader}</th><th>${countHeader}</th><th>Other</th><th>Links</th></tr><tr><td>Board</td><td><a href="/articles/job">${title}</a></td><td>123</td><td>-</td><td>Links</td></tr></table>`;
+  expect(parseLatestTableRows(html)[0]).toMatchObject({ title, vacancies });
+});
+
+it.each([
+  ['BPSC', 'FreeJobAlert', 'Bihar', ['Patna', 'Gaya', 'Muzaffarpur']],
+  ['UPSC', 'FreeJobAlert Bihar', 'All India', ['Delhi NCR', 'Patna', 'Lucknow', 'Jaipur', 'Mumbai', 'Bengaluru', 'Chennai', 'Kolkata', 'Hyderabad', 'Bhopal', 'Chandigarh', 'Guwahati']],
+])('updates centers after classifying %s', (board, portal, state, examCenters) => {
+  const html = `<table><tr><td>${board}</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>-</td><td>-</td><td>Links</td></tr></table>`;
+  expect(parseLatestTableRows(html, portal)[0]).toMatchObject({ state, examCenters });
+});
+
+it('extracts table header and side-by-side list sections without overview leakage', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">Assistant Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `<table><tr><th>Overview</th></tr><tr><td>Application Fee</td><td>Rs. 850</td></tr><tr><th>Event</th><th>Date</th></tr><tr><td>Last Date</td><td>31-12-2099</td></tr><tr><th>Post</th><th>Vacancies</th></tr><tr><td>Assistant</td><td>42</td></tr></table><table><tr><td><strong>Important Dates</strong><ul><li>Start Date: 01-12-2099</li></ul></td><td><strong>Application Fee</strong><ul><li>General: Rs. 100</li></ul></td></tr></table>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result.importantDates).toEqual([{label:'Last Date', date:'2099-12-31'}, {label:'Start Date', date:'2099-12-01'}]);
+    expect(result.fees).toEqual([{label:'General', value:'Rs. 100'}]);
+    expect(result.vacancyBreakdown).toEqual([{label:'Assistant', value:'42'}]);
+  } finally { vi.unstubAllGlobals(); }
+});
