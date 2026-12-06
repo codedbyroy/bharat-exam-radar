@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import MiniSearch from 'minisearch';
 import { computeMatchScore, filterJobs, getFacets } from '../services/filterEngine.js';
 import type { AspirantProfile, JobPosting } from '../types.js';
 
@@ -73,4 +74,16 @@ it('finds fuzzy and prefix text matches', () => {
   const entry = {...jobs[0], title: 'Recruitment Officer'};
   expect(filterJobs([entry], {q:'recrutment'})).toHaveLength(1);
   expect(filterJobs([entry], {q:'recruit'})).toHaveLength(1);
+});
+
+it('reuses the search index for the same jobs array and indexes new arrays', () => {
+  const addAll = vi.spyOn(MiniSearch.prototype, 'addAll');
+  try {
+    const first = [{...base, title: 'Recruitment Officer'}];
+    expect(filterJobs(first, {q: 'recrutment'})).toHaveLength(1);
+    expect(filterJobs(first, {q: 'officer'})).toHaveLength(1);
+    expect(addAll).toHaveBeenCalledTimes(1);
+    expect(filterJobs([{...base, title: 'Police Constable'}], {q: 'constable'})).toHaveLength(1);
+    expect(addAll).toHaveBeenCalledTimes(2);
+  } finally { addAll.mockRestore(); }
 });
