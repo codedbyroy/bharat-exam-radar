@@ -124,19 +124,24 @@ it('excludes closed, expired, result and admit card notices from closing soon', 
  })
 
 it('rejects initial load results after a newer sync', () => {
+ const committed = { current: 0 }
+ const initial = committed.current
  const generation = { current: 0 }
- const initial = generation.current
- expect(isCurrentLoad(initial, generation.current)).toBe(true)
- generation.current++
- expect(isCurrentLoad(initial, generation.current)).toBe(false)
+ generation.current++ // A failed sync starts but does not commit.
+ expect(isCurrentLoad(initial, committed.current)).toBe(true)
+ committed.current++ // A successful sync commits fresh jobs.
+ expect(isCurrentLoad(initial, committed.current)).toBe(false)
 })
 
 it('preserves matching enriched jobs when merging a sync snapshot', () => {
  const incoming: Job = { id: 1, title: 'Notice', organization: 'Board', category: 'SSC', dateModified: '2026-12-06' }
  const enriched: Job = { ...incoming, id: '1', enrichedAt: '2026-12-07', description: 'Details' }
- expect(mergeSyncJobs([incoming], [enriched])).toEqual([enriched])
- expect(mergeSyncJobs([{ ...incoming, dateModified: '2026-12-08' }], [enriched])).toEqual([{ ...incoming, dateModified: '2026-12-08' }])
- expect(mergeSyncJobs([{ ...incoming, enrichedAt: '2026-12-09' }], [enriched])).toEqual([{ ...incoming, enrichedAt: '2026-12-09' }])
- expect(mergeSyncJobs([{ ...incoming, id: 2 }], [enriched])).toEqual([{ ...incoming, id: 2 }])
- expect(mergeSyncJobs([], [enriched])).toEqual([])
+ const started = Date.parse('2026-12-06T12:00:00Z')
+ expect(mergeSyncJobs([{ ...incoming, dateModified: undefined }], [{ ...enriched, dateModified: undefined, enrichedAt: '2026-12-06' }], started)).toEqual([{ ...incoming, dateModified: undefined }])
+ expect(mergeSyncJobs([{ ...incoming, stageOneHash: 'new' }], [{ ...enriched, stageOneHash: 'old' }], started)).toEqual([{ ...incoming, stageOneHash: 'new' }])
+ expect(mergeSyncJobs([incoming], [enriched], started)).toEqual([enriched])
+ expect(mergeSyncJobs([{ ...incoming, dateModified: '2026-12-08' }], [enriched], started)).toEqual([{ ...incoming, dateModified: '2026-12-08' }])
+ expect(mergeSyncJobs([{ ...incoming, enrichedAt: '2026-12-09' }], [enriched], started)).toEqual([{ ...incoming, enrichedAt: '2026-12-09' }])
+ expect(mergeSyncJobs([{ ...incoming, id: 2 }], [enriched], started)).toEqual([{ ...incoming, id: 2 }])
+ expect(mergeSyncJobs([], [enriched], started)).toEqual([])
 })
