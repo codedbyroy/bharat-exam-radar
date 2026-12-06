@@ -87,6 +87,19 @@ it.each(['saveBookmark', 'removeBookmark', 'saveProfile'] as const)('rejects %s 
   await expect(result).rejects.toBe(error)
 })
 
+it.each(['saveBookmark', 'removeBookmark'] as const)('does not record pending %s when the primary write fails', async mutation => {
+  const pendingKey = 'bharat-exam-radar:bookmarks:pending'
+  const pending = JSON.stringify({ existing: { id: 'existing', saved: true } })
+  values.set(pendingKey, pending)
+  const error = new DOMException('Quota exceeded', 'QuotaExceededError')
+  vi.stubGlobal('localStorage', { ...storage, setItem: vi.fn((key: string, value: string) => {
+    if (key === 'bharat-exam-radar:bookmarks') throw error
+    storage.setItem(key, value)
+  }) })
+  await expect(api[mutation]('job-1')).rejects.toBe(error)
+  expect(values.get(pendingKey)).toBe(pending)
+})
+
 it('returns migrated data when storage writes fail', async () => {
   vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => url.endsWith('/bookmarks') ? ['job-1'] : { homeState: 'Bihar', preferredCenters: [], targetCategories: [] } })))
   vi.stubGlobal('localStorage', { ...storage, setItem: vi.fn(() => { throw new DOMException('Quota exceeded', 'QuotaExceededError') }) })
