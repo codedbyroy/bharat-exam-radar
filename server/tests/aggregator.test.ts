@@ -1545,15 +1545,20 @@ it('prunes expired and stale undated notices during sync while retaining bookmar
   await store.updateStore(saved => {
     saved.jobs = [
       {...base, id: 'expired', lastDate: '2020-01-01'},
-      {...base, id: 'stale', lastDate: '', postedAt: '2020-01-01'},
-      {...base, id: 'saved', lastDate: '', postedAt: '2020-01-01'},
+      {...base, id: 'stale', sourcePortal: 'FreeJobAlert RSS', lastDate: '', postedAt: '2020-01-01'},
+      {...base, id: 'saved', sourcePortal: 'FreeJobAlert RSS', title: 'Saved notice', sourceUrl: 'https://example.com/saved', lastDate: '', postedAt: '2020-01-01'},
+      {...base, id: 'failed', sourcePortal: 'Rojgar Result', title: 'Failed notice', sourceUrl: 'https://example.com/failed', lastDate: '', postedAt: '2020-01-01'},
     ];
     saved.bookmarks = ['saved'];
   });
-  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => {
+    if (url === 'https://www.freejobalert.com/feed/') return new Response('<rss><channel><item><title>New Recruitment 2099</title><link>https://example.com/new</link></item></channel></rss>');
+    throw new Error('offline');
+  }));
   try {
     const result = await syncAllPortals();
     expect(result.jobs.map(job => job.id)).toContain('saved');
+    expect(result.jobs.map(job => job.id)).toContain('failed');
     expect(result.jobs.map(job => job.id)).not.toContain('stale');
     expect(result.jobs.map(job => job.id)).not.toContain('expired');
   } finally { vi.unstubAllGlobals(); }
