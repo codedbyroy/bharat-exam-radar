@@ -263,7 +263,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   const currentUrls = new Set(jobs.map(job => job.sourceUrl));
   const merged = deduplicateJobs([...jobs, ...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl))]);
   const ids = new Set(merged.map(job => job.id));
-  return [...merged, ...currentStoreJobs.filter(job => bookmarks.includes(job.id) && !ids.has(job.id))];
+  return [...merged, ...currentStoreJobs.filter(job => bookmarks.includes(job.id) && !ids.has(job.id))].map(job => { const updated = {...job}; updateStatus(updated); return updated; });
 }
 
 export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
