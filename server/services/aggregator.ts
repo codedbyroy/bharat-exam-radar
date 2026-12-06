@@ -85,6 +85,12 @@ function extractDeadlineFromCell(raw: string): string {
     .map(match => ({ date: parseDate(match[0]), index: match.index, text: match[0] }))
     .filter(match => match.date);
   if (matches.length <= 1) return matches[0]?.date || '';
+  const revised = matches.filter(match => {
+    const prefix = raw.slice(0, match.index);
+    return /\b(?:extended|revised|postponed|reopened)\s+(?:to|till|until|upto|up\s+to)\s*[:(-]?\s*$/i.test(prefix)
+      || /\(\s*(?:now|revised)\s*[:(-]?\s*$/i.test(prefix);
+  });
+  if (revised.length) return revised[revised.length - 1].date;
   for (let i = 1; i < matches.length; i++) {
     const previous = matches[i - 1];
     if (/^\s*(?:to|till|until|upto|up to|-|–|—)\s*$/i.test(raw.slice(previous.index + previous.text.length, matches[i].index))) return matches[i].date;

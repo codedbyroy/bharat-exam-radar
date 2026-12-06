@@ -282,6 +282,11 @@ it.each(['Last Date', 'Application Deadline'])('extracts current and range deadl
   }
 });
 
+it.each(['30-11-2099 (extended to 31-12-2099)', '30-11-2099 (extended up to 31-12-2099)'])('uses the revised deadline from %s', value => {
+  const html = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Number of Posts</th><th>Last Date</th><th>Links</th></tr><tr><td>SSC</td><td><a href="/articles/job">Clerk Recruitment</a></td><td>123</td><td>${value}</td><td>Links</td></tr></table>`;
+  expect(parseLatestTableRows(html)[0]).toMatchObject({ lastDate: '2099-12-31' });
+});
+
 it.each([
   [['Recruitment Board', 'Post Name', 'Post Code', 'Postal Address', 'Vacancies', 'Last Date'], ['SSC', 'Clerk Recruitment', '123', '456 Main Street', '100', '31-12-2099']],
   [['Recruitment Board', 'Post Name', 'Post Code', 'Total Posts', 'Last Date'], ['SSC', 'Clerk Recruitment', '123', '200', '31-12-2099']],
