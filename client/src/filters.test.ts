@@ -1,10 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs } from './App'
+import { fuzzySearchMatch, istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
+
+it('matches typos and prefixes across searchable job fields', () => {
+ const job: Job = { id: '1', title: 'SSC Recruitment 2026', organization: 'Staff Selection Commission', category: 'Government', state: 'Bihar' }
+ expect(fuzzySearchMatch(job, 'recrutment')).toBe(true)
+ expect(fuzzySearchMatch(job, 'recrut')).toBe(true)
+ expect(fuzzySearchMatch(job, 'commision')).toBe(true)
+ expect(fuzzySearchMatch(job, 'goverment')).toBe(true)
+ expect(fuzzySearchMatch(job, 'bihar')).toBe(true)
+ expect(fuzzySearchMatch(job, 'railway')).toBe(false)
+ expect(fuzzySearchMatch(job, 'SSC Recruitment')).toBe(true)
+})
 
 describe('centre and deadline filters', () => {
   afterEach(() => vi.unstubAllGlobals())
