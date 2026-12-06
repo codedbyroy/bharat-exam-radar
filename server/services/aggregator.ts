@@ -117,6 +117,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
   const $ = cheerio.load(html);
   const jobs: JobPosting[] = [];
   const bihar = /^(?:FreeJobAlert Bihar|BPSC|BSSC|CSBC|BPSSC|BTSC|SHSB|BELTRON)$/i.test(portalName);
+  const newJobsOnly = /^FreeJobAlert RSS$/i.test(portalName) || (/^FreeJobAlert$/i.test(portalName) && /^\/(?:latest-notifications|feed)\/?$/i.test(new URL(baseUrl).pathname));
   const selector = /freejobalert/i.test(portalName) ? 'table a[href], article a[href], main a[href], a[href]' : /^(?:BPSC|BSSC|CSBC|BPSSC|BTSC|SHSB|BELTRON)$/i.test(portalName) ? 'table a[href], li a[href], p a[href], a[href]' : 'a[href]';
   $(selector).each((_, element) => {
     const rawTitle = $(element).text().replace(/\s+/g, ' ').trim();
@@ -128,10 +129,11 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     try { url = new URL(href, baseUrl); } catch { return; }
     if (!['http:', 'https:'].includes(url.protocol)) return;
     if ($(element).closest('nav, header, footer, [role="navigation"]').length) return;
-    if (/\b(?:corrigendum|tender|menu|navigation|contact|about us|results?|admit\s*cards?|answer\s*keys?|hall\s*tickets?)\b/i.test(title)) return;
+    if (/\b(?:corrigendum|tender|menu|navigation|contact|about us)\b/i.test(title)) return;
+    if (newJobsOnly && /\b(?:results?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title)) return;
     if (/^(?:sarkari result|exam pattern|interview results|latest notifications|govt jobs without exam|freejobalert\.com.*|all india govt jobs|(?:8th|10th|12th) pass govt jobs)$/i.test(title)) return;
     if (/^(?:\/|.*\/(?:sarkariresult|exam-pattern|interview-results|latest-notifications|government-jobs-without-exams|admit-card|syllabus|answer-key|cut-off)\/?)$/i.test(url.pathname)) return;
-    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?)\b/i.test(title) && !(/freejobalert/i.test(portalName) && /^\/articles\//i.test(url.pathname))) return;
+    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|results?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title) && !(/freejobalert/i.test(portalName) && /^\/articles\//i.test(url.pathname))) return;
     if (/^(?:admit\s*cards?\s*[|/]\s*results?|results?\s*[|/]\s*admit\s*cards?)$/i.test(title)) return;
     const categoryMatch = categories.find(([pattern]) => pattern.test(title));
     const portalCategory = /^(?:CSBC|BPSSC)$/i.test(portalName) ? categories.find(c => c[1] === 'Police')! : /^BPSC$/i.test(portalName) ? categories.find(c => c[1] === 'State PSC')! : /^BSSC$/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : /^(?:BTSC|SHSB|BELTRON)$/i.test(portalName) ? categories.find(c => c[1] === 'State Govt')! : /upsc/i.test(portalName) ? categories.find(c => c[1] === 'UPSC')! : /\bssc\b/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : undefined;
@@ -149,7 +151,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
-      examCenters: ({'All India':['Delhi NCR','Patna','Lucknow','Jaipur','Mumbai','Bengaluru','Chennai','Kolkata','Hyderabad','Bhopal','Chandigarh','Guwahati'],Bihar:['Patna','Gaya','Muzaffarpur'],'Uttar Pradesh':['Lucknow','Prayagraj','Kanpur'],Maharashtra:['Mumbai','Pune','Nagpur'],Rajasthan:['Jaipur','Jodhpur'],Delhi:['Delhi NCR'],'Madhya Pradesh':['Bhopal','Indore']} as Record<string,string[]>)[state] ?? [], postingLocations: [], status: /\b(?:answer key|admit card|hall ticket|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
+      examCenters: ({'All India':['Delhi NCR','Patna','Lucknow','Jaipur','Mumbai','Bengaluru','Chennai','Kolkata','Hyderabad','Bhopal','Chandigarh','Guwahati'],Bihar:['Patna','Gaya','Muzaffarpur'],'Uttar Pradesh':['Lucknow','Prayagraj','Kanpur'],Maharashtra:['Mumbai','Pune','Nagpur'],Rajasthan:['Jaipur','Jodhpur'],Delhi:['Delhi NCR'],'Madhya Pradesh':['Bhopal','Indore']} as Record<string,string[]>)[state] ?? [], postingLocations: [], status: /\b(?:answer[\s_-]*keys?|admit[\s_-]*cards?|hall[\s_-]*tickets?|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
       sourcePortal: portalName, sourceUrl: url.href, summary: `${organization} published ${title}.${lastDate ? ` The application deadline is ${lastDate}.` : ''}`,  selectionProcess: [], postedAt: new Date(Date.now() - jobs.length).toISOString() });
     updateStatus(jobs[jobs.length - 1]);
     if (expired(jobs[jobs.length - 1])) jobs.pop();
@@ -239,6 +241,13 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         const value = old[key];
         const fresh = job[key];
         if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (old.enrichedAt || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
+      }
+      if (!job.dateModified && old.enrichedAt) {
+        const deadlineChanged = Boolean(job.lastDate?.trim() && old.lastDate?.trim() && job.lastDate !== old.lastDate);
+        const vacanciesChanged = job.vacancies > 0 && old.vacancies > 0 && job.vacancies !== old.vacancies;
+        if (deadlineChanged) merged.lastDate = job.lastDate;
+        if (vacanciesChanged) merged.vacancies = job.vacancies;
+        if (deadlineChanged || vacanciesChanged) merged.enrichedAt = undefined;
       }
     }
     updateStatus(merged);
