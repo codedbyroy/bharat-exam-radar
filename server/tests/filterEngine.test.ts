@@ -97,3 +97,8 @@ it('refreshes search results after in-place mutations and reordering', () => {
  expect(filterJobs(entries, {q: 'recrutment'})).toHaveLength(0);
  expect(filterJobs(entries, {q: 'railwy'}).map(j => j.id)).toEqual(['1']);
 });
+
+it('retains syllabus notices with past deadlines when hiding expired jobs', () => {
+  const syllabus = {...base, status: 'syllabus' as const, lastDate: '2000-01-01'};
+  expect(filterJobs([syllabus], {hideExpired: true})).toEqual([syllabus]);
+});
