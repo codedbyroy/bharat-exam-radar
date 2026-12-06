@@ -237,7 +237,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       const titleHasVacancies = job.vacancies > 0;
       const vacancy = remaining.find(({ value, i }) => {
         if (/^[\d,]+\s*(?:posts?|vacancies)$/i.test(value)) return true;
-        if (/^\d{4}$/.test(value) && Number(value) >= 2020 && Number(value) <= new Date().getUTCFullYear() + 5) {
+        if (/^\d{4}$/.test(value) && Number(value) >= 2020 && Number(value) <= 2035) {
           const siblings = table.find('tr').toArray().filter(other => other !== row && $(other).closest('table')[0] === table[0]).map(other => {
             const siblingCells = $(other).children('td').toArray();
             return { value: $(siblingCells[i]).text().replace(/\s+/g, ' ').trim(), title: $(siblingCells[titleIndex]).text() };
@@ -551,16 +551,18 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     $('table').each((_, table) => {
       let section = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first());
       let fallbackSection = !section;
+      let vacancyColumn = -1;
       if (!section) section = text($(table).find('tr').first());
       $(table).find('tr').each((_, row) => {
-        const cells = $(row).children('th,td').toArray().map(text).filter(Boolean);
+        const rowCells = $(row).children('th,td').toArray().map(text);
+        const cells = rowCells.filter(Boolean);
         if (!cells.length) return;
         const heading = cells.join(' ');
         const sectionKeywords = /important dates|vacancy details|application fee|selection process|how.*select|mode of selection|age limit|qualification|important links/i;
         const headerRow = $(row).children('td').length === 0 && $(row).children('th').length > 0;
-        if ((cells.length === 1 || headerRow) && sectionKeywords.test(heading)) { section = heading; fallbackSection = false; }
-        else if (headerRow && /\b(?:event|schedule)\b.*\bdate\b/i.test(heading)) { section = 'Important Dates'; fallbackSection = false; }
-        else if (headerRow && /\b(?:post|category)\b.*\bvacanc/i.test(heading)) { section = 'Vacancy Details'; fallbackSection = false; }
+        if (headerRow && /\b(?:event|schedule)\b.*\bdate\b/i.test(heading)) { section = 'Important Dates'; fallbackSection = false; vacancyColumn = -1; }
+        else if (headerRow && /\b(?:post|category)\b.*\bvacanc/i.test(heading)) { section = 'Vacancy Details'; fallbackSection = false; vacancyColumn = rowCells.findIndex(cell => /\bvacanc/i.test(cell)); }
+        else if ((cells.length === 1 || headerRow) && sectionKeywords.test(heading)) { section = heading; fallbackSection = false; vacancyColumn = -1; }
         const listCells = $(row).children('td').filter((_, cell) => $(cell).find('ul li, ol li').length > 0);
         if (cells.length > 1 && listCells.length) {
           let extracted = false;
@@ -607,7 +609,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
           }
         }
         const context = section;
-        const pairs = cells.length >= 2 ? [{ label: cells[0], value: cells.slice(1).join(' ') }] : $(row).find('li').toArray().map(li => {
+        const pairs = cells.length >= 2 ? [{ label: cells[0], value: !headerRow && /vacancy details/i.test(context) && vacancyColumn > 0 ? rowCells[vacancyColumn] || '' : cells.slice(1).join(' ') }] : $(row).find('li').toArray().map(li => {
           const value = text(li); const parts = value.split(/\s*:\s*/); return { label: parts.shift() || '', value: parts.join(': ') };
         });
         for (const pair of pairs) addPair(pair, context);
