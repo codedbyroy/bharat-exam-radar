@@ -458,5 +458,31 @@ it('stops waiting for slow enrichment at the overall deadline', async () => {
     await vi.advanceTimersByTimeAsync(12000);
     await expect(sync).resolves.toBeDefined();
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/articles/budget-'))).toHaveLength(2);
+    const second = syncAllPortals();
+    await vi.advanceTimersByTimeAsync(12000);
+    await expect(second).resolves.toBeDefined();
+    const calls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/articles/budget-'));
+    expect(calls).toHaveLength(4);
+    expect(calls.slice(2).map(([url]) => String(url))).not.toEqual(expect.arrayContaining(calls.slice(0, 2).map(([url]) => String(url))));
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
+it('updates RSS deadline status and excludes old expired listings', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+  const store = await import('../services/store.js');
+  const saved = {jobs: [], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
+  const items = [['Active', '25/12/2026'], ['Closing', '10/12/2026'], ['Expired', '01/10/2026']].map(([name, date]) => `<item><title>${name} Recruitment 2099</title><link>https://example.com/rss-${name}</link><description>Last date: ${date}</description></item>`).join('');
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/feed/')) return new Response(`<rss><channel>${items}</channel></rss>`);
+    throw new Error('offline');
+  }));
+  try {
+    const result = await syncAllPortals();
+    expect(result.jobs.find(job => job.sourceUrl.endsWith('rss-Active'))?.status).toBe('active');
+    expect(result.jobs.find(job => job.sourceUrl.endsWith('rss-Closing'))?.status).toBe('closing_soon');
+    expect(result.jobs.find(job => job.sourceUrl.endsWith('rss-Expired'))).toBeUndefined();
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
 });
