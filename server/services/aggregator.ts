@@ -704,7 +704,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       return score;
     };
     const ranked = postings.map(item => ({ item, score: postingScore(item) })).sort((a, b) => b.score - a.score);
-    const selected = ranked.length === 1 || ranked[0]?.score > 0 ? ranked[0]?.item : undefined;
+    const selected = ranked[0]?.score > 0 ? ranked[0]?.item : undefined;
     if (selected) {
       const item = selected;
       jobStructured.push(JSON.stringify(item));
