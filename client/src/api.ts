@@ -105,12 +105,23 @@ const withBookmarkLock = async <T>(action: (fallback?: boolean) => T, snapshotId
     let failed = false
     let settled = false
     let ran = false
-    let previous: [string, string | null][] | undefined
+    let previous: Map<string, string | null> | undefined
+    const bookmarkKeys = () => {
+      const keys = new Set([bookmarksKey, bookmarkPendingKey, snapshotsKey, bookmarkMigratedKey, ...snapshotIds.flatMap(id => [snapshotItemKey(id), bookmarkOpPrefix + encodeURIComponent(String(id))])])
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i)
+        if (key?.startsWith(bookmarksKey)) keys.add(key)
+      }
+      return keys
+    }
     const finishFailure = (err?: unknown) => {
       if (settled) return
       settled = true
-      if (ran && previous) for (const [key, value] of previous) {
-        try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value) } catch { /* Storage may be unavailable. */ }
+      if (ran && previous) {
+        try { for (const key of bookmarkKeys()) if (!previous.has(key)) localStorage.removeItem(key) } catch { /* Storage may be unavailable. */ }
+        for (const [key, value] of previous) {
+          try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value) } catch { /* Storage may be unavailable. */ }
+        }
       }
       db.close()
       reject(failed ? actionError : (err ?? serializationError()))
@@ -120,7 +131,7 @@ const withBookmarkLock = async <T>(action: (fallback?: boolean) => T, snapshotId
       const request = transaction.objectStore('lock').get('bookmarks')
       request.onsuccess = () => {
         if (settled) return
-        try { previous = [bookmarksKey, bookmarkPendingKey, snapshotsKey, bookmarkMigratedKey, ...snapshotIds.map(snapshotItemKey)].map(key => [key, localStorage.getItem(key)]) } catch { /* Storage may be unavailable. */ }
+        try { previous = new Map([...bookmarkKeys()].map(key => [key, localStorage.getItem(key)])) } catch { /* Storage may be unavailable. */ }
         ran = true
         try { value = action() } catch (error) { failed = true; actionError = error; transaction.abort() }
       }
@@ -145,6 +156,9 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
   const previousPending = localStorage.getItem(bookmarkPendingKey)
   const opKey = bookmarkOpPrefix + encodeURIComponent(String(id))
   const previousOp = localStorage.getItem(opKey)
+  const itemKey = snapshotItemKey(id)
+  const previousItem = localStorage.getItem(itemKey)
+  const previousSnapshots = localStorage.getItem(snapshotsKey)
   let recorded = false
   let opRecorded = false
   try {
@@ -154,7 +168,15 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
       localStorage.setItem(opKey, JSON.stringify({ id, saved, ts: Date.now() }))
       opRecorded = true
     }
-    if (!saved) removeLocal(snapshotItemKey(id))
+    if (!saved) {
+      const snapshots = readLocal<Record<string, Job>>(snapshotsKey, {})
+      if (Object.hasOwn(snapshots, String(id))) {
+        delete snapshots[String(id)]
+        if (Object.keys(snapshots).length) localStorage.setItem(snapshotsKey, JSON.stringify(snapshots))
+        else localStorage.removeItem(snapshotsKey)
+      }
+      localStorage.removeItem(itemKey)
+    }
     else if (job) mergeSavedJobs([job], true)
   } catch (error) {
     if (previous === null) localStorage.removeItem(bookmarksKey)
@@ -167,6 +189,10 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
       if (previousOp === null) localStorage.removeItem(opKey)
       else localStorage.setItem(opKey, previousOp)
     }
+    if (previousItem === null) localStorage.removeItem(itemKey)
+    else localStorage.setItem(itemKey, previousItem)
+    if (previousSnapshots === null) localStorage.removeItem(snapshotsKey)
+    else localStorage.setItem(snapshotsKey, previousSnapshots)
     throw error
   }
 }, [id])
