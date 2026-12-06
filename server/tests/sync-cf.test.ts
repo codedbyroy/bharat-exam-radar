@@ -52,7 +52,9 @@ it('uploads without replacing trending when metadata is unavailable', async () =
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response('[]')).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(new Response('ok'));
   vi.stubGlobal('fetch', fetchMock);
   await import('../../scripts/sync-cf.js');
-  expect(JSON.parse(fetchMock.mock.calls[2][1].body)).not.toHaveProperty('trending');
+  const payload = JSON.parse(fetchMock.mock.calls[2][1].body);
+  expect(payload).not.toHaveProperty('trending');
+  expect(payload.portalStatuses[0]).toMatchObject({ status: 'error', lastSyncedAt: '', fetchedCount: 0 });
 });
 
  it('fills missing enrichment for unchanged jobs without overwriting fresh fields', async () => {
