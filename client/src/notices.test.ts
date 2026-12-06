@@ -48,10 +48,12 @@ describe('notice presentation', () => {
   expect(detail).toContain('Apply on example.org')
   expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('Apply on example.org')
  })
- it('hides a source notice when official links have a distinct hostname', () => {
+ it('keeps the source notice alongside official links on a distinct hostname', () => {
   const render = (sourceUrl: string) => renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, sourceUrl, applyUrl: 'https://official.gov/apply', notificationUrl: 'https://official.gov/notice.pdf', officialSiteUrl: 'https://official.gov/' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
   const html = render('https://source.example/notice')
-  expect(html).not.toContain('View notice on source.example')
+  expect(html).toContain('href="https://source.example/notice"')
+  expect(html).toContain('View notice on source.example')
+  expect(html).toContain('href="https://official.gov/notice.pdf"')
   for (const label of ['Apply on official.gov', 'Notification PDF on official.gov', 'Official site on official.gov']) expect(html).toContain(label)
   expect(render('https://official.gov/other')).toContain('View notice on official.gov')
   expect(render('https://official.gov/apply')).toContain('View notice on official.gov')

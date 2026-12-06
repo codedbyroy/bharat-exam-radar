@@ -34,7 +34,7 @@ const jobs = store.jobs.filter(job => !job.isSample).map(job => {
   const keys = ['enrichedAt', 'summary', 'qualification', 'minAge', 'maxAge', 'startDate', 'lastDate', 'examDate', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode'] as const;
   for (const key of keys) {
     const value = merged[key];
-    if ((value == null || value === '' || (Array.isArray(value) && !value.length)) && old[key] !== undefined) Object.assign(merged, { [key]: old[key] });
+    if ((value == null || value === '' || (Array.isArray(value) && !value.length) || ((key === 'minAge' || key === 'maxAge') && value === 0 && (old[key] ?? 0) > 0)) && old[key] !== undefined) Object.assign(merged, { [key]: old[key] });
   }
   updateStatus(merged);
   return merged;
