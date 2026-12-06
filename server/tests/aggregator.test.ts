@@ -501,6 +501,17 @@ it('selects the highest-priority cross-URL update independent of input order', (
   }
 });
 
+it('prefers newer cross-URL source updates over older enriched candidates in either order', () => {
+  const [base] = parseHtmlToJobs('<a href="/a">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const saved = {...base, id: 'saved'};
+  const older = {...base, id: 'older', sourceUrl: 'https://example.com/b', dateModified: '2026-12-01', enrichedAt: '2026-12-06T12:00:00Z', lastDate: '2099-01-01', vacancies: 10};
+  const newer = {...base, id: 'newer', sourceUrl: 'https://example.com/c', dateModified: '2026-12-06', lastDate: '2099-02-01', vacancies: 30};
+  for (const updates of [[older, newer], [newer, older]]) {
+    expect(mergeSyncedJobs([saved], updates, 0, ['saved'])[0])
+      .toMatchObject({id: 'saved', sourceUrl: saved.sourceUrl, dateModified: newer.dateModified, lastDate: newer.lastDate, vacancies: newer.vacancies});
+  }
+});
+
 it('preserves only concurrently changed fields during portal sync', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/concurrent-fields">Concurrent Fields Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
