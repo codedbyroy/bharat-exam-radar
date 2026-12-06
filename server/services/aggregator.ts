@@ -21,6 +21,7 @@ const cache = new Map<string, JobPosting[]>();
 const enrichmentRetryAt = new Map<string, number>();
 const enrichmentCooldown = 5 * 60 * 1000;
 const syncProtectedIds = new Set<string>();
+let recentlyPrunedJobs = new Map<string, JobPosting>();
 let syncPruned = false;
 let syncInFlight: Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> | undefined;
 
@@ -575,8 +576,15 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
   }
   const trending = results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
   trendingItems = trending;
+  let prunedJobs = new Map<string, JobPosting>();
   const updated = await updateStore(store => {
     syncPruned = true;
+    const previousJobs = new Map([...saved.jobs, ...store.jobs].map(job => [job.id, job]));
+    const currentIds = new Set(store.jobs.map(job => job.id));
+    for (const id of syncProtectedIds) {
+      const job = recentlyPrunedJobs.get(id);
+      if (job && !currentIds.has(id)) store.jobs.push(job);
+    }
     const changedDuringSync = new Set(store.jobs.filter(job => initialJobs.has(job.id) && initialJobs.get(job.id) !== JSON.stringify(job)).map(job => job.id));
     const changedFieldsById = new Map<string, Set<string>>();
     for (const job of store.jobs) {
@@ -586,8 +594,11 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       changedFieldsById.set(job.id, new Set([...keys].filter(key => JSON.stringify(initial[key as keyof JobPosting]) !== JSON.stringify(job[key as keyof JobPosting]))));
     }
     store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, [...store.bookmarks, ...syncProtectedIds], okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => (store.bookmarks.includes(job.id) || syncProtectedIds.has(job.id)) || (!expired(job) && (!initialJobs.has(job.id) || changedDuringSync.has(job.id) || !okPortalNames.has(job.sourcePortal) || freshUrls.has(canonicalSourceUrl(job.sourceUrl)) || !staleUndated(job))));
+    const retainedIds = new Set(store.jobs.map(job => job.id));
+    prunedJobs = new Map([...previousJobs].filter(([id]) => !retainedIds.has(id)));
     for (const job of store.jobs) { const item = trending.find(t => t.url === job.sourceUrl); job.isTrending = !!item; job.trendingScore = item?.views; }
   });
+  recentlyPrunedJobs = prunedJobs;
   if (!process.env.VITEST) setTimeout(() => { void enrichPendingJobs().catch(error => console.error('Background enrichment failed:', error)); }, 0);
   return { jobs: updated.jobs, portals: results.map(result => result.status), trending };
 }

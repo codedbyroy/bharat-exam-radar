@@ -338,3 +338,39 @@ it('starts a fresh sync for bookmarks arriving during endpoint store update', as
   expect(next).not.toHaveBeenCalled()
  } finally { release(); sync.mockRestore() }
 })
+
+it('restores a pruned job bookmarked during the endpoint store update', async () => {
+ vi.resetModules()
+ await import('../index.js')
+ const aggregator = await import('../services/aggregator.js')
+ const store = await import('../services/store.js')
+ const [base] = aggregator.parseHtmlToJobs('<a href="/articles/expired">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
+ const expired = {...base, id:'late-bookmark', sourceUrl:'https://example.com/expired', lastDate:'2020-01-01'}
+ state.jobs = [expired]
+ state.bookmarks = []
+ let release!: () => void, entered!: () => void
+ const blocked = new Promise<void>(r => { release = r })
+ const updating = new Promise<void>(r => { entered = r })
+ let updates = 0
+ vi.mocked(store.updateStore).mockImplementation(async update => {
+  if (++updates === 3) { entered(); await blocked }
+  update(state as any)
+  return state as any
+ })
+ vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+ try {
+  const next = vi.fn(), json = vi.fn()
+  const first = handlers.get('/api/sync')!({}, {json:vi.fn()}, next)
+  await updating
+  expect(state.jobs).toEqual([])
+  const second = handlers.get('/api/sync')!({body:{bookmarkedIds:[expired.id]}}, {json}, next)
+  release()
+  await Promise.all([first, second])
+  expect(next).not.toHaveBeenCalled()
+  expect(state.jobs).toEqual(expect.arrayContaining([expect.objectContaining({id:expired.id})]))
+  expect(json.mock.lastCall?.[0].jobs).toEqual(expect.arrayContaining([expect.objectContaining({id:expired.id})]))
+ } finally {
+  release(); state.jobs = []; state.bookmarks = []; vi.unstubAllGlobals()
+  vi.mocked(store.updateStore).mockImplementation(async update => { update(state as any); return state as any })
+ }
+})
