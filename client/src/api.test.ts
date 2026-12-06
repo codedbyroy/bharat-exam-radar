@@ -140,6 +140,23 @@ it.each(['saveBookmark', 'removeBookmark'] as const)('rolls back %s when pending
   expect(values.get(pendingKey)).toBe(pending)
 })
 
+it.each([false, true])('rolls back bookmark and pending state when snapshot write fails (existing: %s)', async existing => {
+  const key = 'bharat-exam-radar:bookmarks'
+  const pendingKey = `${key}:pending`
+  const previous = existing ? JSON.stringify(['existing']) : null
+  const pending = existing ? JSON.stringify({ existing: { id: 'existing', saved: true } }) : null
+  if (previous !== null) values.set(key, previous)
+  if (pending !== null) values.set(pendingKey, pending)
+  const error = new DOMException('Quota exceeded', 'QuotaExceededError')
+  vi.stubGlobal('localStorage', { ...storage, setItem: (name: string, value: string) => {
+    if (name === `${key}:jobs`) throw error
+    storage.setItem(name, value)
+  } })
+  await expect(api.saveBookmark('job-1', { id: 'job-1', title: 'Saved', organization: 'Board', category: 'SSC' })).rejects.toBe(error)
+  expect(values.get(key) ?? null).toBe(previous)
+  expect(values.get(pendingKey) ?? null).toBe(pending)
+})
+
 it('serializes mutations and reads current state after acquiring the lock', async () => {
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })

@@ -10,14 +10,17 @@ const writeLocal = (key: string, value: unknown): boolean => { try { localStorag
 const removeLocal = (key: string): void => { try { localStorage.removeItem(key) } catch { /* Storage may be unavailable. */ } }
 const bookmarksKey = 'bharat-exam-radar:bookmarks', profileKey = 'bharat-exam-radar:profile'
 const snapshotsKey = `${bookmarksKey}:jobs`
-const mergeSavedJobs = (jobs: Job[]): Job[] => {
+const mergeSavedJobs = (jobs: Job[], strict = false): Job[] => {
   if (typeof localStorage === 'undefined') return jobs
   const ids = new Set(readLocal<(string | number)[]>(bookmarksKey, []).map(String))
   const snapshots = readLocal<Record<string, Job>>(snapshotsKey, {})
   const present = new Set(jobs.map(job => String(job.id)))
   for (const job of jobs) if (ids.has(String(job.id))) snapshots[String(job.id)] = job
   for (const id of Object.keys(snapshots)) if (!ids.has(id)) delete snapshots[id]
-  if (Object.keys(snapshots).length) writeLocal(snapshotsKey, snapshots)
+  if (Object.keys(snapshots).length) {
+    if (strict) localStorage.setItem(snapshotsKey, JSON.stringify(snapshots))
+    else writeLocal(snapshotsKey, snapshots)
+  }
   else removeLocal(snapshotsKey)
   return [...jobs, ...Object.values(snapshots).filter(job => ids.has(String(job.id)) && !present.has(String(job.id)))]
 }
@@ -98,12 +101,21 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
   if (saved && !bookmarks.some(value => String(value) === String(id))) bookmarks.push(id)
   if (!saved) bookmarks = bookmarks.filter(value => String(value) !== String(id))
   localStorage.setItem(bookmarksKey, JSON.stringify(bookmarks))
-  try { recordBookmarkChange(id, saved, previous !== null) } catch (error) {
+  const previousPending = localStorage.getItem(bookmarkPendingKey)
+  let recorded = false
+  try {
+    recordBookmarkChange(id, saved, previous !== null)
+    recorded = true
+    if (!saved || job) mergeSavedJobs(job ? [job] : [], saved && !!job)
+  } catch (error) {
     if (previous === null) localStorage.removeItem(bookmarksKey)
     else localStorage.setItem(bookmarksKey, previous)
+    if (recorded) {
+      if (previousPending === null) localStorage.removeItem(bookmarkPendingKey)
+      else localStorage.setItem(bookmarkPendingKey, previousPending)
+    }
     throw error
   }
-  if (!saved || job) mergeSavedJobs(job ? [job] : [])
 })
 const migrateBookmarks = async (): Promise<(string | number)[]> => {
   if (readLocal<number>(bookmarkMigratedKey, 0) === 1) return readLocal(bookmarksKey, [])
