@@ -255,7 +255,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       const titleHasVacancies = job.vacancies > 0;
       const vacancy = remaining.find(({ value, i }) => {
         if (/^[\d,]+\s*(?:posts?|vacancies)$/i.test(value)) return true;
-        if (/^\d{4}$/.test(value) && Number(value) >= 2020 && Number(value) <= 2035) {
+        if (/^(?:19|20)\d{2}$/.test(value)) {
           const siblings = table.find('tr').toArray().filter(other => other !== row && $(other).closest('table')[0] === table[0]).map(other => {
             const siblingCells = $(other).children('td').toArray();
             return { value: $(siblingCells[i]).text().replace(/\s+/g, ' ').trim(), title: $(siblingCells[titleIndex]).text() };
@@ -562,7 +562,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       if (salaryLabel.test(label)) enriched.salary = value;
       if (/apply mode|mode of application/i.test(label)) enriched.applyMode = value;
       if (/selection process|how.*select|mode of selection/i.test(label) && !/view appendix/i.test(value)) enriched.selectionProcess = value.split(/\s*(?:,|;|→)\s*/).filter(Boolean);
-      const date = /last|closing|end|deadline/i.test(label) ? extractDeadlineFromCell(value) : parseDate(value);
+      const date = /last|closing|end|deadline|due/i.test(label) ? extractDeadlineFromCell(value) : parseDate(value);
       if (/important dates/i.test(context) && !/advertisement|panel year|vacanc|salary/i.test(label) && date) dateRows.push({label, date});
       if ((/vacancy details/i.test(context) || /total vacanc/i.test(label)) && /^\s*[\d,]+\s*$/.test(value) && !/date|fee|category.wise vacancy details|page|advertisement|panel year|salary/i.test(label) && !salaryLabel.test(label)) vacancyRows.push(pair);
       if (/application fee/i.test(context) && /\d|nil|free|exempt/i.test(value) && !/^\s*\d+\s*[-–]\s*\d+\s*$/.test(value) && !salaryLabel.test(label) && !/date|advertisement|advt|panel year|total vacanc|ctc|allowance|page/i.test(label)) feeRows.push(pair);
