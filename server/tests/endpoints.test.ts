@@ -121,6 +121,23 @@ it('shares overlapping sync and retains existing enriched and missing jobs', asy
 })
 
 
+it('preserves an expired job protected by bookmarkedIds during sync', async () => {
+ const aggregator = await import('../services/aggregator.js')
+ const stale = {id:'expired', title:'Expired job', organization:'Example', sourceUrl:'https://example.com/expired', lastDate:'2000-01-01', status:'expired'}
+ state.jobs = [stale]
+ state.bookmarks = []
+ const spy = vi.spyOn(aggregator, 'syncAllPortals').mockImplementation(async ids => {
+  state.jobs = state.jobs.filter(job => (ids ?? []).map(String).includes(job.id))
+  return {jobs:state.jobs, portals:[], trending:[]}
+ })
+ try {
+  const json=vi.fn(), next=vi.fn()
+  await handlers.get('/api/sync')!({body:{bookmarkedIds:['expired']}}, {json}, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(state.jobs).toContainEqual(stale)
+ } finally { spy.mockRestore(); state.jobs=[] }
+})
+
 it('preserves concurrent store changes during detail extraction', async () => {
  const { parseHtmlToJobs } = await import('../services/aggregator.js')
  const [job] = parseHtmlToJobs('<a href="/articles/race">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
