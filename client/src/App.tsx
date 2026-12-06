@@ -24,11 +24,8 @@ export function explicitEligibilityMatches(job: Job, qualification: string, age:
    (age === '' || (!!job.minAge && !!job.maxAge && age >= job.minAge && age <= job.maxAge))
 }
 export function badgeEligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
- const hasQualification = !!job.qualification?.length
- const hasAge = !!(job.minAge || job.maxAge)
- return (hasQualification || hasAge) &&
-   (!hasQualification || (!!qualification && !!job.qualification?.includes(qualification))) &&
-   (!hasAge || (age !== '' && (!job.minAge || age >= job.minAge) && (!job.maxAge || age <= job.maxAge)))
+ return !!job.qualification?.length && !!qualification && job.qualification.includes(qualification) &&
+   !!job.minAge && !!job.maxAge && age !== '' && age >= job.minAge && age <= job.maxAge
 }
 export function normalizeStatus(status: string): string { return status.trim().toLowerCase().replace(/\s+/g, '_') }
 export function istToday(now = Date.now()): string {
