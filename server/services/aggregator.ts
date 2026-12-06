@@ -318,6 +318,13 @@ export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
       if (other.title.length > merged.title.length) merged.title = other.title;
       if ((!merged.organization || /^(?:State Govt|Central Govt|Recruitment)$/i.test(merged.organization)) && other.organization) merged.organization = other.organization;
       const otherSourceIsOlder = Boolean(other.dateModified && merged.dateModified && Date.parse(other.dateModified) < Date.parse(merged.dateModified));
+      const newerRevision = !otherSourceIsOlder && (mergedSourceIsOlder || Boolean(other.stageOneHash && merged.stageOneHash && other.stageOneHash !== merged.stageOneHash));
+      if (newerRevision) {
+        for (const key of ['lastDate', 'vacancies', 'qualification', 'advtNo', 'dateModified', 'stageOneHash'] as const) {
+          const value = other[key];
+          if (value && (!Array.isArray(value) || value.length)) Object.assign(merged, { [key]: value });
+        }
+      }
       if (other.enrichedAt && !otherSourceIsOlder && (!merged.enrichedAt || other.enrichedAt > merged.enrichedAt)) {
         merged.enrichedAt = other.enrichedAt;
         const enrichedKeys = ['summary', 'lastDate', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode', 'dateModified', 'status'] as const;

@@ -94,6 +94,13 @@ describe('portal aggregation', () => {
     expect(deduplicateJobs([job, enriched])[0]).toMatchObject(details);
     expect(deduplicateJobs([enriched, job])[0]).toMatchObject(details);
   });
+  it.each(['dateModified', 'stageOneHash'] as const)('uses revised source fields when %s changes', revision => {
+    const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
+    const older = { ...job, lastDate: '2099-01-01', vacancies: 100, qualification: ['Graduate'], advtNo: 'OLD', dateModified: '2026-12-05', stageOneHash: 'old' };
+    const newer = { ...older, lastDate: '2099-12-31', vacancies: 50, qualification: ['Diploma'], advtNo: 'NEW', ...(revision === 'dateModified' ? { dateModified: '2026-12-06' } : { stageOneHash: 'new' }) };
+    expect(deduplicateJobs([older, newer])[0]).toMatchObject({ lastDate: newer.lastDate, vacancies: 50, qualification: ['Diploma'], advtNo: 'NEW', dateModified: newer.dateModified, stageOneHash: newer.stageOneHash });
+    if (revision === 'dateModified') expect(deduplicateJobs([newer, older])[0].lastDate).toBe(newer.lastDate);
+  });
   it.each(['result', 'admit_card'] as const)('reconciles %s across unenriched duplicates', status => {
     const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
     const notice = { ...job, status, title: `${job.title} notice` };
