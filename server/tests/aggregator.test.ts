@@ -285,6 +285,8 @@ it.each([
   [['RCF', 'Technician Trainee - 56 Posts', 'Graduate', '15072026', '31-12-2099'], 56, '15072026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '01/2026', '31-12-2099'], 0, '01/2026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2026', '31-12-2099'], 0, '2026'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2040', '31-12-2099'], 0, '2040'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2019', '31-12-2099'], 0, '2019'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2025', '31-12-2099', 'Get Details'], 0, '2025'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2025 Posts', '31-12-2099'], 2025, undefined],
 ])('infers headerless columns in %j', (cells, vacancies, advtNo) => {
@@ -320,6 +322,25 @@ it.each(['<td>Last Date: 31-12-2099</td>', '<td>Last Date</td><td>31-12-2099</td
   const result = await enrichJobDetail(job);
   expect(result.lastDate).toBe('2099-12-31');
   expect(result.fees).toEqual([{ label: 'General', value: 'Rs. 100' }]);
+  vi.unstubAllGlobals();
+});
+
+it.each(['Overview', 'Application Fee'])('treats pay list values as salary, not fees under %s', async heading => {
+  const [job] = parseHtmlToJobs('<a href="/articles/pay">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<table><tr><th>${heading}</th></tr><tr><td><ul><li>Pay: Rs. 50000</li></ul></td></tr></table>`)));
+  const result = await enrichJobDetail(job);
+  expect(result.salary).toBe('Rs. 50000');
+  expect(result.fees ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Pay' })]));
+  vi.unstubAllGlobals();
+});
+
+it('extracts multiple date lists under an overview heading', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/dates">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = '<table><tr><th>Overview</th></tr><tr><td>Start Date</td><td><ul><li>01-12-2099</li></ul></td><td>Exam Date</td><td><ul><li>15-01-2100</li></ul></td></tr></table>';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  const result = await enrichJobDetail(job);
+  expect(result.startDate).toBe('2099-12-01');
+  expect(result.importantDates).toEqual([{ label: 'Start Date', date: '2099-12-01' }, { label: 'Exam Date', date: '2100-01-15' }]);
   vi.unstubAllGlobals();
 });
 
