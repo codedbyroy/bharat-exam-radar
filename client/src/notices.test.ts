@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { eligibilityMatches, badgeEligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs } from './App'
 import { JobCard } from './components/JobCard'
-import { JobDetailModal, destinationLabel, loadCurrentDetail } from './components/JobDetailModal'
+import { JobDetailModal, destinationLabel, hasDistinctOfficialLink, loadCurrentDetail } from './components/JobDetailModal'
 import { SyncStatusBar } from './components/SyncStatusBar'
 import { emptyProfile, type Job } from './types'
 
@@ -48,12 +48,13 @@ describe('notice presentation', () => {
   expect(detail).toContain('Apply on example.org')
   expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('Apply on example.org')
  })
- it('keeps a distinct source notice alongside official links', () => {
+ it('hides a source notice when official links have a distinct hostname', () => {
   const render = (sourceUrl: string) => renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, sourceUrl, applyUrl: 'https://official.gov/apply', notificationUrl: 'https://official.gov/notice.pdf', officialSiteUrl: 'https://official.gov/' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
   const html = render('https://source.example/notice')
-  for (const label of ['View notice on source.example', 'Apply on official.gov', 'Notification PDF on official.gov', 'Official site on official.gov']) expect(html).toContain(label)
+  expect(html).not.toContain('View notice on source.example')
+  for (const label of ['Apply on official.gov', 'Notification PDF on official.gov', 'Official site on official.gov']) expect(html).toContain(label)
   expect(render('https://official.gov/other')).toContain('View notice on official.gov')
-  expect(render('https://official.gov/apply')).not.toContain('View notice on official.gov')
+  expect(render('https://official.gov/apply')).toContain('View notice on official.gov')
  })
  it('distinguishes failed syncs and displays last successful sync', () => {
   const html = renderToStaticMarkup(createElement(SyncStatusBar, { meta: { portals: [ { name: 'A', status: 'cached', error: 'failed', lastSynced: '2026-01-01T00:00:00Z' }, { name: 'B', status: 'error' }, { name: 'C', status: 'cached' } ] }, sync: () => {}, syncing: false }))
@@ -123,3 +124,11 @@ it('discards a detail response that resolves after sync', async () => {
    expect(noticeSummary(`Applicants with ${abbreviation} qualify. Apply now! Third sentence.`)).toBe(`Applicants with ${abbreviation} qualify. Apply now!`)
   }
  })
+
+it('detects valid official links on a different hostname', () => {
+ const source = 'https://source.example/notice'
+ expect(hasDistinctOfficialLink(source, ['https://SOURCE.example/other', 'javascript://other.example', 'invalid'])).toBe(false)
+ expect(hasDistinctOfficialLink(source, ['https://source.example/other', 'http://official.gov/apply'])).toBe(true)
+ expect(hasDistinctOfficialLink(source, [])).toBe(false)
+ expect(hasDistinctOfficialLink('invalid', ['https://official.gov'])).toBe(false)
+})
