@@ -116,7 +116,7 @@ describe('portal aggregation', () => {
     expect(deduplicateJobs([older, newer])[0]).toMatchObject({ lastDate: newer.lastDate, vacancies: 50, qualification: ['Diploma'], advtNo: 'NEW', dateModified: newer.dateModified, stageOneHash: newer.stageOneHash });
     if (revision === 'dateModified') expect(deduplicateJobs([newer, older])[0].lastDate).toBe(newer.lastDate);
   });
-  it.each(['result', 'admit_card'] as const)('reconciles %s across unenriched duplicates', status => {
+  it.each(['result', 'admit_card', 'answer_key'] as const)('reconciles %s across unenriched duplicates', status => {
     const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
     const notice = { ...job, status, title: `${job.title} notice` };
     expect(deduplicateJobs([job, notice])[0].status).toBe(status);
@@ -125,6 +125,8 @@ describe('portal aggregation', () => {
     const older = { ...notice, dateModified: '2026-12-05' };
     expect(deduplicateJobs([older, newer])[0].status).toBe('active');
     expect(deduplicateJobs([newer, older])[0].status).toBe('active');
+    expect(mergeSyncedJobs([], [job, notice])[0].status).toBe(status);
+    expect(mergeSyncedJobs([], [notice, job])[0].status).toBe(status);
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
     try {
@@ -151,11 +153,16 @@ it('classifies results and admit cards without claiming active vacancies', () =>
  expect(jobs.every(j => j.examCenters.includes('Patna'))).toBe(true);
 });
 
+it.each(['Answer Key', 'answer-key', 'ANSWER_KEY', 'AnswerKey', 'Answer Keys'])('classifies %s notices as answer keys', title => {
+ const [job] = parseHtmlToJobs(`<a href="/answer">SSC ${title} 2099</a>`, 'Generic', 'https://example.org/');
+ expect(job.status).toBe('answer_key');
+});
+
 it('retains and classifies notices except on new-jobs-only feeds', () => {
   const titles = ['SSC Result 2099', 'SSC Admit Card 2099', 'SSC Answer_Key 2099', 'SSC Hall_Ticket 2099'];
   const markup = titles.map((title, i) => `<a href="/articles/notice-${i}">${title}</a>`).join('');
   for (const portal of ['Sarkari Result', 'Rojgar Result', 'UPSC Latest', 'Generic', 'FreeJobAlert Bihar']) {
-    expect(parseHtmlToJobs(markup, portal, 'https://example.com/').map(job => job.status)).toEqual(['result', 'admit_card', 'admit_card', 'admit_card']);
+    expect(parseHtmlToJobs(markup, portal, 'https://example.com/').map(job => job.status)).toEqual(['result', 'admit_card', 'answer_key', 'admit_card']);
   }
   for (const [portal, url] of [['FreeJobAlert RSS', 'https://example.com/feed/'], ['FreeJobAlert', 'https://example.com/feed/'], ['FreeJobAlert', 'https://example.com/latest-notifications/']]) {
     expect(parseHtmlToJobs(markup, portal, url)).toHaveLength(0);

@@ -213,7 +213,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
-      examCenters: examCentersForState(state), postingLocations: [], status: /\b(?:answer[\s_-]*keys?|admit[\s_-]*cards?|hall[\s_-]*tickets?|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
+      examCenters: examCentersForState(state), postingLocations: [], status: /\banswer[\s_-]*keys?\b/i.test(title) ? 'answer_key' : /\b(?:admit[\s_-]*cards?|hall[\s_-]*tickets?|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
       sourcePortal: portalName, sourceUrl: url.href, summary: `${organization} published ${title}.${lastDate ? ` The application deadline is ${lastDate}.` : ''}`,  selectionProcess: [], postedAt: new Date(Date.now() - jobs.length).toISOString() });
     updateStatus(jobs[jobs.length - 1]);
     if (!deferExpiry && expired(jobs[jobs.length - 1])) jobs.pop();
@@ -357,7 +357,7 @@ export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
         if (other.postedAt) merged.postedAt = other.postedAt;
       } else if (!merged.postedAt && other.postedAt) merged.postedAt = other.postedAt;
       if (!merged.lastDate && other.lastDate && !otherSourceIsOlder) merged.lastDate = other.lastDate;
-      const special = (status: JobPosting['status']) => status === 'result' || status === 'admit_card';
+      const special = (status: JobPosting['status']) => status === 'result' || status === 'admit_card' || status === 'answer_key';
       if (!otherSourceIsOlder && special(other.status)) merged.status = other.status;
       else if (!mergedSourceIsOlder && special(previousStatus)) merged.status = previousStatus;
       else if (special(merged.status)) { merged.status = 'unverified'; updateStatus(merged); }
