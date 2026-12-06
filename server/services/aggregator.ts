@@ -782,15 +782,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       const paragraphs = $('article p, main p').not('table p').toArray().filter(el => /eligib|qualif|age|last date|closing date|deadline|vacanc|posts?|overview|recruitment|application/i.test(`${text(el)} ${text($(el).prevAll('h1, h2, h3, h4').first())}`)).map(el => text(el)).join(' ');
       const core = `${jobStructured.join(' ')} ${sections} ${externalLinks} ${paragraphs}`.replace(/\s+/g, ' ').slice(0, 1600);
       const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined}, signal);
-      extractionCompleted = extracted !== null || Boolean(hadDeterministicSummary || dateRows.length || vacancyRows.length ||
-        feeRows.length || qualifications.length || age || min || max ||
-        enriched.selectionProcess.length > job.selectionProcess.length ||
-        (enriched.applyUrl && enriched.applyUrl !== job.applyUrl) ||
-        (enriched.notificationUrl && enriched.notificationUrl !== job.notificationUrl) ||
-        enriched.salary !== job.salary || enriched.advtNo !== job.advtNo || enriched.applyMode !== job.applyMode ||
-        enriched.lastDate !== job.lastDate || enriched.organization !== job.organization ||
-        enriched.postedAt !== job.postedAt || enriched.dateModified !== job.dateModified ||
-        enriched.officialSiteUrl !== job.officialSiteUrl);
+      extractionCompleted = extracted !== null;
       if (extracted?.isNewJob) {
         if (!hadDeterministicSummary && extracted.summary.trim()) enriched.summary = extracted.summary;
         enriched.lastDate ||= extracted.lastDate;

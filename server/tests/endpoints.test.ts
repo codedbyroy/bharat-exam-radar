@@ -72,15 +72,16 @@ it('enriches and persists article details on first request', async () => {
  const { parseHtmlToJobs } = await import('../services/aggregator.js')
  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
  state.jobs = [job]
- vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>')))
+ vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>')))
  try {
   const json = vi.fn(), next = vi.fn()
   await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
   expect(next).not.toHaveBeenCalled()
   expect(json.mock.lastCall?.[0].lastDate).toBe('2027-01-01')
   expect(state.jobs[0].importantDates).toHaveLength(1)
+  expect(state.jobs[0].enrichedAt).toBeUndefined()
   await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
-  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(fetch).toHaveBeenCalledTimes(2)
  } finally { state.jobs = []; vi.unstubAllGlobals() }
 })
 
