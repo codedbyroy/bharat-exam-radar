@@ -1,10 +1,47 @@
 import { promises as fs } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { seedJobs } from '../data/seedJobs.js';
 import type { AspirantProfile, JobPosting, PortalStatus, TrendingItem } from '../types.js';
 export interface Store { jobs:JobPosting[]; bookmarks:string[]; profile:AspirantProfile; portalStatuses:PortalStatus[]; portalCache?:Record<string,JobPosting[]>; trending?:TrendingItem[] }
-const file=path.resolve('server/data/store.json');
+export const storePath=()=>process.env.STORE_PATH || (process.env.VITEST ? path.join(os.tmpdir(),`bharat-exam-radar-vitest-${process.pid}-${process.env.VITEST_POOL_ID || '0'}.json`) : path.resolve('server/data/store.json'));
 const defaults=():Store=>({jobs:seedJobs.map(job => ({...job})),bookmarks:[],profile:{name:'',homeState:'',preferredCenters:[],targetCategories:[]},portalStatuses:[]});
-export async function readStore():Promise<Store> { try { return {...defaults(),...JSON.parse(await fs.readFile(file,'utf8'))}; } catch(e) { if((e as NodeJS.ErrnoException).code==='ENOENT') return defaults(); throw e; } }
+const leaked=(title?:string,url?:string)=>/2099|Unique Trending Recruitment/i.test(title || '') || /official\.gov\.in\/trending/i.test(url || '');
+const canonicalUrl=(value?:string)=>{
+ if (!value) return '';
+ try { const url=new URL(value); url.hash=''; return `${url.host.toLowerCase()}${url.pathname.replace(/\/+$/,'')}${url.search}`; }
+ catch { return value.replace(/#.*$/,'').replace(/\/+$/,''); }
+};
+const useful=(value:unknown)=>value !== undefined && value !== null && value !== '' && value !== 0 && (!Array.isArray(value) || value.length>0);
+const realistic=(key:string,value:unknown)=>{
+ if (!useful(value)) return false;
+ if (typeof value==='number') return Number.isFinite(value) && value >= 0 && (key !== 'minAge' && key !== 'maxAge' || value <= 100) && (key !== 'vacancies' || value <= 10000000);
+ if (typeof value==='string' && /(?:Date|At)$/.test(key) && key !== 'enrichedAt') return /^\d{4}-\d{2}-\d{2}/.test(value) && !Number.isNaN(Date.parse(value));
+ return true;
+};
+function mergeJobs(a:JobPosting,b:JobPosting):JobPosting {
+ const preferred=b.enrichedAt && !a.enrichedAt ? b : a;
+ const other=preferred===a ? b : a;
+ const result={...preferred};
+ for (const key of Object.keys(other) as (keyof JobPosting)[]) {
+  if (!realistic(key,result[key]) && realistic(key,other[key])) Object.assign(result,{[key]:other[key]});
+ }
+ return result;
+}
+export function normalizeJobs(jobs:JobPosting[]):JobPosting[] {
+ const groups:{job:JobPosting;ids:Set<string>;urls:Set<string>}[]=[];
+ for (const job of jobs) {
+  if (leaked(job.title,job.sourceUrl)) continue;
+  const id=job.id, url=canonicalUrl(job.sourceUrl);
+  const matches=groups.filter(group=>(id && group.ids.has(id)) || (url && group.urls.has(url)));
+  if (!matches.length) { groups.push({job,ids:new Set(id?[id]:[]),urls:new Set(url?[url]:[])}); continue; }
+  const target=matches[0]; target.job=mergeJobs(target.job,job); if(id) target.ids.add(id); if(url) target.urls.add(url);
+  for (const group of matches.slice(1)) { target.job=mergeJobs(target.job,group.job); group.ids.forEach(value=>target.ids.add(value)); group.urls.forEach(value=>target.urls.add(value)); groups.splice(groups.indexOf(group),1); }
+ }
+ return groups.map(group=>group.job);
+}
+const normalize=(store:Store):Store=>({...store,jobs:normalizeJobs(store.jobs),trending:store.trending?.filter(item=>!leaked(item.title,item.url))});
+async function readStoreAt(file:string):Promise<Store> { try { return normalize({...defaults(),...JSON.parse(await fs.readFile(file,'utf8'))}); } catch(e) { if((e as NodeJS.ErrnoException).code==='ENOENT') return normalize(defaults()); throw e; } }
+export async function readStore():Promise<Store> { return readStoreAt(storePath()); }
 let queue=Promise.resolve();
-export async function updateStore(fn:(store:Store)=>void):Promise<Store> { let result!:Store; const operation=queue.then(async()=>{result=await readStore(); fn(result); await fs.mkdir(path.dirname(file),{recursive:true}); const temp=`${file}.${process.pid}.tmp`; await fs.writeFile(temp,JSON.stringify(result,null,2)); await fs.rename(temp,file);}); queue=operation.catch(()=>{}); await operation; return result; }
+export async function updateStore(fn:(store:Store)=>void):Promise<Store> { let result!:Store; const file=storePath(); const operation=queue.then(async()=>{result=await readStoreAt(file); fn(result); result=normalize(result); await fs.mkdir(path.dirname(file),{recursive:true}); const temp=`${file}.${process.pid}.tmp`; await fs.writeFile(temp,JSON.stringify(result,null,2)); await fs.rename(temp,file);}); queue=operation.catch(()=>{}); await operation; return result; }
