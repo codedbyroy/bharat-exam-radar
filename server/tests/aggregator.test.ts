@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, getTrendingItems, mergeSyncedJobs, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
+import { cleanTitle, deduplicateJobs, enrichJobDetail, enrichPendingJobs, getInitialPortalStatuses, getTrendingItems, mergeSyncedJobs, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
 import * as store from '../services/store.js';
 
 let readStoreSpy: ReturnType<typeof vi.spyOn<typeof store, 'readStore'>>;
@@ -22,6 +22,21 @@ const html = `<ul><li><a href="/jobs/bpsc">BPSC Bihar Teacher Recruitment 2025 -
 
 describe('portal aggregation', () => {
   afterEach(() => vi.unstubAllGlobals());
+  it('enriches all eligible jobs, prioritizing missing details', async () => {
+    const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
+    const complete = { ...base, id: 'background-complete', sourceUrl: 'https://www.freejobalert.com/articles/complete', lastDate: '2020-01-01', qualification: ['Graduate'], applyUrl: 'https://official.gov.in/apply' };
+    const missingLinks = { ...complete, id: 'background-links', sourceUrl: 'https://www.freejobalert.com/articles/links', applyUrl: '' };
+    const missingDate = { ...complete, id: 'background-date', sourceUrl: 'https://www.freejobalert.com/articles/date', lastDate: '' };
+    const alreadyEnriched = { ...complete, id: 'background-done', enrichedAt: '2026-01-01' };
+    const unsupported = { ...complete, id: 'background-unsupported', sourceUrl: 'https://example.org/job' };
+    (await store.readStore()).jobs = [complete, missingLinks, missingDate, alreadyEnriched, unsupported];
+    const fetchMock = vi.fn().mockResolvedValue(new Response('<html><body>Job details</body></html>', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await enrichPendingJobs();
+
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([missingLinks.sourceUrl, missingDate.sourceUrl, complete.sourceUrl]);
+  });
   it('preserves a row when its deadline extends an expired title date', () => {
     const row = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Vacancies</th><th>Qualification</th><th>Last Date</th></tr><tr><td>SSC</td><td><a href="/articles/ssc">SSC Recruitment Last Date: 01/01/2020</a></td><td>100</td><td>Graduate</td><td>31/12/2099</td></tr></table>`;
     expect(parseLatestTableRows(row)).toMatchObject([{ lastDate: '2099-12-31', status: 'active' }]);

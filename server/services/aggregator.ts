@@ -582,7 +582,9 @@ export function enrichPendingJobs(): Promise<void> {
   if (backgroundEnrichment) return backgroundEnrichment;
   backgroundEnrichment = (async () => {
     const store = await readStore();
-    const candidates = store.jobs.filter(job => !job.enrichedAt && !expired(job) && !staleUndated(job) && (!job.lastDate || !job.qualification.length) && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= Date.now());
+    const now = Date.now();
+    const needsDetails = (job: JobPosting) => !job.lastDate || !job.qualification.length || (!job.applyUrl && !job.notificationUrl);
+    const candidates = store.jobs.filter(job => !job.enrichedAt && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= now).sort((a, b) => Number(needsDetails(b)) - Number(needsDetails(a)));
     for (let i = 0; i < candidates.length; i += 2) {
       if (i) await new Promise(resolve => setTimeout(resolve, 350));
       const batch = candidates.slice(i, i + 2);
