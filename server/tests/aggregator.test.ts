@@ -330,7 +330,7 @@ it('preserves enriched fields across stage-one sync until modification changes',
 
 it('refreshes changed feed deadlines and vacancies without dateModified', () => {
   const [base] = parseHtmlToJobs('<a href="/merge">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
-  const old = {...base, enrichedAt: '2026-12-01', lastDate: '2099-12-31', vacancies: 42, summary: 'Enriched'};
+  const old = {...base, enrichedAt: new Date().toISOString(), lastDate: '2099-12-31', vacancies: 42, summary: 'Enriched'};
   for (const changes of [{lastDate: '2099-11-30'}, {vacancies: 10}, {lastDate: '2099-11-30', vacancies: 10}]) {
     const fresh = {...base, lastDate: old.lastDate, vacancies: old.vacancies, ...changes};
     expect(mergeSyncedJobs([old], [fresh])[0]).toMatchObject({...changes, summary: 'Enriched', enrichedAt: undefined});
@@ -338,7 +338,23 @@ it('refreshes changed feed deadlines and vacancies without dateModified', () => 
   for (const changes of [{lastDate: '', vacancies: 0}, {lastDate: old.lastDate, vacancies: old.vacancies}]) {
     expect(mergeSyncedJobs([old], [{...base, ...changes}])[0]).toMatchObject({lastDate: old.lastDate, vacancies: old.vacancies, summary: 'Enriched', enrichedAt: old.enrichedAt});
   }
-  expect(mergeSyncedJobs([{...old, lastDate: '', vacancies: 0}], [{...base, lastDate: '2099-11-30', vacancies: 10}])[0]).toMatchObject({lastDate: '2099-11-30', vacancies: 10, enrichedAt: old.enrichedAt});
+  expect(mergeSyncedJobs([{...old, lastDate: '', vacancies: 0}], [{...base, lastDate: '2099-11-30', vacancies: 10}])[0]).toMatchObject({lastDate: '2099-11-30', vacancies: 10, enrichedAt: undefined});
+});
+
+it('refreshes changed or stale stage-one fields without dateModified, unless concurrently enriched', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+  try {
+    const [base] = parseHtmlToJobs('<a href="/refresh">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+    const old = {...base, enrichedAt: '2026-12-06T11:00:00Z', qualification: ['Graduate' as const], advtNo: 'OLD'};
+    for (const changes of [{qualification: ['10th' as const]}, {advtNo: 'NEW'}]) {
+      expect(mergeSyncedJobs([old], [{...old, enrichedAt: undefined, ...changes}])[0]).toMatchObject({...changes, enrichedAt: undefined});
+    }
+    const fresh = {...old, enrichedAt: undefined};
+    expect(mergeSyncedJobs([{...old, enrichedAt: '2026-12-05T11:59:59Z'}], [fresh])[0].enrichedAt).toBeUndefined();
+    expect(mergeSyncedJobs([{...old, enrichedAt: '2026-12-05T12:00:00Z'}], [fresh])[0].enrichedAt).toBe('2026-12-05T12:00:00Z');
+    expect(mergeSyncedJobs([old], [{...fresh, advtNo: 'NEW'}], Date.parse('2026-12-06T10:00:00Z'))[0]).toMatchObject({advtNo: 'OLD', enrichedAt: old.enrichedAt});
+  } finally { vi.useRealTimers(); }
 });
 
 it('recomputes status after restoring an enriched deadline', () => {
@@ -500,7 +516,7 @@ it('preserves other enriched facts when feed facts change without a modification
   const [base] = parseHtmlToJobs('<a href="https://example.com/fresh-facts">Fresh Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
   const old = {...base, enrichedAt: '2026-01-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 10, qualification: ['10th' as const], advtNo: 'old', postedAt: '2026-01-01', summary: 'Rich summary', importantDates: [{label: 'Exam', date: '2099-03-01'}], applyUrl: 'https://example.com/apply'};
   const fresh = {...base, lastDate: '2099-02-01', vacancies: 25, qualification: ['Graduate' as const], advtNo: 'new', postedAt: '2026-02-01'};
-  expect(mergeSyncedJobs([old], [fresh], Date.parse('2026-02-02'))[0]).toMatchObject({lastDate: fresh.lastDate, vacancies: 25, qualification: ['10th'], advtNo: 'old', postedAt: old.postedAt, summary: old.summary, importantDates: old.importantDates, applyUrl: old.applyUrl, enrichedAt: undefined});
+  expect(mergeSyncedJobs([old], [fresh], Date.parse('2026-02-02'))[0]).toMatchObject({lastDate: fresh.lastDate, vacancies: 25, qualification: fresh.qualification, advtNo: fresh.advtNo, postedAt: fresh.postedAt, summary: old.summary, importantDates: old.importantDates, applyUrl: old.applyUrl, enrichedAt: undefined});
 });
 
 it('stops waiting for slow enrichment at the overall deadline', async () => {
