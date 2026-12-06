@@ -13,6 +13,25 @@ import { SyncStatusBar } from './components/SyncStatusBar'
 import { TrendingTicker } from './components/TrendingTicker'
 import { GridBackground } from './components/reactbits/GridBackground'
 export function readFilters(): Filters { const q=new URLSearchParams(window.location.search); const level=q.get('level'); return { ...defaultFilters, search:q.get('search')||'', level:level==='National'||level==='State'?level:'All', state:q.get('state')||'', category:'', categories:q.getAll('category'), includeNational:q.get('includeNational')!=='false', centers:q.getAll('center'), qualification:q.get('qualification')||'', age:q.get('age')||'', status:q.get('status')||'', sort:['Most Vacancies','Closing Soonest'].includes(q.get('sort')||'')?q.get('sort')!:'Latest', bookmarked:q.get('bookmarked')==='true', hideExpired:q.get('hideExpired')!=='false' } }
+export function fuzzySearchMatch(job: Job, search: string): boolean {
+ const term = search.trim().toLowerCase()
+ if (!term) return true
+ const fields = [job.title, job.organization, job.category, job.state].filter((value): value is string => !!value).map(value => value.toLowerCase())
+ if (fields.some(value => value.includes(term))) return true
+ const words = fields.flatMap(value => value.split(/[^\p{L}\p{N}]+/u)).filter(Boolean)
+ return term.split(/\s+/).every(query => words.some(word => {
+  if (word.startsWith(query)) return true
+  const limit = query.length >= 8 ? 2 : query.length >= 4 ? 1 : 0
+  if (!limit) return false
+  let previous = Array.from({ length: word.length + 1 }, (_, index) => index)
+  for (let i = 1; i <= query.length; i++) {
+   const current = [i]
+   for (let j = 1; j <= word.length; j++) current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + Number(query[i - 1] !== word[j - 1]))
+   previous = current
+  }
+  return previous.slice(Math.max(1, query.length - limit), query.length + limit + 1).some(distance => distance <= limit)
+ }))
+}
 export function matchesCenter(center: string, value: string): boolean { const normalized=value.trim().toLowerCase(); return center.toLowerCase()==='delhi ncr'?['delhi','delhi ncr'].includes(normalized):normalized===center.toLowerCase() }
 export function deadline(value?: string): number { const parsed=value?Date.parse(value):NaN; return Number.isFinite(parsed)?parsed:Infinity }
 export function eligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
@@ -94,7 +113,7 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  useEffect(()=>{if(!selected&&!profileOpen&&!drawer)return; const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setSelected(null);setProfileOpen(false);setDrawer(false)}}; window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[selected,profileOpen,drawer]);
  const today = Date.parse(todayKey+'T00:00:00Z'); const urgencyDeadline = (value?: string) => { const date = deadline(value?.slice(0,10)); return date >= today ? date : Infinity };
  const hasCenters=!!meta.examCenters?.length||jobs.some(j=>!!j.examCenters?.length); const hasDeadlines=jobs.some(j=>Number.isFinite(urgencyDeadline(j.lastDate)));
- const filtered=useMemo(()=>{const term=filters.search.trim().toLowerCase(); const now=Date.now(); const candidates=jobs.filter(j=>{return showUnexpired(j,filters,now) && (!term || [j.title,j.organization,j.category,j.state].some(x=>x?.toLowerCase().includes(term))) && (filters.level==='All'||j.level===filters.level) && (!filters.state||j.state===filters.state||(filters.includeNational&&j.level==='National')) && (!filters.categories.length||filters.categories.includes(j.category)) && (view!=='saved'||bookmarks.some(id=>String(id)===String(j.id))) && (!filters.centers.length||filters.centers.some(center=>j.examCenters?.some(value=>matchesCenter(center,value)))) && explicitEligibilityMatches(j,filters.qualification,filters.age ? Number(filters.age) : '') && statusMatches(j,filters.status,now) && (!filters.bookmarked||bookmarks.some(id=>String(id)===String(j.id))) }); if(view==='forYou') return rankForYou(candidates,profile); return candidates.sort((a,b)=>!filters.status && filters.sort==='Latest' ? (Number(['result','admit_card','answer_key'].includes(normalizeStatus(a.status || ''))) - Number(['result','admit_card','answer_key'].includes(normalizeStatus(b.status || '')))) || ((b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0)) : filters.sort==='Closing Soonest'?(urgencyDeadline(a.lastDate)-urgencyDeadline(b.lastDate)):filters.sort==='Most Vacancies'?(b.vacancies||0)-(a.vacancies||0):(b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0)) },[jobs,filters,bookmarks,view,profile,quickState,todayKey]);
+ const filtered=useMemo(()=>{const term=filters.search.trim().toLowerCase(); const now=Date.now(); const candidates=jobs.filter(j=>{return showUnexpired(j,filters,now) && fuzzySearchMatch(j,term) && (filters.level==='All'||j.level===filters.level) && (!filters.state||j.state===filters.state||(filters.includeNational&&j.level==='National')) && (!filters.categories.length||filters.categories.includes(j.category)) && (view!=='saved'||bookmarks.some(id=>String(id)===String(j.id))) && (!filters.centers.length||filters.centers.some(center=>j.examCenters?.some(value=>matchesCenter(center,value)))) && explicitEligibilityMatches(j,filters.qualification,filters.age ? Number(filters.age) : '') && statusMatches(j,filters.status,now) && (!filters.bookmarked||bookmarks.some(id=>String(id)===String(j.id))) }); if(view==='forYou') return rankForYou(candidates,profile); return candidates.sort((a,b)=>!filters.status && filters.sort==='Latest' ? (Number(['result','admit_card','answer_key'].includes(normalizeStatus(a.status || ''))) - Number(['result','admit_card','answer_key'].includes(normalizeStatus(b.status || '')))) || ((b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0)) : filters.sort==='Closing Soonest'?(urgencyDeadline(a.lastDate)-urgencyDeadline(b.lastDate)):filters.sort==='Most Vacancies'?(b.vacancies||0)-(a.vacancies||0):(b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0)) },[jobs,filters,bookmarks,view,profile,quickState,todayKey]);
  useEffect(()=>setVisibleCount(24),[filters,view,quickState,profile]);
  useEffect(()=>{if(!loading && !error && filtered.length===0) document.getElementById('opportunities')?.scrollIntoView({behavior:reduced?'auto':'smooth',block:'start'})},[filters,view,loading,error,filtered.length,reduced]);
  const hasActiveFilters = filters.level !== 'All' || !filters.hideExpired || filters.bookmarked || !filters.includeNational || !!(filters.state || filters.qualification || filters.age || filters.status || filters.search || filters.categories.length || filters.centers.length);
