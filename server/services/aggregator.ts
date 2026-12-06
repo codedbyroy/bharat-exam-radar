@@ -20,10 +20,14 @@ const enrichmentRetryAt = new Map<string, number>();
 const enrichmentCooldown = 5 * 60 * 1000;
 let syncInFlight: Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> | undefined;
 
-function supportsEnrichment(sourceUrl: string): boolean {
+export function isAggregatorHost(hostname: string): boolean {
+  return /(^|\.)(freejobalert\.com|sarkariresult\.com|rojgarresult\.com)$/i.test(hostname);
+}
+
+export function supportsEnrichment(sourceUrl: string): boolean {
   try {
     const url = new URL(sourceUrl);
-    return /^https?:$/.test(url.protocol) && (/(^|\.)sarkariresult\.com$/i.test(url.hostname) || (/(^|\.)freejobalert\.com$/i.test(url.hostname) && /^\/articles(?:\/|$)/i.test(url.pathname)));
+    return /^https?:$/.test(url.protocol) && isAggregatorHost(url.hostname) && (!/(^|\.)freejobalert\.com$/i.test(url.hostname) || /^\/articles(?:\/|$)/i.test(url.pathname));
   } catch { return false; }
 }
 const states: [RegExp, string][] = [
@@ -112,6 +116,11 @@ function updateStatus(job: JobPosting): void {
   if (job.status === 'result' || job.status === 'admit_card') return;
   const days = daysLeft(job.lastDate);
   if (days !== undefined) job.status = days < 0 ? 'unverified' : days <= 7 ? 'closing_soon' : 'active';
+}
+
+function staleUndated(job: JobPosting): boolean {
+  const posted = Date.parse(job.postedAt);
+  return !job.lastDate && Number.isFinite(posted) && posted < Date.now() - 45 * day;
 }
 
 function expired(job: JobPosting): boolean {
@@ -557,10 +566,34 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       const keys = new Set([...Object.keys(initial), ...Object.keys(job)]);
       changedFieldsById.set(job.id, new Set([...keys].filter(key => JSON.stringify(initial[key as keyof JobPosting]) !== JSON.stringify(job[key as keyof JobPosting]))));
     }
-    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks, okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => store.bookmarks.includes(job.id) || !expired(job));
+    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks, okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => store.bookmarks.includes(job.id) || (!expired(job) && !staleUndated(job)));
     for (const job of store.jobs) { const item = trending.find(t => t.url === job.sourceUrl); job.isTrending = !!item; job.trendingScore = item?.views; }
   });
+  if (!process.env.VITEST) setTimeout(() => { void enrichPendingJobs().catch(error => console.error('Background enrichment failed:', error)); }, 0);
   return { jobs: updated.jobs, portals: results.map(result => result.status), trending };
+}
+
+let backgroundEnrichment: Promise<void> | undefined;
+export function enrichPendingJobs(): Promise<void> {
+  if (backgroundEnrichment) return backgroundEnrichment;
+  backgroundEnrichment = (async () => {
+    const store = await readStore();
+    const candidates = store.jobs.filter(job => !job.enrichedAt && !expired(job) && !staleUndated(job) && (!job.lastDate || !job.qualification.length) && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= Date.now());
+    for (let i = 0; i < candidates.length; i += 2) {
+      if (i) await new Promise(resolve => setTimeout(resolve, 350));
+      const batch = candidates.slice(i, i + 2);
+      const enriched = await Promise.all(batch.map(job => enrichJobDetail(job)));
+      await updateStore(current => {
+        for (let j = 0; j < batch.length; j++) {
+          const index = current.jobs.findIndex(job => job.id === batch[j].id);
+          if (index >= 0 && JSON.stringify(current.jobs[index]) === JSON.stringify(batch[j])) current.jobs[index] = enriched[j];
+          if (enriched[j].enrichedAt) enrichmentRetryAt.delete(batch[j].id);
+          else enrichmentRetryAt.set(batch[j].id, Date.now() + enrichmentCooldown);
+        }
+      });
+    }
+  })().finally(() => { backgroundEnrichment = undefined; });
+  return backgroundEnrichment;
 }
 
 export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Promise<JobPosting> {
@@ -577,7 +610,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       const location = response.headers.get('location');
       if (!location || redirects >= 3) return job;
       const target = new URL(location, url);
-      if (!/^https?:$/.test(target.protocol) || !/(^|\.)(freejobalert\.com|sarkariresult\.com)$/i.test(target.hostname)) return job;
+      if (!/^https?:$/.test(target.protocol) || !isAggregatorHost(target.hostname)) return job;
       url = target;
     }
     if (!response.ok) return job;
@@ -592,7 +625,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
           if (!item || typeof item !== 'object') return;
           if ([item['@type']].flat().includes('JobPosting')) {
             jobStructured.push(JSON.stringify(item));
-            if (typeof item.hiringOrganization?.sameAs === 'string') { try { const u = new URL(item.hiringOrganization.sameAs); if (/^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com)$/i.test(u.hostname)) enriched.officialSiteUrl = u.href; } catch { /* Ignore invalid URL. */ } }
+            if (typeof item.hiringOrganization?.sameAs === 'string') { try { const u = new URL(item.hiringOrganization.sameAs); if (/^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname)) enriched.officialSiteUrl = u.href; } catch { /* Ignore invalid URL. */ } }
             if (typeof item.dateModified === 'string') enriched.dateModified = item.dateModified;
             if (typeof item.validThrough === 'string' && !enriched.lastDate && parseDate(item.validThrough)) enriched.lastDate = parseDate(item.validThrough);
             if (item.datePublished && !isNaN(Date.parse(item.datePublished))) enriched.postedAt = new Date(item.datePublished).toISOString();
@@ -776,7 +809,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         const label = `${text(el)} ${text($(el).closest('tr'))}`;
         try {
           const link = new URL($(el).attr('href')!, url);
-          if (!/^https?:$/.test(link.protocol) || /(^|\.)(freejobalert\.com|sarkariresult\.com|facebook\.com|twitter\.com|whatsapp\.com|telegram\.me|t\.me)$/i.test(link.hostname)) return;
+          if (!/^https?:$/.test(link.protocol) || (isAggregatorHost(link.hostname) || /(^|\.)(facebook\.com|twitter\.com|whatsapp\.com|telegram\.me|t\.me)$/i.test(link.hostname))) return;
           if (/apply|application|registration|portal/i.test(label) && !/\.pdf(?:$|[?#])/i.test(link.href) && !/notification|advertisement/i.test(text(el))) enriched.applyUrl = link.href;
           else if (/notification|official pdf|advertisement/i.test(label) || /\.pdf(?:$|[?#])/i.test(link.href)) enriched.notificationUrl = link.href;
           else if (/official (?:website|site)/i.test(label)) enriched.officialSiteUrl = link.href;
@@ -784,13 +817,13 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     });
     let extractionCompleted = true;
     if (!hadDeterministicSummary || !enriched.lastDate || !enriched.qualification.length || (!enriched.applyUrl && !enriched.notificationUrl)) {
-      const externalLinks = $('a[href]').toArray().flatMap(el => { try { const u = new URL($(el).attr('href')!, url); return /^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com|whatsapp\.com|t\.me)$/i.test(u.hostname) ? [`${text(el)}: ${u.href}`] : []; } catch { return []; } }).slice(0,20).join(' ');
+      const externalLinks = $('a[href]').toArray().flatMap(el => { try { const u = new URL($(el).attr('href')!, url); return /^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname) && !/(^|\.)(whatsapp\.com|t\.me)$/i.test(u.hostname) ? [`${text(el)}: ${u.href}`] : []; } catch { return []; } }).slice(0,20).join(' ');
       const sections = $('table').toArray().filter(el => !isIndexTable(el)).filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
       const paragraphs = $('article p, main p').not('table p').toArray().filter(el => /eligib|qualif|age|last date|closing date|deadline|vacanc|posts?|overview|recruitment|application/i.test(`${text(el)} ${text($(el).prevAll('h1, h2, h3, h4').first())}`)).map(el => text(el)).join(' ');
-      const core = `${jobStructured.join(' ')} ${sections} ${externalLinks} ${paragraphs}`.replace(/\s+/g, ' ').slice(0, 1600);
+      const core = `${jobStructured.join(' ')} ${sections} ${externalLinks} ${paragraphs}`.replace(/\s+/g, ' ').slice(0, 3200);
       const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined}, signal);
       extractionCompleted = extracted !== null;
-      if (extracted?.isNewJob) {
+      if (extracted) {
         if (!hadDeterministicSummary && extracted.summary.trim()) enriched.summary = extracted.summary;
         enriched.lastDate ||= extracted.lastDate;
         if (!enriched.qualification.length) enriched.qualification = extracted.qualification;
@@ -804,7 +837,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         if (!enriched.selectionProcess.length) enriched.selectionProcess = extracted.selectionProcess;
         // Only accept links already present on the article.
         const links = new Set($('a[href]').toArray().flatMap(el => { try { return [new URL($(el).attr('href')!,url).href]; } catch { return []; } }));
-        const official = (link?:string) => { try { const u = new URL(link || ''); return /^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com|whatsapp\.com|t\.me)$/i.test(u.hostname) && links.has(u.href) ? u.href : ''; } catch { return ''; } };
+        const official = (link?:string) => { try { const u = new URL(link || ''); return /^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname) && !/(^|\.)(whatsapp\.com|t\.me)$/i.test(u.hostname) && links.has(u.href) ? u.href : ''; } catch { return ''; } };
         const candidateApply = official(extracted.officialApplyUrl);
         const candidatePdf = official(extracted.officialNotificationPdf);
         if (candidateApply && !/\.pdf(?:$|[?#])/i.test(candidateApply) && /apply|application|registration|portal/i.test(candidateApply)) enriched.applyUrl ||= candidateApply;
