@@ -300,6 +300,11 @@ it('parses five, six and seven cell tables with generic links', () => {
   }
 });
 
+it('accepts a year-like count in an explicit Vacancies column', () => {
+  const html = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Vacancies</th><th>Last Date</th><th>Links</th></tr><tr><td>SSC</td><td><a href="/articles/job">Clerk Recruitment</a></td><td>2026</td><td>31-12-2099</td><td>Links</td></tr></table>`;
+  expect(parseLatestTableRows(html)[0]).toMatchObject({ vacancies: 2026 });
+});
+
 it.each(['Application Window', 'Application Cut Off Window'])('uses the end of %s as the deadline', header => {
   const html = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>${header}</th><th>Vacancies</th><th>Links</th></tr><tr><td>SSC</td><td><a href="/articles/job">Clerk Recruitment</a></td><td>01-01-2020 to 31-12-2099</td><td>100</td><td>Links</td></tr></table>`;
   expect(parseLatestTableRows(html)[0]).toMatchObject({ lastDate: '2099-12-31', status: 'active' });
