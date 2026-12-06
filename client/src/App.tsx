@@ -60,6 +60,7 @@ export function statusMatches(job: Job, status: string, now = Date.now()): boole
  if (target === 'openings') return ['active', 'closing_soon', 'upcoming', 'unverified'].includes(normalizeStatus(job.status || ''))
  if (target === 'closing_soon') {
   const stored = normalizeStatus(job.status || '')
+  if (job.startDate ? job.startDate.slice(0,10) > istToday(now) : stored === 'upcoming') return false
   const today = Date.parse(istToday(now) + 'T00:00:00Z')
   const due = job.lastDate ? Date.parse(job.lastDate.slice(0,10) + 'T00:00:00Z') : NaN
   if (!Number.isFinite(due)) return stored === 'closing_soon'

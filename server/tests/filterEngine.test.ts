@@ -87,3 +87,13 @@ it('reuses the search index for the same jobs array and indexes new arrays', () 
     expect(addAll).toHaveBeenCalledTimes(2);
   } finally { addAll.mockRestore(); }
 });
+
+it('refreshes search results after in-place mutations and reordering', () => {
+ const entries = [{...base, title: 'Recruitment Officer'}, {...stateJob, title: 'Police Constable'}];
+ expect(filterJobs(entries, {q: 'recrutment'}).map(j => j.id)).toEqual(['1']);
+ entries.reverse();
+ expect(filterJobs(entries, {q: 'recrutment'}).map(j => j.id)).toEqual(['1']);
+ entries[1].title = 'Railway Engineer';
+ expect(filterJobs(entries, {q: 'recrutment'})).toHaveLength(0);
+ expect(filterJobs(entries, {q: 'railwy'}).map(j => j.id)).toEqual(['1']);
+});
