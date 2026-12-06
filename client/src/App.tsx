@@ -57,6 +57,7 @@ export function istToday(now = Date.now()): string {
 export function statusMatches(job: Job, status: string, now = Date.now()): boolean {
  const target = normalizeStatus(status)
  if (!target) return true
+ if (target === 'openings') return ['active', 'closing_soon', 'upcoming'].includes(normalizeStatus(job.status || ''))
  if (target === 'closing_soon') { if (['closed', 'expired', 'result', 'admit_card', 'answer_key'].includes(normalizeStatus(job.status || ''))) return false; const day = Date.parse(istToday(now) + 'T00:00:00Z'); const due = job.lastDate ? Date.parse(job.lastDate.slice(0,10)+'T00:00:00Z') : NaN; const days = (due - day) / 86400000; return (days >= 0 && days <= 7) || (!job.lastDate && normalizeStatus(job.status || '') === target) }
  return normalizeStatus(job.status || '') === target
 }

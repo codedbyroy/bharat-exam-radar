@@ -106,6 +106,12 @@ it('matches status labels and API values', () => {
  expect(statusMatches({ ...job, status: 'closing_soon', lastDate: '2026-12-01' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(false)
 })
 
+it('matches all opening statuses for New Jobs', () => {
+ const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC' }
+ for (const status of ['active', 'closing_soon', 'upcoming']) expect(statusMatches({ ...job, status }, 'openings')).toBe(true)
+ for (const status of ['result', 'admit_card', 'answer_key', 'closed', 'expired']) expect(statusMatches({ ...job, status }, 'openings')).toBe(false)
+})
+
 it('counts active notices and applies the expired toggle', () => {
  const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC', status: 'active' }
  const now = new Date(2026, 11, 6, 12).getTime()
