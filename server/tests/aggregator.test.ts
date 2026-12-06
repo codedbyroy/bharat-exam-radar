@@ -298,10 +298,21 @@ it.each(['Start Date', 'Exam Date', 'Other'])('ignores dates under %s headers', 
   expect(job.advtNo).toBeUndefined();
 });
 
-it('uses sibling count column evidence for standalone years', () => {
-  const rows = [['First Recruitment', '450'], ['Second Recruitment', '2025']];
+it.each([['450', 0, '2025'], ['450 Posts', 2025, undefined]])('requires explicit sibling count evidence: %s', (sibling, vacancies, advtNo) => {
+  const rows = [['First Recruitment', sibling], ['Second Recruitment', '2025']];
   const html = `<table>${rows.map(([title, count], i) => `<tr><td>Board</td><td><a href="/articles/job${i}">${title}</a></td><td>Graduate</td><td>${count}</td><td>31-12-2099</td></tr>`).join('')}</table>`;
-  expect(parseLatestTableRows(html).map(job => job.vacancies)).toEqual([450, 2025]);
+  const job = parseLatestTableRows(html)[1];
+  expect(job.vacancies).toBe(vacancies);
+  expect(job.advtNo).toBe(advtNo);
+});
+
+it.each(['<td>Last Date: 31-12-2099</td>', '<td>Last Date</td><td>31-12-2099</td>'])('extracts deadline beside fee list: %s', async cells => {
+  const [job] = parseHtmlToJobs('<a href="/articles/fees">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<table><tr><td><ul><li>General: Rs. 100</li></ul></td>${cells}</tr></table>`)));
+  const result = await enrichJobDetail(job);
+  expect(result.lastDate).toBe('2099-12-31');
+  expect(result.fees).toEqual([{ label: 'General', value: 'Rs. 100' }]);
+  vi.unstubAllGlobals();
 });
 
 it('extracts fee lists under an overview heading', async () => {

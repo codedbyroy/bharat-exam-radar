@@ -240,7 +240,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
             const siblingCells = $(other).children('td').toArray();
             return { value: $(siblingCells[i]).text().replace(/\s+/g, ' ').trim(), title: $(siblingCells[titleIndex]).text() };
           }).filter(cell => cell.value);
-          const count = siblings.some(cell => /^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value) || (/^[\d,]{1,6}$/.test(cell.value) && !/^20[23]\d$/.test(cell.value) && !/^0/.test(cell.value) && Number(cell.value.replace(/,/g, '')) <= 250000));
+          const count = siblings.some(cell => /^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value));
           const advt = siblings.some(cell => !/^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value) && (/[a-z/\-]/i.test(cell.value) || /\b\d[\d,]*\s*(?:posts?|vacancies)\b/i.test(cell.title)));
           if (!count || advt || titleHasVacancies) return false;
         }
@@ -549,8 +549,10 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         const listCells = $(row).children('td').filter((_, cell) => $(cell).find('ul li, ol li').length > 0);
         if (cells.length > 1 && listCells.length) {
           let extracted = false;
-          const labelCell = listCells.length === 1 ? $(row).children('th,td').filter((_, cell) => !$(cell).find('ul li, ol li').length).first() : null;
-          const labelText = labelCell?.length ? text(labelCell) : '';
+          const nonListCells = $(row).children('th,td').toArray().filter(cell => !$(cell).find('ul li, ol li').length);
+          const candidate = nonListCells.length === 1 ? text(nonListCells[0]) : '';
+          const labelText = listCells.length === 1 && candidate && !/[:\d₹]/.test(candidate) ? candidate : '';
+          const remainingCells = labelText ? [] : nonListCells.map(text).filter(Boolean);
           const selectionItems: string[] = [];
           listCells.each((_, cell) => {
             const cellHeading = text($(cell).find('strong, b, h2, h3, h4').not('li, li *').first());
@@ -559,7 +561,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
               if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${labelText} ${cellHeading}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
               const [label, ...value] = item.split(/\s*:\s*/);
               if (value.length && value.join(': ').trim()) {
-                addPair({ label, value: value.join(': ') }, [cellHeading || section, labelText].filter(Boolean).join(' '));
+                addPair({ label, value: value.join(': ') }, [cellHeading || section, labelText, /(?:rs\.?|₹)/i.test(value.join(': ')) ? 'Application Fee' : ''].filter(Boolean).join(' '));
                 extracted = true;
               } else if (!value.length && labelText && item) {
                 const context = cellHeading || section;
@@ -569,7 +571,16 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
             });
           });
           if (selectionItems.length) enriched.selectionProcess = selectionItems;
-          if (extracted) return;
+          if (extracted || remainingCells.length) {
+            for (let i = 0; i < remainingCells.length; i++) {
+              const parts = remainingCells[i].split(/\s*:\s*/);
+              const label = parts.shift() || '';
+              const value = parts.length ? parts.join(': ') : remainingCells[++i] || '';
+              const inferred = /(?:last|closing|end|start|exam)\s*date/i.test(label) ? 'Important Dates' : /fee/i.test(label) ? 'Application Fee' : '';
+              addPair({ label, value }, `${section} ${inferred}`);
+            }
+            return;
+          }
         }
         const context = section;
         const pairs = cells.length >= 2 ? [{ label: cells[0], value: cells.slice(1).join(' ') }] : $(row).find('li').toArray().map(li => {
