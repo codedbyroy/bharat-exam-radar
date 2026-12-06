@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired } from './App'
+import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -117,3 +117,8 @@ it('excludes result and admit card notices from closing soon', () => {
   expect(statusMatches({ status, lastDate: '2026-12-10' } as any, 'closing_soon', now)).toBe(false)
  }
 })
+
+ it('guards filtered job lists against string-equivalent duplicate keys', () => {
+  const jobs = [{ id: 1, title: 'First' }, { id: '1', title: 'Duplicate' }, { id: '2', title: 'Second' }] as Job[]
+  expect(uniqueJobs(jobs).filter(job => job.title !== 'Second').map(job => job.title)).toEqual(['First'])
+ })

@@ -42,3 +42,11 @@
 @media(prefers-reduced-motion:reduce){.ticker-track,.detail-skeleton,.skeleton{animation:none}.job-card:hover{transform:none}}
 
 .rotating-text{min-width:8ch}.detail-modal,.drawer,.job-card{overflow-wrap:anywhere}.job-tags{flex-wrap:wrap}.detail-row strong{min-width:0;text-align:right}.modal-actions a{overflow-wrap:anywhere;max-width:100%}
+
+.drawer-backdrop, .drawer { z-index: 50; }
+.drawer { max-height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+.drawer .filter-panel { min-height: 0; overflow-y: auto; flex: 1 1 auto; }
+.drawer-close, .drawer-done { flex-shrink: 0; }
+.drawer-done { position: sticky; bottom: 0; z-index: 1; }
+.trending strong { position: relative; z-index: 2; flex-shrink: 0; background: #090d16; padding-right: 12px; }
+.ticker-window { position: relative; overflow: hidden; mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent); }

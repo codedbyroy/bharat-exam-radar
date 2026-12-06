@@ -1,3 +1,4 @@
+import { noticeSummary } from './components/summary'
 import { describe, expect, it, vi } from 'vitest'
 import { api } from './api'
 import { createElement } from 'react'
@@ -97,4 +98,10 @@ it('discards a detail response that resolves after sync', async () => {
  it('keeps only the first job for each string-equivalent ID', () => {
   const jobs = [{ id: 1 }, { id: '1' }, { id: '2' }] as Job[]
   expect(uniqueJobs(jobs)).toEqual([jobs[0], jobs[2]])
+ })
+
+ it('keeps abbreviations and initials within the first two sentences', () => {
+  for (const abbreviation of ['B.Tech', 'B.Sc', 'B.E', 'M.Sc', 'M.Tech', 'B.Com', 'B.A', 'Dr.', 'Rs.', 'No.', 'Govt.', 'V. M. M. C.']) {
+   expect(noticeSummary(`Applicants with ${abbreviation} qualify. Apply now! Third sentence.`)).toBe(`Applicants with ${abbreviation} qualify. Apply now!`)
+  }
  })
