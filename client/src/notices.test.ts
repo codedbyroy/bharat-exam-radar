@@ -48,6 +48,13 @@ describe('notice presentation', () => {
   expect(detail).toContain('Apply on example.org')
   expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('Apply on example.org')
  })
+ it('keeps a distinct source notice alongside official links', () => {
+  const render = (sourceUrl: string) => renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, sourceUrl, applyUrl: 'https://official.gov/apply', notificationUrl: 'https://official.gov/notice.pdf', officialSiteUrl: 'https://official.gov/' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
+  const html = render('https://source.example/notice')
+  for (const label of ['View notice on source.example', 'Apply on official.gov', 'Notification PDF on official.gov', 'Official site on official.gov']) expect(html).toContain(label)
+  expect(render('https://official.gov/other')).toContain('View notice on official.gov')
+  expect(render('https://official.gov/apply')).not.toContain('View notice on official.gov')
+ })
  it('distinguishes failed syncs and displays last successful sync', () => {
   const html = renderToStaticMarkup(createElement(SyncStatusBar, { meta: { portals: [ { name: 'A', status: 'cached', error: 'failed', lastSynced: '2026-01-01T00:00:00Z' }, { name: 'B', status: 'error' }, { name: 'C', status: 'cached' } ] }, sync: () => {}, syncing: false }))
   expect(html).toContain('Sync failed; retained results shown')
