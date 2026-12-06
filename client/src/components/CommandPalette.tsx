@@ -20,7 +20,7 @@ export function CommandPalette({ open, setOpen, jobs, onJob, onFilter }: { open:
     <Command.List>
       <Command.Empty>No matches found.</Command.Empty>
       <Command.Group heading="Status">
-        {([['New Jobs', 'openings'], ['Closing Soon', 'closing_soon'], ['Admit Card', 'admit_card'], ['Result', 'result'], ['Saved', 'saved']] as const).map(([label, value]) => <Command.Item key={value} value={label} onSelect={() => select(() => onFilter(value === 'saved' ? {} : { status: value }, value === 'saved'))}>{label}</Command.Item>)}
+        {([['Active', 'active'], ['Closing Soon', 'closing_soon'], ['Admit Card', 'admit_card'], ['Result', 'result'], ['Saved', 'saved']] as const).map(([label, value]) => <Command.Item key={value} value={label} onSelect={() => select(() => onFilter(value === 'saved' ? {} : { status: value }, value === 'saved'))}>{label}</Command.Item>)}
       </Command.Group>
       <Command.Group heading="Exam categories">{categories.map(category => <Command.Item key={category} value={`category ${category}`} onSelect={() => select(() => onFilter({ categories: [category] }))}>{category}</Command.Item>)}</Command.Group>
       <Command.Group heading="States">{states.map(state => <Command.Item key={state} value={`state ${state}`} onSelect={() => select(() => onFilter({ state }))}>{state}</Command.Item>)}</Command.Group>
