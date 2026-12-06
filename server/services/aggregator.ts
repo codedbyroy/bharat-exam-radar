@@ -112,7 +112,7 @@ function daysLeft(date: string): number | undefined {
   return Math.round((Date.parse(date) - Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()))) / day);
 }
 
-function updateStatus(job: JobPosting): void {
+export function updateStatus(job: JobPosting): void {
   if (job.status === 'result' || job.status === 'admit_card') return;
   const days = daysLeft(job.lastDate);
   if (days !== undefined) job.status = days < 0 ? 'unverified' : days <= 7 ? 'closing_soon' : 'active';
