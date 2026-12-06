@@ -59,16 +59,25 @@ describe('portal aggregation', () => {
     await enrichPendingJobs({ maxDurationMs: 0 });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-  it('returns at the time budget when a provider does not respond', async () => {
+  it('aborts and awaits an already-running enrichment at the time budget', async () => {
     const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
     (await store.readStore()).jobs = [{ ...base, id: 'budget-stalled', sourceUrl: 'https://www.freejobalert.com/articles/budget-stalled' }];
     let respond!: (response: Response) => void;
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { respond = resolve; })));
+    let signal!: AbortSignal;
+    let started!: () => void;
+    const fetchStarted = new Promise<void>(resolve => { started = resolve; });
+    vi.stubGlobal('fetch', vi.fn((_url, options) => new Promise<Response>(resolve => { signal = options.signal; respond = resolve; started(); })));
 
-    await enrichPendingJobs({ maxDurationMs: 20 });
-    expect(respond).toBeTypeOf('function');
+    const running = enrichPendingJobs();
+    await fetchStarted;
+    let finished = false;
+    const timed = enrichPendingJobs({ maxDurationMs: 20 }).then(() => { finished = true; });
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    expect(signal.aborted).toBe(true);
+    expect(finished).toBe(false);
     respond(new Response('<html></html>'));
-    await enrichPendingJobs();
+    await Promise.all([running, timed]);
+    expect(finished).toBe(true);
     expect((await store.readStore()).jobs[0].enrichedAt).toBeUndefined();
   });
   it('preserves a row when its deadline extends an expired title date', () => {
