@@ -33,20 +33,29 @@ it('persists fallback migration and preserves concurrent per-ID operations', asy
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ['server/1', 'removed', 'concurrent'] }))
   const base = 'bharat-exam-radar:bookmarks'
   const concurrent = JSON.stringify({ id: 'concurrent', saved: true, job: { id: 'concurrent', title: 'Other tab' } })
-  values.set(base + ':op:removed', JSON.stringify({ id: 'removed', saved: false }))
+  const removed = JSON.stringify({ id: 'removed', saved: false, clearedLegacy: true })
+  const writes: string[] = []
   vi.stubGlobal('localStorage', { ...storage, get length() { return values.size }, setItem: (key: string, value: string) => {
-    if (key === base + ':op:server%2F1') values.set(base + ':op:concurrent', concurrent)
+    writes.push(key)
+    if (key === base + ':seed:server%2F1') {
+      values.set(base + ':op:concurrent', concurrent)
+      values.set(base + ':op:removed', removed)
+    }
     storage.setItem(key, value)
   } })
   expect(await api.bookmarks()).toEqual(['server/1', 'concurrent'])
   expect(values.get(base + ':op:concurrent')).toBe(concurrent)
-  expect(JSON.parse(values.get(base + ':op:server%2F1')!)).toEqual({ id: 'server/1', saved: true })
-  expect(api.localBookmarks()).toEqual(['concurrent', 'server/1'])
+  expect(values.get(base + ':op:removed')).toBe(removed)
+  expect(writes.some(key => key.startsWith(base + ':op:'))).toBe(false)
+  expect(JSON.parse(values.get(base + ':seed:server%2F1')!)).toBe('server/1')
+  expect(JSON.parse(values.get(base + ':seed:removed')!)).toBe('removed')
+  expect(api.localBookmarks()).toEqual(['server/1', 'concurrent'])
   const job = { id: 'server/1', title: 'Server', organization: 'Board', category: 'SSC' }
   await api.mergeSavedJobs([job])
   vi.resetModules()
   const reloaded = (await import('./api')).api
   expect(await reloaded.bookmarks()).toEqual(expect.arrayContaining(['server/1', 'concurrent']))
+  expect(reloaded.localBookmarks()).not.toContain('removed')
   expect(await reloaded.savedJobs()).toContainEqual(job)
 })
 

@@ -54,9 +54,11 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
 const bookmarkPendingKey = `${bookmarksKey}:pending`
 const bookmarkMigratedKey = `${bookmarksKey}:migrated`
 const bookmarkOpPrefix = `${bookmarksKey}:op:`
+const bookmarkSeedPrefix = `${bookmarksKey}:seed:`
 type BookmarkOp = { id: string | number; saved: boolean; job?: Job; clearedLegacy?: boolean }
 type BookmarkChanges = Record<string, BookmarkOp>
 const bookmarkOpKey = (id: string | number) => bookmarkOpPrefix + encodeURIComponent(String(id))
+const bookmarkSeedKey = (id: string | number) => bookmarkSeedPrefix + encodeURIComponent(String(id))
 const opRecord = (id: string | number) => readLocal<BookmarkOp | undefined>(bookmarkOpKey(id), undefined)
 const bookmarkSnapshot = (id: string | number, legacy: Record<string, Job>, op = opRecord(id)): Job | undefined =>
   op?.saved === false ? undefined : op?.job ?? (op?.clearedLegacy === true ? undefined : readLocal<Job | undefined>(snapshotItemKey(id), undefined) ?? legacy[String(id)])
@@ -78,7 +80,19 @@ const readBookmarkOps = (): BookmarkChanges => {
   } catch { /* Storage may be unavailable. */ }
   return changes
 }
-const localBookmarkIds = () => mergeBookmarkIds([], readLocal(bookmarksKey, []), readBookmarkOps())
+const readBookmarkSeeds = (): (string | number)[] => {
+  const seeds: (string | number)[] = []
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (!key?.startsWith(bookmarkSeedPrefix)) continue
+      const id = readLocal<unknown>(key, null)
+      if (typeof id === 'string' || typeof id === 'number') seeds.push(id)
+    }
+  } catch { /* Storage may be unavailable. */ }
+  return seeds
+}
+const localBookmarkIds = () => mergeBookmarkIds(mergeBookmarkIds(readBookmarkSeeds(), readLocal(bookmarksKey, []), readLocal(bookmarkPendingKey, {})), [], readBookmarkOps())
 let bookmarkTail: Promise<void> = Promise.resolve()
 const withBookmarkLock = async <T>(action: (fallback?: boolean) => T, snapshotIds: (string | number)[] = []): Promise<T> => {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
@@ -226,12 +240,9 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
         if (readLocal<number>(bookmarkMigratedKey, 0) === 1) return localBookmarkIds()
         const merged = mergeBookmarkIds(mergeBookmarkIds(server, readLocal(bookmarksKey, []), readLocal(bookmarkPendingKey, {})), [], readBookmarkOps())
         if (fallback) {
-          for (const id of merged) {
-            const key = bookmarkOpKey(id)
-            if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ id, saved: true }))
-          }
+          for (const id of [...server, ...readLocal<(string | number)[]>(bookmarksKey, [])]) localStorage.setItem(bookmarkSeedKey(id), JSON.stringify(id))
           localStorage.setItem(bookmarkMigratedKey, '1')
-          return mergeBookmarkIds(merged, [], readBookmarkOps())
+          return localBookmarkIds()
         }
         if (!fallback && writeLocal(bookmarksKey, merged) && writeLocal(bookmarkMigratedKey, 1)) removeLocal(bookmarkPendingKey)
         return merged
