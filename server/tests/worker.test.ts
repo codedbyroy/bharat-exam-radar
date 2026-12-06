@@ -32,7 +32,7 @@ it('reconciles successful portals and removes expired jobs while preserving fail
   batch: async (statements: { sql: string; values: unknown[] }[]) => {
    for (const { sql, values } of statements) {
     if (sql.startsWith('DELETE FROM jobs WHERE last_date')) for (const [id, j] of jobs) { if (j.lastDate && j.lastDate < String(values[0]) && !(sql.includes("'result', 'admit_card'") && ['result', 'admit_card'].includes(j.status))) jobs.delete(id); }
-    else if (sql.startsWith('DELETE FROM jobs WHERE json_extract')) for (const [id, j] of jobs) { if (j.sourcePortal === values[0]) jobs.delete(id); }
+    else if (sql.startsWith('DELETE FROM jobs WHERE json_extract')) for (const [id, j] of jobs) { if (j.sourcePortal === values[0] && !JSON.parse(String(values[1])).includes(id)) jobs.delete(id); }
     else if (sql.startsWith('INSERT INTO jobs')) { const j = JSON.parse(String(values[5])); jobs.set(j.id, j); }
    }
   },
@@ -40,6 +40,6 @@ it('reconciles successful portals and removes expired jobs while preserving fail
  const payload = { jobs: [job('updated', 'Success', '2099-01-01'), job('new', 'Success'), job('expired-new', 'Success', '2000-01-01'), {...job('new-result', 'Success', '2000-01-01'), status: 'result'}, {...job('new-admit', 'Success', '2000-01-01'), status: 'admit_card'}], portalStatuses: [{ id: 'success', name: 'Success', status: 'ok' }, { id: 'failed', name: 'Failed', status: 'error' }] };
  const response = await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify(payload) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
  expect(response.status).toBe(200);
- expect([...jobs.keys()].sort()).toEqual(['failed', 'new', 'new-admit', 'new-result', 'old-admit', 'old-result', 'stale', 'updated']);
+ expect([...jobs.keys()].sort()).toEqual(['failed', 'new', 'new-admit', 'new-result', 'updated']);
  expect(jobs.get('updated')?.lastDate).toBe('2099-01-01');
 });
