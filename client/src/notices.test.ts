@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { eligibilityMatches, matchesProfile, findTrendingJob, updateJob } from './App'
 import { JobCard } from './components/JobCard'
-import { JobDetailModal, destinationLabel } from './components/JobDetailModal'
+import { JobDetailModal, destinationLabel, loadCurrentDetail } from './components/JobDetailModal'
 import { SyncStatusBar } from './components/SyncStatusBar'
 import { emptyProfile, type Job } from './types'
 
@@ -77,4 +77,19 @@ it('syncs enriched details to the grid and matches trending source URLs', () => 
  expect(card).toContain('First sentence. Second sentence.')
  const detail = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...updated, publishedAt: '2026-12-01', examDate: '2027-02-01' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
  for (const value of ['Vacancies', 'Qualification', 'Posted Date', 'Exam Date', '2027-02-01']) expect(detail).toContain(value)
+})
+
+it('discards a detail response that resolves after sync', async () => {
+ let resolve!: (value: Job) => void
+ const pending = new Promise<Job>(done => { resolve = done })
+ const request = vi.spyOn(api, 'jobDetail').mockReturnValue(pending)
+ let generation = 0
+ const detail = loadCurrentDetail(job, generation, () => generation)
+ generation++
+ const synced = { ...job, title: 'Fresh sync', dateModified: '2026-12-07' }
+ resolve({ ...job, title: 'Stale detail' })
+ const result = await detail
+ expect(result).toBeUndefined()
+ expect(result ? updateJob([synced], result) : [synced]).toEqual([synced])
+ request.mockRestore()
 })
