@@ -22,6 +22,10 @@ const html = `<ul><li><a href="/jobs/bpsc">BPSC Bihar Teacher Recruitment 2025 -
 
 describe('portal aggregation', () => {
   afterEach(() => vi.unstubAllGlobals());
+  it('preserves a row when its deadline extends an expired title date', () => {
+    const row = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Vacancies</th><th>Qualification</th><th>Last Date</th></tr><tr><td>SSC</td><td><a href="/articles/ssc">SSC Recruitment Last Date: 01/01/2020</a></td><td>100</td><td>Graduate</td><td>31/12/2099</td></tr></table>`;
+    expect(parseLatestTableRows(row)).toMatchObject([{ lastDate: '2099-12-31', status: 'active' }]);
+  });
   it('parses seven-cell dates, advertisement and qualifications', () => {
     const row = `<table><tr><td>01/12/2026</td><td>IPPB</td><td><a href="/articles/ippb">IPPB Recruitment 2026</a></td><td>Any Graduate, Post Graduate, M.Sc, B.Sc, B.E, ITI, CA, MBA, LLB, MBBS</td><td>ADV 42</td><td>31/12/2026</td><td>Get Details</td></tr></table>`;
     expect(parseLatestTableRows(row)[0]).toMatchObject({ postedAt: '2026-12-01T00:00:00.000Z', advtNo: 'ADV 42', qualification: ['Graduate', 'Post-Graduate', 'B.Tech', 'Diploma'] });
