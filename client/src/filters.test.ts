@@ -100,10 +100,22 @@ it('matches status labels and API values', () => {
  expect(statusMatches(job, 'Admit Card')).toBe(true)
  expect(statusMatches({ ...job, status: 'result' }, 'result')).toBe(true)
  expect(statusMatches({ ...job, status: 'active' }, 'Active')).toBe(true)
- expect(statusMatches({ ...job, status: 'active', lastDate: '2026-12-10' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(true)
+ expect(statusMatches({ ...job, status: 'active', lastDate: '2026-12-10' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(false)
  expect(statusMatches(job, 'Result')).toBe(false)
- expect(statusMatches({ ...job, status: 'active', lastDate: '2026-12-06' }, 'closing_soon', Date.parse('2026-12-06T18:00:00'))).toBe(true)
- expect(statusMatches({ ...job, status: 'closing_soon', lastDate: '2026-12-01' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(false)
+ expect(statusMatches({ ...job, status: 'unverified', lastDate: '2026-12-06' }, 'closing_soon', Date.parse('2026-12-06T18:00:00'))).toBe(false)
+ expect(statusMatches({ ...job, status: 'closing_soon', lastDate: '2026-12-01' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(true)
+})
+
+it('keeps status filters distinct', () => {
+ const job: Job = { id: '1', title: 'Online Form', organization: 'Board', category: 'SSC' }
+ const statuses = ['active', 'open', 'unverified', 'closing_soon', 'admit_card', 'result']
+ for (const status of statuses) {
+  const notice = { ...job, status, lastDate: '2026-12-10' }
+  expect(statusMatches(notice, 'Closing Soon')).toBe(status === 'closing_soon')
+  expect(statusMatches(notice, 'Admit Card')).toBe(status === 'admit_card')
+  expect(statusMatches(notice, 'Result')).toBe(status === 'result')
+  expect(statusMatches(notice, 'Active')).toBe(status === 'active' || status === 'open')
+ }
 })
 
 it('matches all opening statuses for New Jobs', () => {
@@ -138,8 +150,6 @@ it('uses IST dates across browser timezones and at midnight', () => {
  expect(istToday(after)).toBe('2026-12-07')
  expect(showUnexpired(job, defaultFilters, before)).toBe(true)
  expect(showUnexpired(job, defaultFilters, after)).toBe(false)
- expect(statusMatches(job, 'closing_soon', before)).toBe(true)
- expect(statusMatches(job, 'closing_soon', after)).toBe(false)
  const original = Intl.DateTimeFormat
  vi.stubGlobal('Intl', { ...Intl, DateTimeFormat: function () { throw new RangeError('unsupported timezone') } })
  expect(istToday(after)).toBe('2026-12-07')
