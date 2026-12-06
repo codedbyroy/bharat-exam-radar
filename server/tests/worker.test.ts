@@ -21,6 +21,20 @@ it('preserves failed portal metadata and empty trending, while accepting success
  expect(statements.some(s => s.sql.startsWith('INSERT INTO meta'))).toBe(true);
 });
 
+it.each([
+ ['ok', [], '[]'],
+ ['ok', [{ title: 'fresh' }], '[{"title":"fresh"}]'],
+ ['error', [{ title: 'fresh' }], undefined],
+ [undefined, [{ title: 'fresh' }], undefined],
+])('writes trending only when portal status is ok: %s', async (status, trending, expected) => {
+ const statements: { sql: string; values: unknown[] }[] = [];
+ const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ sql, values }) }), batch: async (items: typeof statements) => { statements.push(...items); } };
+ const portalStatuses = status ? [{ id: 'free-job-alert-trending', status }] : [];
+ const response = await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ jobs: [], portalStatuses, trending }) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
+ expect(response.status).toBe(200);
+ expect(statements.find(s => s.sql.startsWith('INSERT INTO meta'))?.values[0]).toBe(expected);
+});
+
 it('requires a configured bearer secret before accepting sync', async () => {
  const db = { prepare: vi.fn(), batch: vi.fn() };
  const env = { DB: db, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' };

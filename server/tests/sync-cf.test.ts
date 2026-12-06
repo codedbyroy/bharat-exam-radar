@@ -46,6 +46,25 @@ it('preserves failed portal metadata and trending from the Worker', async () => 
   expect(payload.trending).toEqual([{ title: 'old', url: 'https://example.com' }]);
 });
 
+it.each([
+  ['ok', [], []],
+  ['ok', [{ title: 'fresh', url: 'https://example.com/fresh' }], [{ title: 'fresh', url: 'https://example.com/fresh' }]],
+  ['error', [{ title: 'fresh', url: 'https://example.com/fresh' }], [{ title: 'old', url: 'https://example.com/old' }]],
+  [undefined, [{ title: 'fresh', url: 'https://example.com/fresh' }], [{ title: 'old', url: 'https://example.com/old' }]],
+])('uses portal status %s to select trending', async (status, fresh, expected) => {
+  vi.stubEnv('WORKER_URL', 'https://worker.example');
+  vi.stubEnv('SYNC_SECRET', 'secret');
+  vi.mocked(syncAllPortals).mockResolvedValueOnce({
+    portals: status ? [{ id: 'free-job-alert-trending', status }] : [], trending: fresh,
+  } as never);
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response('[]'))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ trending: [{ title: 'old', url: 'https://example.com/old' }] })))
+    .mockResolvedValueOnce(new Response('ok'));
+  vi.stubGlobal('fetch', fetchMock);
+  await import('../../scripts/sync-cf.js');
+  expect(JSON.parse(fetchMock.mock.calls[2][1].body).trending).toEqual(expected);
+});
+
 it('uploads without replacing trending when metadata is unavailable', async () => {
   vi.stubEnv('WORKER_URL', 'https://worker.example');
   vi.stubEnv('SYNC_SECRET', 'secret');

@@ -46,7 +46,7 @@ const portalStatuses = result.portals.map(status => {
   return { ...status, lastSyncedAt: old.lastSyncedAt || status.lastSyncedAt, fetchedCount: status.fetchedCount || old.fetchedCount || 0 };
 });
 const trendingFailed = result.portals.find(status => status.id === 'free-job-alert-trending')?.status !== 'ok';
-const trending = trendingFailed || result.trending.length === 0
+const trending = trendingFailed
   ? (Array.isArray(previous.trending) ? previous.trending : undefined)
   : result.trending;
 const response = await fetch(new URL('/api/sync', endpoint), {

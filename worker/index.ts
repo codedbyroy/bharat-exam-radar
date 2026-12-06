@@ -51,7 +51,7 @@ export default {
     ...body.portalStatuses.map(p => env.DB.prepare(`INSERT INTO portal_statuses (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=json_set(excluded.data,
      '$.lastSyncedAt', CASE WHEN json_extract(excluded.data, '$.status') = 'ok' THEN json_extract(excluded.data, '$.lastSyncedAt') ELSE COALESCE(NULLIF(json_extract(excluded.data, '$.lastSyncedAt'), ''), json_extract(portal_statuses.data, '$.lastSyncedAt')) END,
      '$.fetchedCount', CASE WHEN json_extract(excluded.data, '$.status') = 'ok' THEN json_extract(excluded.data, '$.fetchedCount') ELSE COALESCE(NULLIF(json_extract(excluded.data, '$.fetchedCount'), 0), json_extract(portal_statuses.data, '$.fetchedCount')) END)`).bind(p.id, JSON.stringify(p))),
-    ...(body.trending && (body.trending.length > 0 || body.portalStatuses.some(p => p.id === 'free-job-alert-trending' && p.status === 'ok')) ? [env.DB.prepare("INSERT INTO meta (key, value) VALUES ('trending', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(body.trending))] : []),
+    ...(body.trending && body.portalStatuses.some(p => p.id === 'free-job-alert-trending' && p.status === 'ok') ? [env.DB.prepare("INSERT INTO meta (key, value) VALUES ('trending', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(body.trending))] : []),
    ];
    if (statements.length) await env.DB.batch(statements);
    return json({ jobs: body.jobs.length, portalStatuses: body.portalStatuses.length });
