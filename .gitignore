@@ -17,3 +17,5 @@ server/data/store.json
 
 .dev.vars
 .wrangler/
+
+AGENTS.md
