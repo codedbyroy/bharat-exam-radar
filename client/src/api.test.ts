@@ -257,30 +257,50 @@ it('does not refresh bookmarked snapshots when fetching job details', async () =
   expect(api.mergeSavedJobs([])).toEqual([job])
 })
 
-it('waits for a cross-tab lease and reads bookmarks after it is released', async () => {
+it('serializes fallback mutations inside IndexedDB readwrite transactions', async () => {
   vi.stubGlobal('navigator', {})
-  const key = 'bharat-exam-radar:bookmarks'
-  const leaseKey = `${key}:lease`
-  values.set(leaseKey, JSON.stringify({ owner: 'other-tab', expires: Date.now() + 1000 }))
-  const mutation = api.saveBookmark('local')
-  await new Promise(resolve => setTimeout(resolve, 30))
-  expect(values.has(key)).toBe(false)
-  values.set(key, JSON.stringify(['other']))
-  values.delete(leaseKey)
-  await mutation
-  expect(JSON.parse(values.get(key)!)).toEqual(['other', 'local'])
-  expect(values.has(leaseKey)).toBe(false)
+  let release!: () => void
+  let queue = new Promise<void>(resolve => { release = resolve })
+  const transaction = vi.fn((_store: string, mode: string) => {
+    expect(mode).toBe('readwrite')
+    const tx = { oncomplete: () => {}, onabort: () => {}, onerror: () => {}, objectStore: () => ({ get: () => {
+      const request = { onsuccess: () => {} }
+      queue = queue.then(() => { request.onsuccess(); tx.oncomplete() })
+      return request
+    } }) }
+    return tx
+  })
+  const db = { transaction, close: vi.fn() }
+  vi.stubGlobal('indexedDB', { open: () => {
+    const request = { result: db, onsuccess: () => {}, onupgradeneeded: () => {}, onerror: () => {} }
+    queueMicrotask(() => request.onsuccess())
+    return request
+  } })
+  const first = api.saveBookmark('first')
+  const second = api.saveBookmark('second')
+  await Promise.resolve(); await Promise.resolve()
+  expect(values.has('bharat-exam-radar:bookmarks')).toBe(false)
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify(['external']))
+  release()
+  await Promise.all([first, second])
+  expect(transaction).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['external', 'first', 'second'])
+  expect(db.close).toHaveBeenCalledTimes(2)
 })
 
-it('reclaims an expired lease and releases it after a failed mutation', async () => {
+it.each(['unavailable', 'open failure'])('recovers the in-process queue after a write failure when IndexedDB is %s', async condition => {
   vi.stubGlobal('navigator', {})
-  const leaseKey = 'bharat-exam-radar:bookmarks:lease'
-  values.set(leaseKey, JSON.stringify({ owner: 'expired', expires: Date.now() - 1 }))
+  if (condition === 'unavailable') vi.stubGlobal('indexedDB', undefined)
+  else vi.stubGlobal('indexedDB', { open: () => { throw new Error('open failed') } })
   const error = new Error('write failed')
+  let fail = true
   vi.stubGlobal('localStorage', { ...storage, setItem: (key: string, value: string) => {
-    if (key === 'bharat-exam-radar:bookmarks') throw error
+    if (key === 'bharat-exam-radar:bookmarks' && fail) { fail = false; throw error }
     storage.setItem(key, value)
   } })
-  await expect(api.saveBookmark('local')).rejects.toBe(error)
-  expect(values.has(leaseKey)).toBe(false)
+  const first = api.saveBookmark('first')
+  const second = api.saveBookmark('second')
+  await expect(first).rejects.toBe(error)
+  await expect(second).resolves.toBeUndefined()
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['second'])
 })
