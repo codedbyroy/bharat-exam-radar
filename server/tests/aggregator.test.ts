@@ -415,6 +415,16 @@ it('extracts fee lists under an overview heading', async () => {
   vi.unstubAllGlobals();
 });
 
+it.each(['<h2>Vacancy Details</h2><table>', '<table><tr><th>Vacancy Details</th></tr>'])('prioritizes explicit fee rows under vacancy headings: %s', async heading => {
+  const [job] = parseHtmlToJobs('<a href="/articles/fees">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `${heading}<tr><td>Application Fee</td><td><ul><li>General: Rs. 500</li><li>SC/ST: 100</li></ul></td></tr><tr><td>Application Fee</td><td><ul><li>Rs. 500</li></ul></td></tr></table>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  const result = await enrichJobDetail(job);
+  expect(result.fees).toEqual([{ label: 'General', value: 'Rs. 500' }, { label: 'SC/ST', value: '100' }, { label: 'Application Fee', value: 'Rs. 500' }]);
+  expect(result.vacancyBreakdown || []).toEqual([]);
+  vi.unstubAllGlobals();
+});
+
 it.each(['Application Deadline', 'Application Cut Off Window'])('extracts deadlines under %s headers', header => {
   const html = `<table><tr><th>Posted Date</th><th>Recruitment Board</th><th>Post Name</th><th>Qualification</th><th>${header}</th><th>Links</th></tr><tr><td>01-01-2099</td><td>SSC</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>Graduate</td><td>31-12-2099</td><td>Links</td></tr></table>`;
   expect(parseLatestTableRows(html)[0].lastDate).toBe('2099-12-31');
