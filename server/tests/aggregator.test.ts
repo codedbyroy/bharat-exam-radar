@@ -406,6 +406,15 @@ it.each(['30-11-2099 (extended to 31-12-2099)', '30-11-2099 (extended up to 31-1
   expect(parseLatestTableRows(html)[0]).toMatchObject({ lastDate: '2099-12-31' });
 });
 
+it('uses a natural-language extended deadline after a numeric date', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+  try {
+    const html = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Number of Posts</th><th>Last Date</th><th>Links</th></tr><tr><td>SSC</td><td><a href="/articles/job">Clerk Recruitment</a></td><td>123</td><td>01/01/2026 extended to 20th September 2026</td><td>Links</td></tr></table>`;
+    expect(parseLatestTableRows(html)[0]).toMatchObject({ lastDate: '2026-09-20' });
+  } finally { vi.useRealTimers(); }
+});
+
 it.each([
   [['Recruitment Board', 'Post Name', 'Post Code', 'Postal Address', 'Vacancies', 'Last Date'], ['SSC', 'Clerk Recruitment', '123', '456 Main Street', '100', '31-12-2099']],
   [['Recruitment Board', 'Post Name', 'Post Code', 'Total Posts', 'Last Date'], ['SSC', 'Clerk Recruitment', '123', '200', '31-12-2099']],

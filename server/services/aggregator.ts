@@ -66,6 +66,11 @@ const day = 86400000;
 const datePattern = /\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1,2}\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{4}|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{1,2},?\s+\d{4})\b/i;
 
 function parseDate(value: string): string {
+  const revised = value.match(/\b(?:extended|revised|postponed|reopened)\s+(?:to|till|until|upto|up\s+to)\s*[:(-]?\s*(.+)/i);
+  if (revised) {
+    const date = parseDate(revised[1]);
+    if (date) return date;
+  }
   const match = value.match(datePattern)?.[0];
   if (!match) return parseFallbackDate(value);
   let year: number, month: number, dayOfMonth: number;
@@ -87,6 +92,11 @@ function parseDate(value: string): string {
 }
 
 function extractDeadlineFromCell(raw: string): string {
+  const revisedText = raw.match(/\b(?:extended|revised|postponed|reopened)\s+(?:to|till|until|upto|up\s+to)\s*[:(-]?\s*(.+)/i)?.[1];
+  if (revisedText) {
+    const date = parseDate(revisedText);
+    if (date) return date;
+  }
   const matches = [...raw.matchAll(new RegExp(datePattern.source, 'gi'))]
     .map(match => ({ date: parseDate(match[0]), index: match.index, text: match[0] }))
     .filter(match => match.date);
