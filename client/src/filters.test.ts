@@ -216,3 +216,10 @@ it('matches active notices entering the seven-day IST window', () => {
  expect(statusMatches(job, 'closing_soon', Date.parse('2026-12-06T18:29:59Z'))).toBe(false)
  expect(statusMatches(job, 'closing_soon', Date.parse('2026-12-06T18:30:00Z'))).toBe(true)
 })
+
+it('excludes upcoming notices until their application window opens', () => {
+ const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC', status: 'upcoming', startDate: '2026-12-07', lastDate: '2026-12-10' }
+ expect(statusMatches(job, 'closing_soon', Date.parse('2026-12-06T12:00:00Z'))).toBe(false)
+ expect(statusMatches(job, 'closing_soon', Date.parse('2026-12-07T12:00:00Z'))).toBe(true)
+ expect(statusMatches({ ...job, startDate: undefined }, 'closing_soon', Date.parse('2026-12-07T12:00:00Z'))).toBe(false)
+})
