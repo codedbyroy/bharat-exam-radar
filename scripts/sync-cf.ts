@@ -23,7 +23,11 @@ await updateStore(store => {
   store.jobs = [...existing as JobPosting[], ...store.jobs.filter(job => !existingById.has(job.id))];
 });
 const result = await syncAllPortals();
-await enrichPendingJobs();
+try {
+  await enrichPendingJobs({ maxJobs: 30, maxDurationMs: 90000 });
+} catch (error) {
+  console.warn('Background enrichment failed:', error);
+}
 const store = await readStore();
 const jobs = store.jobs.filter(job => !job.isSample).map(job => {
   const old = existingById.get(job.id);
