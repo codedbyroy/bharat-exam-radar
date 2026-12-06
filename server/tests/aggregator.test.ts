@@ -270,6 +270,11 @@ it('parses five, six and seven cell tables with generic links', () => {
   }
 });
 
+it.each(['Application Window', 'Application Cut Off Window'])('uses the end of %s as the deadline', header => {
+  const html = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>${header}</th><th>Vacancies</th><th>Links</th></tr><tr><td>SSC</td><td><a href="/articles/job">Clerk Recruitment</a></td><td>01-01-2020 to 31-12-2099</td><td>100</td><td>Links</td></tr></table>`;
+  expect(parseLatestTableRows(html)[0]).toMatchObject({ lastDate: '2099-12-31', status: 'active' });
+});
+
 it.each([
   [['Recruitment Board', 'Post Name', 'Post Code', 'Postal Address', 'Vacancies', 'Last Date'], ['SSC', 'Clerk Recruitment', '123', '456 Main Street', '100', '31-12-2099']],
   [['Recruitment Board', 'Post Name', 'Post Code', 'Total Posts', 'Last Date'], ['SSC', 'Clerk Recruitment', '123', '200', '31-12-2099']],
@@ -1242,4 +1247,11 @@ it('associates trailing-colon labels with list cells', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><td>Selection Process:</td><td><ul><li>Written Exam</li></ul></td><td>Last Date: 31-12-2099</td></tr></table>')));
     expect(await enrichJobDetail(job)).toMatchObject({ selectionProcess: ['Written Exam'], lastDate: '2099-12-31' });
   } finally { vi.unstubAllGlobals(); }
+});
+
+it('retains the enclosing fee section for unrecognized cell headings', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/fees">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<h2>Application Fee</h2><table><tr><td><strong>Fee Details</strong><ul><li>Other Charges: 100</li></ul></td><td>Links</td></tr></table>')));
+  expect((await enrichJobDetail(job)).fees).toEqual([{ label: 'Other Charges', value: '100' }]);
+  vi.unstubAllGlobals();
 });
