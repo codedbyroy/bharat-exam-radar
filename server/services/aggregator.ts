@@ -18,7 +18,7 @@ export function getTrendingItems(): TrendingItem[] { return trendingItems; }
 const cache = new Map<string, JobPosting[]>();
 const enrichmentRetryAt = new Map<string, number>();
 const enrichmentCooldown = 5 * 60 * 1000;
-const syncProtectedIds = new Set<string>();
+let syncProtectedIds = new Set<string>();
 let syncInFlight: Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> | undefined;
 
 export function isAggregatorHost(hostname: string): boolean {
@@ -465,8 +465,9 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   return [...unique, ...bookmarked.filter(job => !retainedIds.has(job.id) && retainedIds.add(job.id))];
 }
 
-export function syncAllPortals(protectedBookmarkIds: (string | number)[] = []): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
-  for (const id of protectedBookmarkIds) syncProtectedIds.add(String(id));
+export function syncAllPortals(protectedBookmarkIds: Iterable<string | number> = []): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
+  if (!syncInFlight && protectedBookmarkIds instanceof Set) syncProtectedIds = protectedBookmarkIds as Set<string>;
+  else for (const id of protectedBookmarkIds) syncProtectedIds.add(String(id));
   if (!syncInFlight) {
     syncInFlight = runPortalSync().finally(() => { syncInFlight = undefined; syncProtectedIds.clear(); });
   }

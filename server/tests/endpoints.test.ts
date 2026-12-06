@@ -127,7 +127,7 @@ it('preserves an expired job protected by bookmarkedIds during sync', async () =
  state.jobs = [stale]
  state.bookmarks = []
  const spy = vi.spyOn(aggregator, 'syncAllPortals').mockImplementation(async ids => {
-  state.jobs = state.jobs.filter(job => (ids ?? []).map(String).includes(job.id))
+  state.jobs = state.jobs.filter(job => Array.from(ids ?? [], String).includes(job.id))
   return {jobs:state.jobs, portals:[], trending:[]}
  })
  try {
@@ -281,4 +281,21 @@ it('fallback sync keeps fresh stage-one fields and enriched details', async () =
   expect(next).not.toHaveBeenCalled()
   expect(state.jobs[0]).toMatchObject({lastDate:'2028-01-01',vacancies:20,summary:'Details'})
  } finally { vi.doUnmock('../services/aggregator.js'); state.jobs=[] }
+})
+
+it('collects bookmarks from overlapping sync callers', async () => {
+ const aggregator = await import('../services/aggregator.js')
+ let release!: () => void
+ const pending = new Promise<void>(r => { release = r })
+ const spy = vi.spyOn(aggregator, 'syncAllPortals').mockImplementation(async ids => { await pending; state.jobs = state.jobs.filter(job => Array.from(ids ?? [], String).includes(job.id)); return {jobs:state.jobs, portals:[], trending:[]} })
+ state.jobs = [{id:'first'}, {id:'second'}, {id:'unprotected'}]
+ try {
+  const next = vi.fn()
+  const first = handlers.get('/api/sync')!({body:{bookmarkedIds:['first']}}, {json:vi.fn()}, next)
+  await vi.waitFor(() => expect(spy).toHaveBeenCalled())
+  const second = handlers.get('/api/sync')!({body:{protectedBookmarkIds:['second']}}, {json:vi.fn()}, next)
+  release(); await Promise.all([first, second])
+  expect(state.jobs.map(job => job.id)).toEqual(['first', 'second'])
+  expect(next).not.toHaveBeenCalled()
+ } finally { spy.mockRestore(); state.jobs=[] }
 })
