@@ -134,6 +134,7 @@ export function updateStatus(job: JobPosting): void {
   if (days !== undefined && days < 0) { job.status = 'unverified'; return; }
   if (job.startDate && job.startDate.slice(0, 10) > new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())) { job.status = 'upcoming'; return; }
   if (days !== undefined) job.status = days < 0 ? 'unverified' : days <= 7 ? 'closing_soon' : 'active';
+  else if (job.status === 'upcoming') job.status = 'active';
 }
 
 function staleUndated(job: JobPosting): boolean {
@@ -693,18 +694,25 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         visit(JSON.parse($(el).html() || '{}'));
       } catch { /* Ignore malformed structured data. */ }
     });
+    const genericTitleWords = new Set('recruitment online form post posts vacancy vacancies notification exam job jobs apply for and the with date result admit card answer key syllabus latest update new'.split(' '));
+    const distinctive = titleWords.filter(word => !genericTitleWords.has(word) && !/^20\d{2}$/.test(word));
+    const distinctWords = distinctive.length ? distinctive : titleWords;
     const postingScore = (item: any) => {
       let score = typeof item.title === 'string' ? similarity(item.title) : 0;
       const org = typeof item.hiringOrganization === 'string' ? item.hiringOrganization : item.hiringOrganization?.name;
       if (typeof org === 'string' && org.length > 2 && job.organization.toLowerCase() === org.toLowerCase()) score += 1;
+      let urlMatch = false;
       for (const candidate of [item.url, item['@id']]) {
         if (typeof candidate !== 'string') continue;
-        try { if (canonicalSourceUrl(new URL(candidate, url).href) === canonicalSourceUrl(job.sourceUrl)) score += 2; } catch { /* Ignore invalid URL. */ }
+        try { if (canonicalSourceUrl(new URL(candidate, url).href) === canonicalSourceUrl(job.sourceUrl)) { score += 2; urlMatch = true; } } catch { /* Ignore invalid URL. */ }
       }
-      return score;
+      const tokens = new Set(words(typeof item.title === 'string' ? item.title : ''));
+      const matchedDistinct = distinctWords.filter(word => tokens.has(word));
+      const titleMatch = matchedDistinct.length > 0 && matchedDistinct.length >= Math.min(2, distinctWords.length) && matchedDistinct.length / distinctWords.length >= 0.5;
+      return urlMatch || titleMatch ? score : -1;
     };
     const ranked = postings.map(item => ({ item, score: postingScore(item) })).sort((a, b) => b.score - a.score);
-    const selected = ranked[0]?.score > 0 ? ranked[0]?.item : undefined;
+    const selected = ranked[0]?.score >= 0 ? ranked[0]?.item : undefined;
     if (selected) {
       const item = selected;
       jobStructured.push(JSON.stringify(item));
