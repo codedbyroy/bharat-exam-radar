@@ -225,6 +225,14 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
       try { return await withBookmarkLock(fallback => {
         if (readLocal<number>(bookmarkMigratedKey, 0) === 1) return localBookmarkIds()
         const merged = mergeBookmarkIds(mergeBookmarkIds(server, readLocal(bookmarksKey, []), readLocal(bookmarkPendingKey, {})), [], readBookmarkOps())
+        if (fallback) {
+          for (const id of merged) {
+            const key = bookmarkOpKey(id)
+            if (localStorage.getItem(key) === null) localStorage.setItem(key, JSON.stringify({ id, saved: true }))
+          }
+          localStorage.setItem(bookmarkMigratedKey, '1')
+          return mergeBookmarkIds(merged, [], readBookmarkOps())
+        }
         if (!fallback && writeLocal(bookmarksKey, merged) && writeLocal(bookmarkMigratedKey, 1)) removeLocal(bookmarkPendingKey)
         return merged
       }) } catch {
