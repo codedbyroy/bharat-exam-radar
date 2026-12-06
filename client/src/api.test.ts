@@ -76,6 +76,24 @@ it('returns jobs when saving snapshots exceeds storage quota', async () => {
   expect(await api.jobs()).toMatchObject([{ id: 'job-1', title: 'Saved', level: 'National' }])
 })
 
+it.each(['saveBookmark', 'removeBookmark', 'saveProfile'] as const)('rejects %s when its primary storage write fails', async mutation => {
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify(['job-1']))
+  const error = new DOMException('Quota exceeded', 'QuotaExceededError')
+  vi.stubGlobal('localStorage', { ...storage, setItem: vi.fn((key: string, value: string) => {
+    if (key === 'bharat-exam-radar:bookmarks' || key === 'bharat-exam-radar:profile') throw error
+    storage.setItem(key, value)
+  }) })
+  const result = mutation === 'saveProfile' ? api.saveProfile(emptyProfile) : api[mutation]('job-1')
+  await expect(result).rejects.toBe(error)
+})
+
+it('returns migrated data when storage writes fail', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => url.endsWith('/bookmarks') ? ['job-1'] : { homeState: 'Bihar', preferredCenters: [], targetCategories: [] } })))
+  vi.stubGlobal('localStorage', { ...storage, setItem: vi.fn(() => { throw new DOMException('Quota exceeded', 'QuotaExceededError') }) })
+  expect(await api.bookmarks()).toEqual(['job-1'])
+  expect(await api.profile()).toMatchObject({ homeState: 'Bihar' })
+})
+
 it('sends browser bookmarks when syncing', async () => {
   values.set('bharat-exam-radar:bookmarks', JSON.stringify(['job-1', 2]))
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ jobs: [], portalStatuses: [] }) })
