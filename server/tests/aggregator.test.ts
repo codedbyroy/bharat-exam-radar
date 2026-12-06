@@ -334,6 +334,40 @@ it.each(['Overview', 'Application Fee'])('treats pay list values as salary, not 
   vi.unstubAllGlobals();
 });
 
+it.each([
+  '<h2>Vacancy Details</h2><table><tr><td>Category</td><td><ul><li>General: 100</li><li>OBC: 50</li></ul></td></tr></table>',
+  '<table><tr><td><strong>Vacancy Details</strong><ul><li>General: 100</li><li>OBC: 50</li></ul></td><td>Other</td></tr></table>',
+])('does not classify vacancy categories as fees', async page => {
+  const [job] = parseHtmlToJobs('<a href="/articles/vacancy">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result.vacancyBreakdown).toEqual([{ label: 'General', value: '100' }, { label: 'OBC', value: '50' }]);
+    expect(result.fees ?? []).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it.each(['Payment Mode', 'Fee Payment Mode'])('keeps %s in fees and excludes salary labels', async label => {
+  const [job] = parseHtmlToJobs('<a href="/articles/fees">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `<table><tr><th>Application Fee</th></tr><tr><td>${label}</td><td>Online / Rs. 100</td></tr><tr><td><ul><li>Pay Scale: Rs. 50000</li></ul></td></tr></table>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result.salary).toBe('Rs. 50000');
+    expect(result.fees).toEqual([{ label, value: 'Online / Rs. 100' }]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('does not infer salary from payment mode', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/fees">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Application Fee</th></tr><tr><td>Payment Mode</td><td>Online / Rs. 100</td></tr></table>')));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result.salary).toBeUndefined();
+    expect(result.fees).toEqual([{ label: 'Payment Mode', value: 'Online / Rs. 100' }]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('extracts multiple date lists under an overview heading', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/dates">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   const page = '<table><tr><th>Overview</th></tr><tr><td>Start Date</td><td><ul><li>01-12-2099</li></ul></td><td>Exam Date</td><td><ul><li>15-01-2100</li></ul></td></tr></table>';
