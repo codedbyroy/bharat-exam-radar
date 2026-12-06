@@ -229,27 +229,36 @@ export function getInitialPortalStatuses(): PortalStatus[] {
   return portals.map(portal => ({ ...portal, status: 'cached', fetchedCount: 0, lastSyncedAt: '' }));
 }
 
-export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[], syncStartedAt = 0, bookmarks: string[] = [], okPortalNames?: Set<string>, initialJobIds?: Set<string>, changedDuringSync?: Set<string>): JobPosting[] {
+export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[], syncStartedAt = 0, bookmarks: string[] = [], okPortalNames?: Set<string>, initialJobIds?: Set<string>, changedDuringSync?: Set<string>, changedFieldsById?: Map<string, Set<string>>): JobPosting[] {
   const previous = new Map(currentStoreJobs.map(job => [job.sourceUrl, job]));
+  const freshByUrl = new Map(freshJobs.map(job => [job.sourceUrl, job]));
   const merge = (old: JobPosting, job: JobPosting, crossUrl = false): JobPosting => {
     const merged = {...job, id: old.id, sourceUrl: old.sourceUrl};
     if (crossUrl) {
       for (const [key, value] of Object.entries(old)) {
         const fresh = job[key as keyof JobPosting];
-        if (fresh == null || fresh === '' || (Array.isArray(fresh) && !fresh.length)) Object.assign(merged, { [key]: value });
+        if (key !== 'enrichedAt' && (fresh == null || fresh === '' || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
     }
     const newerEnrichment = Boolean(old.enrichedAt && ((syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt) || (Boolean(job.dateModified) && job.dateModified === old.dateModified && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0))));
     const freshTime = Date.parse(job.enrichedAt ?? '');
     const oldTime = Date.parse(old.enrichedAt ?? '');
     const freshEnrichmentIsNewer = Number.isFinite(freshTime) && (!Number.isFinite(oldTime) || freshTime > oldTime);
-    const protectedOld = Boolean(changedDuringSync?.has(old.id) || (crossUrl && Number.isFinite(oldTime)));
-    if (crossUrl && !freshEnrichmentIsNewer && protectedOld && changedDuringSync?.has(old.id)) {
-      for (const [key, value] of Object.entries(old)) {
-        if (value != null && value !== '' && (!Array.isArray(value) || value.length)) Object.assign(merged, { [key]: value });
+    const concurrent = changedDuringSync?.has(old.id) ?? false;
+    if (concurrent) {
+      const fallbackFields = ['summary', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'applyMode', 'enrichedAt', 'title', 'organization', 'postedAt', 'qualification', 'advtNo', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved'];
+      const fields = changedFieldsById?.get(old.id) ?? new Set(fallbackFields);
+      for (const key of fields) {
+        if (key !== 'id' && key !== 'sourceUrl') Object.assign(merged, { [key]: old[key as keyof JobPosting] });
       }
+      if (newerEnrichment || (Number.isFinite(oldTime) && !freshEnrichmentIsNewer)) merged.enrichedAt = old.enrichedAt;
+      for (const key of ['lastDate', 'vacancies'] as const) {
+        if (!fields.has(key) && !job[key] && old[key]) Object.assign(merged, { [key]: old[key] });
+      }
+      updateStatus(merged);
+      return merged;
     }
-    if (!freshEnrichmentIsNewer && (protectedOld || newerEnrichment || (old.dateModified ?? '') === (job.dateModified ?? '') || !job.dateModified)) {
+    if (!freshEnrichmentIsNewer && (newerEnrichment || (old.dateModified ?? '') === (job.dateModified ?? '') || !job.dateModified)) {
       if (old.enrichedAt) {
         if (old.organization?.trim()) merged.organization = old.organization;
         if (old.postedAt?.trim()) merged.postedAt = old.postedAt;
@@ -258,9 +267,9 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
       for (const key of keys) {
         const value = old[key];
         const fresh = job[key];
-        if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (old.enrichedAt || protectedOld || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
+        if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (old.enrichedAt || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
-      if (!job.dateModified && old.enrichedAt && !newerEnrichment && !protectedOld) {
+      if (!job.dateModified && old.enrichedAt && !newerEnrichment) {
         const stageOneKeys = ['lastDate', 'vacancies', 'qualification', 'advtNo', 'title', 'organization'] as const;
         const populated = (value: unknown) => Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : typeof value === 'number' && value > 0;
         const changed = stageOneKeys.some(key => populated(job[key]) && JSON.stringify(job[key]) !== JSON.stringify(old[key]));
@@ -288,12 +297,19 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl) && (!okPortalNames || !okPortalNames.has(job.sourcePortal) || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))]
     .map(job => { const updated = {...job}; updateStatus(updated); return updated; })
     .filter(job => bookmarks.includes(job.id) || !expired(job));
-  const bookmarked = candidates.filter(job => bookmarks.includes(job.id)).map(job => {
-    const fresh = freshJobs.find(candidate => candidate.sourceUrl !== job.sourceUrl && jobKey(candidate) === jobKey(job));
-    if (!fresh) return job;
-    return merge(job, fresh, true);
+  const priority = (job: JobPosting) => [Number(Boolean(job.enrichedAt)), Date.parse(job.dateModified ?? '') || 0, Date.parse(job.postedAt) || 0];
+  const rankedFresh = [...freshJobs].sort((a, b) => {
+    const left = priority(a), right = priority(b);
+    return right[0] - left[0] || right[1] - left[1] || right[2] - left[2] || a.sourceUrl.localeCompare(b.sourceUrl);
   });
-  const unique = deduplicateJobs([...bookmarked, ...candidates.filter(job => !bookmarks.includes(job.id))]);
+  const currentIds = new Set(currentStoreJobs.map(job => job.id));
+  const reconciled = candidates.map(job => {
+    if (!currentIds.has(job.id) || freshByUrl.has(job.sourceUrl)) return job;
+    const fresh = rankedFresh.find(candidate => candidate.sourceUrl !== job.sourceUrl && jobKey(candidate) === jobKey(job));
+    return fresh ? merge(job, fresh, true) : job;
+  });
+  const bookmarked = reconciled.filter(job => bookmarks.includes(job.id));
+  const unique = deduplicateJobs([...bookmarked, ...reconciled.filter(job => !bookmarks.includes(job.id))]);
   const retainedIds = new Set(unique.map(job => job.id));
   return [...unique, ...bookmarked.filter(job => !retainedIds.has(job.id) && retainedIds.add(job.id))];
 }
@@ -393,7 +409,21 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
   trendingItems = trending;
   const updated = await updateStore(store => {
     const changedDuringSync = new Set(store.jobs.filter(job => initialJobs.has(job.id) && initialJobs.get(job.id) !== JSON.stringify(job)).map(job => job.id));
-    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks, okPortalNames, new Set(initialJobs.keys()), changedDuringSync).filter(job => store.bookmarks.includes(job.id) || !expired(job));
+    const changedFieldsById = new Map<string, Set<string>>();
+    for (const job of store.jobs) {
+      if (!changedDuringSync.has(job.id)) continue;
+      const initial = JSON.parse(initialJobs.get(job.id)!) as JobPosting;
+      const keys = new Set([...Object.keys(initial), ...Object.keys(job)]);
+      changedFieldsById.set(job.id, new Set([...keys].filter(key => JSON.stringify(initial[key as keyof JobPosting]) !== JSON.stringify(job[key as keyof JobPosting]))));
+    }
+    const stageOneByUrl = new Map(results.flatMap(result => result.jobs).map(job => [job.sourceUrl, job]));
+    const concurrentRetained = retained.map(job => {
+      if (!changedDuringSync.has(job.id)) return job;
+      const stageOne = stageOneByUrl.get(job.sourceUrl);
+      if (!stageOne) return job;
+      return {...job, lastDate: stageOne.lastDate || job.lastDate, vacancies: stageOne.vacancies || job.vacancies};
+    });
+    store.jobs = mergeSyncedJobs(store.jobs, concurrentRetained, syncStartedAt, store.bookmarks, okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => store.bookmarks.includes(job.id) || !expired(job));
     for (const job of store.jobs) { const item = trending.find(t => t.url === job.sourceUrl); job.isTrending = !!item; job.trendingScore = item?.views; }
   });
   return { jobs: updated.jobs, portals: results.map(result => result.status), trending };

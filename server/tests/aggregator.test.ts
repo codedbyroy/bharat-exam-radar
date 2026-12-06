@@ -426,15 +426,67 @@ it('retains bookmarked duplicate URLs across consecutive syncs and shared stored
   expect(shared.map(job => job.id).sort()).toEqual(bookmarks);
 });
 
-it('protects enriched and concurrently changed bookmarks from cross-URL stage one', () => {
-  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
-  const old = {...base, id: 'saved', enrichedAt: '2026-01-01T00:00:00Z', summary: 'Detailed', vacancies: 42};
-  const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/fresh', dateModified: 'new', summary: 'Stage one', vacancies: 3};
-  for (const job of [old, {...old, enrichedAt: undefined}]) {
-    const changed = job.enrichedAt ? undefined : new Set(['saved']);
-    expect(mergeSyncedJobs([job], [fresh], 0, ['saved'], undefined, undefined, changed)[0])
-      .toMatchObject({id: 'saved', sourceUrl: old.sourceUrl, summary: 'Detailed', vacancies: 42});
+it('applies stage-one freshness rules to cross-URL bookmarks', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+  try {
+    const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+    const old = {...base, id: 'saved', enrichedAt: '2026-12-06T11:00:00Z', summary: 'Detailed', lastDate: '2099-01-01', vacancies: 42};
+    const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/fresh', summary: 'Stage one', lastDate: '2099-02-01', vacancies: 3};
+    for (const [saved, update] of [[old, {...fresh, dateModified: 'new'}], [{...old, enrichedAt: '2026-12-05T11:00:00Z'}, {...fresh, lastDate: old.lastDate, vacancies: old.vacancies}], [old, fresh]] as const) {
+      const merged = mergeSyncedJobs([saved], [update], 0, ['saved'])[0];
+      expect(merged).toMatchObject({id: 'saved', sourceUrl: old.sourceUrl, lastDate: update.lastDate, vacancies: update.vacancies});
+      expect(merged.enrichedAt).toBeUndefined();
+    }
+    const same = {...fresh, lastDate: old.lastDate, vacancies: old.vacancies};
+    expect(mergeSyncedJobs([old], [same], 0, ['saved'])[0]).toMatchObject({summary: 'Detailed', enrichedAt: old.enrichedAt});
+  } finally { vi.useRealTimers(); }
+});
+
+it('merges cross-URL stage-one facts into concurrently changed jobs', () => {
+  const [base] = parseHtmlToJobs('<a href="/a">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, id: 'saved', summary: 'Concurrent detail', lastDate: '2099-01-01', vacancies: 5};
+  const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/b', lastDate: '2099-02-01', vacancies: 10};
+  expect(mergeSyncedJobs([old], [fresh], 0, [], undefined, undefined, new Set(['saved']))[0])
+    .toMatchObject({id: 'saved', sourceUrl: old.sourceUrl, summary: old.summary, lastDate: fresh.lastDate, vacancies: 10});
+});
+
+it('prefers a bookmarked job’s same-URL update over cross-URL duplicates', () => {
+  const [base] = parseHtmlToJobs('<a href="/a">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, id: 'saved'};
+  const own = {...base, lastDate: '2099-03-01', vacancies: 30, dateModified: '2026-12-06'};
+  const duplicate = {...base, id: 'duplicate', sourceUrl: 'https://example.com/b', lastDate: '2099-02-01', vacancies: 10, dateModified: '2026-12-01'};
+  expect(mergeSyncedJobs([old], [own, duplicate], 0, ['saved'])[0])
+    .toMatchObject({id: 'saved', sourceUrl: old.sourceUrl, lastDate: own.lastDate, vacancies: 30});
+});
+
+it('selects the highest-priority cross-URL update independent of input order', () => {
+  const [base] = parseHtmlToJobs('<a href="/a">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, id: 'saved'};
+  const older = {...base, id: 'older', sourceUrl: 'https://example.com/b', dateModified: '2026-12-01', vacancies: 10};
+  const newer = {...base, id: 'newer', sourceUrl: 'https://example.com/c', dateModified: '2026-12-06', vacancies: 30};
+  for (const updates of [[older, newer], [newer, older]]) {
+    expect(mergeSyncedJobs([old], updates, 0, ['saved'])[0]).toMatchObject({id: 'saved', vacancies: 30});
   }
+});
+
+it('preserves only concurrently changed fields during portal sync', async () => {
+  const store = await import('../services/store.js');
+  const [base] = parseHtmlToJobs('<a href="https://example.com/concurrent-fields">Concurrent Fields Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const saved = {jobs: [{...base, dateModified: 'same', enrichedAt: '2026-12-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 5}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const latest = {...saved, jobs: saved.jobs.map(job => ({...job}))};
+  const fresh = {...base, lastDate: '2099-02-01', vacancies: 20, dateModified: 'same'};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue({...saved, portalCache: {upsc: [fresh]}});
+  let calls = 0;
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => {
+    if (++calls === 2) Object.assign(latest.jobs[0], {summary: 'Concurrent detail', enrichedAt: new Date().toISOString()});
+    fn(latest); return latest;
+  });
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  try {
+    const result = await syncAllPortals();
+    expect(result.jobs.find(job => job.id === base.id)).toMatchObject({summary: 'Concurrent detail', enrichedAt: expect.any(String), lastDate: fresh.lastDate, vacancies: 20});
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('retains partial-feed jobs through 14 days or an open deadline', () => {
