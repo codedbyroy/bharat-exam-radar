@@ -360,10 +360,20 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
 export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Promise<JobPosting> {
   const timeoutSignal = AbortSignal.timeout(5000);
   try {
-    const url = new URL(job.sourceUrl);
+    let url = new URL(job.sourceUrl);
     if (!supportsEnrichment(job.sourceUrl)) return job;
     if (job.enrichedAt) return job;
-    const response = await fetch(url, { signal: signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html' } });
+    const fetchSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
+    let response: Response;
+    for (let redirects = 0; ; redirects++) {
+      response = await fetch(url, { redirect: 'manual', signal: fetchSignal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Accept: 'text/html' } });
+      if (response.status < 300 || response.status >= 400) break;
+      const location = response.headers.get('location');
+      if (!location || redirects >= 3) return job;
+      const target = new URL(location, url);
+      if (!/^https?:$/.test(target.protocol) || !/(^|\.)(freejobalert\.com|sarkariresult\.com)$/i.test(target.hostname)) return job;
+      url = target;
+    }
     if (!response.ok) return job;
     const $ = cheerio.load(await response.text());
     const enriched: JobPosting = { ...job, applyUrl: job.applyUrl === job.sourceUrl ? '' : job.applyUrl, notificationUrl: job.notificationUrl === job.sourceUrl ? '' : job.notificationUrl };
