@@ -1,6 +1,7 @@
 import { emptyProfile } from './types'
 import type { Job, Meta, Profile, ApiJob, ApiMeta, ApiProfile, SyncResult } from './types'
-async function request<T>(path: string, options?: RequestInit): Promise<T> { const response = await fetch(`/api${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...options?.headers } }); if (!response.ok) throw new Error(`${response.status} ${response.statusText}`); if (response.status === 204) return undefined as T; return response.json() as Promise<T> }
+class UnsupportedEndpointError extends Error {}
+async function request<T>(path: string, options?: RequestInit, migration = false): Promise<T> { const response = await fetch(`/api${path}`, { ...options, headers: { 'Content-Type': 'application/json', ...options?.headers } }); if (!response.ok) { if (migration && [404, 405, 501].includes(response.status)) throw new UnsupportedEndpointError(); throw new Error(`${response.status} ${response.statusText}`) } if (migration && (response.status === 204 || response.headers?.get('content-type')?.toLowerCase().includes('text/html'))) throw new UnsupportedEndpointError(); if (response.status === 204) return undefined as T; return response.json() as Promise<T> }
 const json = (method: string, body?: unknown): RequestInit => ({ method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
 const mapJob = (j: ApiJob): Job => ({ ...j, enrichedAt: j.enrichedAt, level: j.level === 'national' ? 'National' : 'State', state: j.state, status: j.status, publishedAt: j.postedAt, description: j.summary })
 const mapMeta = (m: ApiMeta): Meta => ({ examCenters: m.examCenters, trending: m.trending, kpis: m.kpis, portals: m.portalStatuses.map(p => ({ name: p.name, status: p.status, lastSynced: p.lastSyncedAt, error: p.error, fetchedCount: p.fetchedCount })), statesCovered: m.states.length, portalsSynced: m.portalStatuses.filter(p => p.status === 'ok').length })
@@ -12,7 +13,12 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
   let pending = migrations.get(key) as Promise<T> | undefined
   if (!pending) {
     pending = (async () => {
-      const value = await fetchValue().catch(() => fallback)
+      let value: T
+      try { value = await fetchValue() } catch (error) {
+        if (localStorage.getItem(key) !== null) return readLocal(key, fallback)
+        if (!(error instanceof UnsupportedEndpointError)) return fallback
+        value = fallback
+      }
       if (localStorage.getItem(key) !== null) return readLocal(key, fallback)
       localStorage.setItem(key, JSON.stringify(value))
       return value
@@ -26,10 +32,10 @@ export const api = {
   jobs: (filters?: { includeNational?: boolean; categories?: string[] }) => { const query = new URLSearchParams(); if (filters?.includeNational !== undefined) query.set('includeNational', String(filters.includeNational)); filters?.categories?.forEach(category => query.append('category', category)); const suffix = query.toString(); return request<ApiJob[]>(`/jobs${suffix ? `?${suffix}` : ''}`).then(jobs => jobs.map(mapJob)) },
   jobDetail: (id: string | number): Promise<Job> => request<ApiJob>(`/jobs/${encodeURIComponent(id)}`).then(mapJob),
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
-  bookmarks: async (): Promise<(string | number)[] | { bookmarks: (string | number)[] }> => migrate<(string | number)[]>(bookmarksKey, [], () => request('/bookmarks')),
+  bookmarks: async (): Promise<(string | number)[] | { bookmarks: (string | number)[] }> => migrate<(string | number)[]>(bookmarksKey, [], () => request('/bookmarks', undefined, true)),
   saveBookmark: async (id: string | number) => { const saved = readLocal<(string | number)[]>(bookmarksKey, []); if (!saved.some(value => String(value) === String(id))) saved.push(id); localStorage.setItem(bookmarksKey, JSON.stringify(saved)) },
   removeBookmark: async (id: string | number) => { const saved = readLocal<(string | number)[]>(bookmarksKey, []).filter(value => String(value) !== String(id)); localStorage.setItem(bookmarksKey, JSON.stringify(saved)) },
-  profile: async () => migrate<Profile>(profileKey, emptyProfile, async () => { const p = await request<ApiProfile>('/profile'); return { homeState: p.homeState, preferredCenters: p.preferredCenters, age: p.age ?? '', qualification: p.qualification ?? '', targetExams: p.targetCategories } }),
+  profile: async () => migrate<Profile>(profileKey, emptyProfile, async () => { const p = await request<ApiProfile>('/profile', undefined, true); return { homeState: p.homeState, preferredCenters: p.preferredCenters, age: p.age ?? '', qualification: p.qualification ?? '', targetExams: p.targetCategories } }),
   saveProfile: async (profile: Profile) => { localStorage.setItem(profileKey, JSON.stringify(profile)) },
   sync: async (): Promise<SyncResult> => { if (!import.meta.env.VITE_CF_DEPLOY) return request<SyncResult>('/sync', json('POST')); const [jobs, meta] = await Promise.all([request<ApiJob[]>('/jobs'), request<ApiMeta>('/meta')]); return { jobs, portalStatuses: meta.portalStatuses } },
 }
