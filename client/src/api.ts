@@ -153,6 +153,7 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
         if (writeLocal(bookmarksKey, merged) && writeLocal(bookmarkMigratedKey, 1)) removeLocal(bookmarkPendingKey)
         return merged
       }) } catch (error) {
+        if (hasLocal(bookmarksKey)) return readLocal(bookmarksKey, [])
         if (error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'SecurityError')) return server
         throw error
       }

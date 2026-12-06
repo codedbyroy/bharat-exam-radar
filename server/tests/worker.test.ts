@@ -67,7 +67,7 @@ it('uses indexed filters, returns jobs, and sets cache headers', async () => {
  expect(await response.json()).toEqual([job]);
 });
 
-it('retains missing listings and notices through 30 days after expiry', async () => {
+it('retains missing listings and notices after expiry', async () => {
  vi.useFakeTimers();
  vi.setSystemTime(new Date('2026-12-05T20:00:00Z'));
  const job = (id: string, sourcePortal: string, lastDate = '') => ({ id, sourcePortal, lastDate, title: id, organization: 'Office', state: 'Bihar', category: 'Police', level: 'state', status: 'active', postedAt: '2025-01-01', qualification: [], examCenters: [], vacancies: 1 });
@@ -87,7 +87,7 @@ it('retains missing listings and notices through 30 days after expiry', async ()
  const payload = { jobs: [job('updated', 'Success', '2099-01-01'), job('new', 'Success'), job('expired-new', 'Success', '2000-01-01'), job('expired-update', 'Success', '2000-01-01'), job('recent-new', 'Success', '2026-12-05'), {...job('new-result', 'Success', '2000-01-01'), status: 'result'}, {...job('new-admit', 'Success', '2000-01-01'), status: 'admit_card'}, {...job('new-answer', 'Success', '2000-01-01'), status: 'answer_key'}], portalStatuses: [{ id: 'success', name: 'Success', status: 'ok' }, { id: 'failed', name: 'Failed', status: 'error' }] };
  const response = await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify(payload) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
  expect(response.status).toBe(200);
- expect([...jobs.keys()].sort()).toEqual(['boundary', 'failed', 'later', 'new', 'new-admit', 'new-answer', 'new-result', 'old-admit_card', 'old-answer_key', 'old-result', 'recent', 'recent-new', 'soon', 'stale', 'today', 'updated']);
+ expect([...jobs.keys()].sort()).toEqual(['boundary', 'expired', 'expired-new', 'expired-update', 'failed', 'later', 'new', 'new-admit', 'new-answer', 'new-result', 'old-admit_card', 'old-answer_key', 'old-result', 'recent', 'recent-new', 'soon', 'stale', 'today', 'updated']);
  expect(['recent', 'today', 'soon', 'later', 'old-result', 'old-admit_card', 'old-answer_key'].map(id => jobs.get(id)?.status)).toEqual(['expired', 'closing_soon', 'closing_soon', 'active', 'result', 'admit_card', 'answer_key']);
  expect(jobs.get('updated')?.lastDate).toBe('2099-01-01');
  const env = { DB: db as never, ASSETS: { fetch: vi.fn() } };
@@ -95,8 +95,8 @@ it('retains missing listings and notices through 30 days after expiry', async ()
  expect((await active.json() as { id: string }[]).map(j => j.id)).not.toContain('recent');
  const all = await worker.fetch(new Request('https://example.com/api/jobs'), env);
  expect((await all.json() as { id: string }[]).map(j => j.id)).toContain('recent');
- const saved = await worker.fetch(new Request('https://example.com/api/jobs/recent'), env);
- expect((await saved.json() as { id: string }).id).toBe('recent');
+ const saved = await worker.fetch(new Request('https://example.com/api/jobs/expired'), env);
+ expect((await saved.json() as { id: string; status: string })).toMatchObject({ id: 'expired', status: 'expired' });
 });
 
 
