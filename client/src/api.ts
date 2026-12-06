@@ -10,15 +10,17 @@ const writeLocal = (key: string, value: unknown): boolean => { try { localStorag
 const removeLocal = (key: string): void => { try { localStorage.removeItem(key) } catch { /* Storage may be unavailable. */ } }
 const bookmarksKey = 'bharat-exam-radar:bookmarks', profileKey = 'bharat-exam-radar:profile'
 const snapshotsKey = `${bookmarksKey}:jobs`
+export const pickFresherJob = (current: Job | undefined, candidate: Job): Job => {
+  const sameRevision = current && (current.dateModified ?? '') === (candidate.dateModified ?? '') && (current.stageOneHash ?? '') === (candidate.stageOneHash ?? '')
+  return sameRevision && current.enrichedAt && (!candidate.enrichedAt || Date.parse(current.enrichedAt) > Date.parse(candidate.enrichedAt)) ? current : candidate
+}
 const mergeSavedJobs = (jobs: Job[], strict = false): Job[] => {
   if (typeof localStorage === 'undefined') return jobs
   const ids = new Set(readLocal<(string | number)[]>(bookmarksKey, []).map(String))
   const snapshots = readLocal<Record<string, Job>>(snapshotsKey, {})
   for (const job of jobs) if (ids.has(String(job.id))) {
-    const id = String(job.id), prev = snapshots[id]
-    const sameRevision = prev && (prev.dateModified ?? '') === (job.dateModified ?? '') && (prev.stageOneHash ?? '') === (job.stageOneHash ?? '')
-    if (sameRevision && prev.enrichedAt && (!job.enrichedAt || Date.parse(prev.enrichedAt) > Date.parse(job.enrichedAt))) continue
-    snapshots[id] = job
+    const id = String(job.id)
+    snapshots[id] = pickFresherJob(snapshots[id], job)
   }
   for (const id of Object.keys(snapshots)) if (!ids.has(id)) delete snapshots[id]
   if (Object.keys(snapshots).length) {

@@ -2,7 +2,7 @@ import { CommandPalette } from './components/CommandPalette'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Menu, Radar, SlidersHorizontal, UserRound, X } from 'lucide-react'
-import { api } from './api'
+import { api, pickFresherJob } from './api'
 import { defaultFilters, emptyProfile, type Filters, type Job, type Meta, type Profile, type TrendingItem } from './types'
 import { HeroSection } from './components/HeroSection'
 import { FilterSidebar } from './components/FilterSidebar'
@@ -86,7 +86,11 @@ export function reconcileSavedJobs(incoming: Job[], previous: Job[], mutations: 
  }
  return [...result.values()]
 }
-export function jobsForView(jobs: Job[], savedJobs: Job[], includeSaved: boolean): Job[] { return includeSaved ? uniqueJobs([...jobs, ...savedJobs]) : jobs }
+export function jobsForView(jobs: Job[], savedJobs: Job[], includeSaved: boolean): Job[] {
+ if (!includeSaved) return jobs
+ const savedById = new Map(savedJobs.map(job => [String(job.id), job]))
+ return uniqueJobs([...jobs.map(job => pickFresherJob(savedById.get(String(job.id)), job)), ...savedJobs])
+}
 export function mergeSyncJobs(incoming: Job[], previous: Job[], syncStartedAt: number): Job[] {
  const previousById = new Map(previous.map(job => [String(job.id), job]))
  return uniqueJobs(incoming.map(job => {

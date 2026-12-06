@@ -190,3 +190,12 @@ it('includes pruned snapshots only for saved or bookmarked views', () => {
  }
  expect(jobsForView([live], [pruned], true).map(job => job.id)).toEqual(['1', '2'])
 })
+
+it('prefers matching enriched snapshots in saved and bookmarked views', () => {
+ const live: Job = { id: 1, title: 'Live', organization: 'Board', category: 'SSC', dateModified: '2026-12-06', stageOneHash: 'same' }
+ const saved: Job = { ...live, id: '1', enrichedAt: '2026-12-07', description: 'Details' }
+ expect(jobsForView([live], [saved], true)).toEqual([saved])
+ expect(jobsForView([live], [saved], false)).toEqual([live])
+ expect(jobsForView([{ ...live, stageOneHash: 'new' }], [saved], true)).toEqual([{ ...live, stageOneHash: 'new' }])
+ expect(jobsForView([{ ...live, enrichedAt: '2026-12-08' }], [saved], true)).toEqual([{ ...live, enrichedAt: '2026-12-08' }])
+})
