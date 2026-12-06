@@ -232,13 +232,13 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     if (newerEnrichment || (old.dateModified ?? '') === (job.dateModified ?? '') || !job.dateModified) {
       if (old.enrichedAt) {
         if (old.organization?.trim()) merged.organization = old.organization;
-        if (old.postedAt?.trim() && (newerEnrichment || job.dateModified || !job.postedAt?.trim())) merged.postedAt = old.postedAt;
+        if (old.postedAt?.trim()) merged.postedAt = old.postedAt;
       }
       const keys = ['qualification', 'vacancies', 'summary', 'lastDate', 'startDate', 'examDate', 'minAge', 'maxAge', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode', 'enrichedAt'] as const;
       for (const key of keys) {
         const value = old[key];
         const fresh = job[key];
-        if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (newerEnrichment || (key === 'summary' && old.enrichedAt) || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
+        if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (old.enrichedAt || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
     }
     updateStatus(merged);
