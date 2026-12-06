@@ -515,28 +515,35 @@ it('prefers newer cross-URL source updates over older enriched candidates in eit
 it('preserves only concurrently changed fields during portal sync', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/concurrent-fields">Concurrent Fields Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
-  const saved = {jobs: [{...base, dateModified: 'old', enrichedAt: '2026-12-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 5, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const saved = {jobs: [{...base, enrichedAt: '2026-12-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 5, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
   const latest = {...saved, jobs: saved.jobs.map(job => ({...job}))};
-  const fresh = {...base, lastDate: '2099-02-01', vacancies: 20, dateModified: 'changed'};
+  const fresh = {...base, lastDate: '2099-02-01', vacancies: 20};
   const read = vi.spyOn(store, 'readStore').mockResolvedValue({...saved, portalCache: {upsc: [fresh]}});
   let calls = 0;
   const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => {
-    if (++calls === 2) Object.assign(latest.jobs[0], {title: 'Concurrent title', summary: 'Concurrent detail', enrichedAt: new Date().toISOString()});
+    if (++calls === 2) Object.assign(latest.jobs[0], {title: 'Concurrent title', summary: 'Concurrent detail'});
     fn(latest); return latest;
   });
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   try {
     const result = await syncAllPortals();
-    expect(result.jobs.find(job => job.id === base.id)).toMatchObject({title: 'Concurrent title', summary: 'Concurrent detail', enrichedAt: latest.jobs[0].enrichedAt, lastDate: fresh.lastDate, vacancies: 20, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]});
+    expect(result.jobs.find(job => job.id === base.id)).toMatchObject({title: 'Concurrent title', summary: 'Concurrent detail', lastDate: fresh.lastDate, vacancies: 20, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]});
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('preserves saved enrichment when only the title changes concurrently', () => {
   const [base] = parseHtmlToJobs('<a href="/saved">Saved Recruitment 2099</a>', 'Generic', 'https://example.com');
-  const old = {...base, title: 'Edited title', dateModified: 'same', enrichedAt: '2026-12-01T00:00:00Z', summary: 'Saved summary', applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]};
-  const fresh = {...base, dateModified: 'same', summary: 'Stage one'};
+  const old = {...base, title: 'Edited title', lastDate: '2099-12-31', vacancies: 42, dateModified: 'same', enrichedAt: '2026-12-01T00:00:00Z', summary: 'Saved summary', applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]};
+  const fresh = {...base, dateModified: 'same', lastDate: '2099-11-30', vacancies: 10, summary: 'Stage one'};
   expect(mergeSyncedJobs([old], [fresh], 0, [], undefined, undefined, new Set([old.id]), new Map([[old.id, new Set(['title'])]]))[0])
-    .toMatchObject({title: old.title, summary: old.summary, applyUrl: old.applyUrl, importantDates: old.importantDates, enrichedAt: old.enrichedAt});
+    .toMatchObject({title: old.title, lastDate: old.lastDate, vacancies: old.vacancies, summary: old.summary, applyUrl: old.applyUrl, importantDates: old.importantDates, enrichedAt: old.enrichedAt});
+});
+
+it('updates stage-one facts when the source revision changes', () => {
+  const [base] = parseHtmlToJobs('<a href="/revision">Revision Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, dateModified: 'old', enrichedAt: '2026-12-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 5};
+  const fresh = {...base, dateModified: 'changed', lastDate: '2099-02-01', vacancies: 20};
+  expect(mergeSyncedJobs([old], [fresh])[0]).toMatchObject({dateModified: 'changed', lastDate: fresh.lastDate, vacancies: 20});
 });
 
 it.each([
