@@ -90,6 +90,7 @@ it('counts active notices and applies the expired toggle', () => {
  expect(showUnexpired(expired, { ...defaultFilters, hideExpired: false }, now)).toBe(true)
  expect(showUnexpired({ ...expired, status: 'result' }, defaultFilters, now)).toBe(true)
  expect(showUnexpired({ ...expired, status: 'admit_card' }, defaultFilters, now)).toBe(true)
+ expect(showUnexpired({ ...expired, status: 'answer_key' }, defaultFilters, now)).toBe(true)
  const html = renderToStaticMarkup(createElement(FilterSidebar, { filters: defaultFilters, setFilters: () => {}, clear: () => {}, hasCenters: false, hasDeadlines: false }))
  expect(html).toMatch(/Hide expired openings<\/span><input type="checkbox" checked=""/)
 })
@@ -111,9 +112,9 @@ it('uses IST dates across browser timezones and at midnight', () => {
  expect(Intl.DateTimeFormat).toBe(original)
 })
 
-it('excludes closed, expired, result and admit card notices from closing soon', () => {
+it('excludes closed, expired, result, admit card and answer key notices from closing soon', () => {
  const now = Date.parse('2026-12-06T12:00:00Z')
- for (const status of [' CLOSED ', 'expired', 'result', 'admit_card']) {
+ for (const status of [' CLOSED ', 'expired', 'result', 'admit_card', 'answer_key']) {
   expect(statusMatches({ status, lastDate: '2026-12-10' } as any, 'closing_soon', now)).toBe(false)
  }
 })
