@@ -68,12 +68,12 @@ it('bypasses the HTTP cache for repeated listings requests', async () => {
   }
 })
 
-it('returns jobs when saving snapshots exceeds storage quota', async () => {
+it('returns merged jobs when saving snapshots exceeds storage quota', async () => {
   values.set('bharat-exam-radar:bookmarks', JSON.stringify(['job-1']))
   const job = { id: 'job-1', title: 'Saved', organization: 'Board', category: 'SSC', level: 'national' }
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [job] }))
   vi.stubGlobal('localStorage', { ...storage, setItem: vi.fn(() => { throw new DOMException('Quota exceeded', 'QuotaExceededError') }) })
-  expect(await api.jobs()).toMatchObject([{ id: 'job-1', title: 'Saved', level: 'National' }])
+  expect(await api.mergeSavedJobs(await api.jobs())).toMatchObject([{ id: 'job-1', title: 'Saved', level: 'National' }])
 })
 
 it('waits for the bookmark lock before reading and writing snapshots', async () => {
@@ -90,7 +90,7 @@ it('waits for the bookmark lock before reading and writing snapshots', async () 
   vi.stubGlobal('navigator', { locks: { request } })
   vi.stubGlobal('localStorage', { ...storage, getItem })
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [{ id: 'job-1', title: 'Fresh', level: 'national' }] }))
-  const jobs = api.jobs()
+  const jobs = api.mergeSavedJobs(await api.jobs())
   await lockRequested
   expect(getItem).not.toHaveBeenCalled()
   values.set('bharat-exam-radar:bookmarks', JSON.stringify(['job-1']))
@@ -185,6 +185,8 @@ it('hydrates snapshots from job listings without adding saved jobs to filtered r
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [{ ...old, id: '1', title: 'Fresh', level: 'national' }] }))
   const jobs = await api.jobs({ categories: ['SSC'] })
   expect(jobs).toHaveLength(1)
+  expect(await api.mergeSavedJobs([])).toEqual([old, missing])
+  await api.mergeSavedJobs(jobs)
   expect(await api.mergeSavedJobs([])).toEqual([jobs[0], missing])
 })
 
