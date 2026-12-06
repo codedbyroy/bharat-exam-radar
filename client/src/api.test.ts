@@ -7,6 +7,15 @@ const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (k
 beforeEach(() => { values.clear(); vi.stubGlobal('localStorage', storage) })
 afterEach(() => vi.unstubAllGlobals())
 
+it('reads existing bookmarks when locks and IndexedDB are unavailable', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ['server'] }))
+  values.set('bharat-exam-radar:bookmarks', '["existing"]')
+  expect(await api.bookmarks()).toEqual(['existing'])
+  expect(values.has('bharat-exam-radar:bookmarks:migrated')).toBe(false)
+})
+
 it.each(['unavailable', 'open throws', 'open fails', 'transaction fails', 'transaction aborts'])('rejects bookmark writes when IndexedDB is %s', async condition => {
   vi.stubGlobal('navigator', {})
   values.set('bharat-exam-radar:bookmarks', JSON.stringify(['existing']))
