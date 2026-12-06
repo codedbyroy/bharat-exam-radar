@@ -378,6 +378,14 @@ it('deduplicates retained jobs and preserves newer concurrent enrichment', () =>
   expect(mergeSyncedJobs([{...old, dateModified: undefined}], [{...fresh, dateModified: 'changed'}])[0]).toMatchObject({vacancies: 10, enrichedAt: fresh.enrichedAt});
 });
 
+it('deduplicates a concurrently updated job against a matching fresh job', () => {
+  const [base] = parseHtmlToJobs('<a href="https://example.com/a">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const changed = {...base, id: 'changed', summary: 'Concurrent update'};
+  const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/b'};
+  expect(mergeSyncedJobs([changed], [fresh], 0, [], undefined, undefined, new Set(['changed'])))
+    .toMatchObject([{id: 'changed', summary: 'Concurrent update'}]);
+});
+
 it('retains partial-feed jobs through 14 days or an open deadline', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
@@ -386,7 +394,7 @@ it('retains partial-feed jobs through 14 days or an open deadline', () => {
     const make = (id: string, postedAt: string, lastDate = '', sourcePortal = base.sourcePortal) => ({...base, id, title: `${id} Recruitment`, sourceUrl: `https://example.com/${id}`, postedAt, lastDate, sourcePortal});
     const old = '2026-11-22T11:59:59Z';
     const jobs = [make('recent', '2026-12-01T00:00:00Z'), make('boundary', '2026-11-22T12:00:00Z'), make('old', old), make('today', old, '2026-12-06'), make('future', old, '2026-12-07'), make('past', old, '2026-12-05'), make('failed', old, '2020-01-01', 'UPSC Latest'), make('bookmarked', old)];
-    expect(mergeSyncedJobs(jobs, [], 0, ['bookmarked'], new Set(['FreeJobAlert RSS'])).map(job => job.id)).toEqual(['recent', 'boundary', 'today', 'future', 'bookmarked']);
+    expect(mergeSyncedJobs(jobs, [], 0, ['bookmarked'], new Set(['FreeJobAlert RSS'])).map(job => job.id)).toEqual(['bookmarked', 'recent', 'boundary', 'today', 'future']);
   } finally { vi.useRealTimers(); }
 });
 
@@ -395,7 +403,7 @@ it('drops expired cached and concurrently changed jobs while preserving bookmark
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
   try {
     const [base] = parseHtmlToJobs('<a href="/base">Base Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
-    const make = (id: string, lastDate: string) => ({...base, id, sourceUrl: `https://example.com/${id}`, lastDate});
+    const make = (id: string, lastDate: string) => ({...base, id, title: `${id} Recruitment`, sourceUrl: `https://example.com/${id}`, lastDate});
     const expired = make('expired', '2026-10-01');
     const bookmarked = make('bookmarked', '2026-10-01');
     const changed = make('changed', '2026-10-01');

@@ -263,9 +263,9 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   }));
   const currentUrls = new Set(jobs.map(job => job.sourceUrl));
   const preserve = (job: JobPosting) => bookmarks.includes(job.id) || changedDuringSync?.has(job.id) || (initialJobIds && !initialJobIds.has(job.id)) || (syncStartedAt > 0 && Date.parse(job.postedAt) >= syncStartedAt);
-  const merged = deduplicateJobs([...jobs, ...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl) && (preserve(job) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))]);
-  const ids = new Set(merged.map(job => job.id));
-  return [...merged, ...currentStoreJobs.filter(job => preserve(job) && !ids.has(job.id))].map(job => { const updated = {...job}; updateStatus(updated); return updated; }).filter(job => bookmarks.includes(job.id) || !expired(job));
+  const preserved = currentStoreJobs.filter(job => preserve(job) && !currentUrls.has(job.sourceUrl));
+  const merged = deduplicateJobs([...preserved, ...jobs, ...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl) && (!okPortalNames || !okPortalNames.has(job.sourcePortal) || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))]);
+  return merged.map(job => { const updated = {...job}; updateStatus(updated); return updated; }).filter(job => bookmarks.includes(job.id) || !expired(job));
 }
 
 export function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
