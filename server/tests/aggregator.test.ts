@@ -287,6 +287,7 @@ it.each([
   [['RCF', 'Technician Trainee - 56 Posts', 'Graduate', '15072026', '31-12-2099'], 56, '15072026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '01/2026', '31-12-2099'], 0, '01/2026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2026', '31-12-2099'], 0, '2026'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2034', '31-12-2099'], 0, '2034'],
   [['Board', 'Assistant Recruitment', 'Graduate', '2040', '31-12-2099'], 2040, undefined],
   [['Board', 'Assistant Recruitment', 'Graduate', '2019', '31-12-2099'], 2019, undefined],
   [['Board', 'Assistant Recruitment', 'Graduate', '2025', '31-12-2099', 'Get Details'], 0, '2025'],
@@ -363,6 +364,16 @@ it.each([
     const result = await enrichJobDetail(job);
     expect(result.vacancyBreakdown).toEqual([{ label: 'General', value: '100' }, { label: 'OBC', value: '50' }]);
     expect(result.fees ?? []).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it.each(['', '<h2>Vacancy Details</h2>'])('prioritizes vacancy column headers after %j', async heading => {
+  const [job] = parseHtmlToJobs('<a href="/articles/vacancy">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `${heading}<table><tr><th>Post</th><th>Qualification</th><th>Vacancies</th></tr><tr><td>Assistant</td><td>Graduate</td><td>42</td></tr></table>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result.vacancyBreakdown).toEqual([{ label: 'Assistant', value: '42' }]);
   } finally { vi.unstubAllGlobals(); }
 });
 
