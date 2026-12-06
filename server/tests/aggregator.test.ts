@@ -1329,6 +1329,17 @@ it('keeps fee lists out of an enclosing selection section', async () => {
 
 describe('aggregator regressions', () => {
   afterEach(() => vi.unstubAllGlobals());
+  it.each([
+    ['Clerk 2,050 Posts', 2050],
+    ['Clerk 2050 Vacancies', 2050],
+    ['UPSC Vacancy 2026 - 451 Combined Defence Services Examination (I), 2027 Posts', 451],
+    ['UPSC: 451 Combined Defence Services Examination (I), 2027 Vacancies', 451],
+    ['Combined Defence Services Examination (I), 2027 Posts', 0],
+    ['Clerk 2,027 Posts', 2027],
+  ])('extracts contextual vacancy counts from %s', (title, vacancies) => {
+    const [job] = parseHtmlToJobs(`<a href="/articles/job">${title}</a>`, 'FreeJobAlert', 'https://www.freejobalert.com/');
+    expect(job.vacancies).toBe(vacancies);
+  });
   it('merges canonical URLs and IDs across feeds, preserving rich national data', () => {
     const [base] = parseHtmlToJobs('<a href="https://example.com/job/">SSC Recruitment 2099</a>', 'FreeJobAlert Bihar', 'https://example.com/');
     const state = { ...base, level: 'state' as const, state: 'Bihar', title: 'SSC Recruitment', vacancies: 0, qualification: [] };
