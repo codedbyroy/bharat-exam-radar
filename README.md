@@ -56,3 +56,9 @@ Run the scraper on the same saved pages and match its outputs to the labeled not
 ```
 
 The gate runs Vitest, the server TypeScript build and the client TypeScript/Vite build. Tests cover HTML extraction and deduplication, portal failure/cache behavior, API mapping, filtering, facets, profile scoring and selected client filter controls. They use fixtures and mocks; they do not validate current live notices or prove production concurrency safety. No lint script is configured in either package.
+
+## Cloudflare Workers deployment
+
+Create a D1 database with `npx wrangler@4 d1 create bharat-exam-radar-db`, then replace `REPLACE_WITH_D1_DATABASE_ID` in `wrangler.jsonc` with its ID. Apply the schema with `npx wrangler@4 d1 migrations apply bharat-exam-radar-db --remote` and set the Worker secret with `npx wrangler@4 secret put SYNC_SECRET`. Run `npm run deploy:cf` to build and deploy. For local Worker development, run the migrations with `--local`, create `.dev.vars` containing `SYNC_SECRET=...`, then run `npm run cf:dev`.
+
+Set GitHub Actions secrets `WORKER_URL` (the deployed Worker origin) and `SYNC_SECRET` (the same value as the Worker secret). The workflow runs every two hours and can be started manually. Bookmarks and preferences stay in the browser and are not shared across devices. The scraper upserts records; older records remain in D1 when absent from a later scrape.

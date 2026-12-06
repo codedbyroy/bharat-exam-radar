@@ -1,0 +1,56 @@
+import { filterJobs, getFacets } from '../server/services/filterEngine';
+import type { ExamCategory, FilterQuery, JobPosting, PortalStatus } from '../server/types';
+
+interface Statement { bind(...values: unknown[]): Statement; all<T>(): Promise<{ results: T[] }>; first<T>(): Promise<T | null> }
+interface Database { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown> }
+interface Env { DB: Database; SYNC_SECRET?: string; ASSETS: { fetch(request: Request): Promise<Response> } }
+const json = (data: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(data, { status, headers });
+const parse = <T>(row: { data: string }): T => JSON.parse(row.data) as T;
+
+export default {
+ async fetch(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url), path = url.pathname;
+  if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
+  if (request.method === 'GET' && path === '/api/health') return json({ status: 'ok' });
+  if (request.method === 'GET' && path === '/api/jobs') {
+   const p = url.searchParams, clauses: string[] = [], values: string[] = [];
+   for (const key of ['status', 'state', 'category'] as const) {
+    if (key === 'category') continue;
+    const value = p.get(key);
+    if (value) {
+     if (key === 'state' && p.get('includeNational') !== 'false') { clauses.push('(state = ? COLLATE NOCASE OR state = ? COLLATE NOCASE)'); values.push(value, 'All India'); }
+     else { clauses.push(`${key} = ? COLLATE NOCASE`); values.push(value); }
+    }
+   }
+   const categories = [...p.getAll('category'), ...p.getAll('targetCategories')].flatMap(value => value.split(',')).map(value => value.trim()).filter(Boolean);
+   if (categories.length) { clauses.push(`category COLLATE NOCASE IN (${categories.map(() => '?').join(',')})`); values.push(...categories); }
+   const result = await env.DB.prepare(`SELECT data FROM jobs${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''}`).bind(...values).all<{data:string}>();
+   const query: FilterQuery & {hideExpired?: boolean} = { q: p.get('q') || undefined, level: p.get('level') || undefined, state: p.get('state') || undefined, categories: categories as ExamCategory[], includeNational: p.get('includeNational') !== 'false', center: p.get('center') || undefined, qualification: p.get('qualification') || undefined, age: p.get('age') ? Number(p.get('age')) : undefined, status: p.get('status') || undefined, sort: p.get('sort') || undefined, hideExpired: p.get('hideExpired') === 'true' };
+   return json(filterJobs(result.results.map(parse<JobPosting>), query), 200, { 'Cache-Control': 'public, max-age=300' });
+  }
+  if (request.method === 'GET' && path.startsWith('/api/jobs/')) {
+   let id: string; try { id = decodeURIComponent(path.slice('/api/jobs/'.length)); } catch { return json({ error: 'Invalid id' }, 400); }
+   const row = await env.DB.prepare('SELECT data FROM jobs WHERE id = ?').bind(id).first<{data:string}>();
+   return row ? json(parse<JobPosting>(row)) : json({ error: 'Job not found' }, 404);
+  }
+  if (request.method === 'GET' && path === '/api/meta') {
+   const [jobRows, statusRows, trendingRow] = await Promise.all([env.DB.prepare('SELECT data FROM jobs').all<{data:string}>(), env.DB.prepare('SELECT data FROM portal_statuses').all<{data:string}>(), env.DB.prepare("SELECT value FROM meta WHERE key = 'trending'").first<{value:string}>()]);
+   const jobs = jobRows.results.map(parse<JobPosting>), portalStatuses = statusRows.results.map(parse<PortalStatus>), facets = getFacets(jobs);
+   return json({ facets, states: Object.keys(facets.state).sort(), examCenters: Object.keys(facets.examCenter).sort(), portalStatuses, trending: trendingRow ? JSON.parse(trendingRow.value) : [], kpis: { activeJobs: jobs.filter(j => j.status === 'active' || j.status === 'closing_soon').length, closingThisWeek: jobs.filter(j => j.status === 'closing_soon').length, totalVacancies: jobs.reduce((sum, j) => sum + j.vacancies, 0), portalsLive: portalStatuses.filter(p => p.status === 'ok').length } });
+  }
+  if (request.method === 'POST' && path === '/api/sync') {
+   if (!env.SYNC_SECRET || request.headers.get('Authorization') !== `Bearer ${env.SYNC_SECRET}`) return json({ error: 'Unauthorized' }, 401);
+   let body: {jobs?: JobPosting[]; portalStatuses?: PortalStatus[]; trending?: unknown[]};
+   try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
+   if (!body || !Array.isArray(body.jobs) || !Array.isArray(body.portalStatuses) || (body.trending !== undefined && !Array.isArray(body.trending)) || body.jobs.some(j => !j || typeof j.id !== 'string' || !j.id || typeof j.status !== 'string' || typeof j.state !== 'string' || typeof j.category !== 'string' || typeof j.lastDate !== 'string' || !Array.isArray(j.qualification) || !Array.isArray(j.examCenters) || typeof j.title !== 'string' || typeof j.organization !== 'string' || typeof j.level !== 'string' || typeof j.postedAt !== 'string' || typeof j.vacancies !== 'number') || body.portalStatuses.some(p => !p || typeof p.id !== 'string' || !p.id)) return json({ error: 'Invalid sync payload' }, 400);
+   const statements = [
+    ...body.jobs.map(j => env.DB.prepare('INSERT INTO jobs (id, status, state, category, last_date, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, state=excluded.state, category=excluded.category, last_date=excluded.last_date, data=excluded.data').bind(j.id, j.status, j.state, j.category, j.lastDate, JSON.stringify(j))),
+    ...body.portalStatuses.map(p => env.DB.prepare('INSERT INTO portal_statuses (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(p.id, JSON.stringify(p))),
+    ...(body.trending ? [env.DB.prepare("INSERT INTO meta (key, value) VALUES ('trending', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(body.trending))] : []),
+   ];
+   if (statements.length) await env.DB.batch(statements);
+   return json({ jobs: body.jobs.length, portalStatuses: body.portalStatuses.length });
+  }
+  return json({ error: 'Not found' }, 404);
+ }
+};
