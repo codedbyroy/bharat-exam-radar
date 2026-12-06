@@ -276,8 +276,9 @@ it.each([
   [['Board', 'General Counsellor - 2 Posts', 'Graduate', '8535', '31-12-2099'], 2, '8535'],
   [['RCF', 'Technician Trainee - 56 Posts', 'Graduate', '15072026', '31-12-2099'], 56, '15072026'],
   [['Board', 'Assistant Recruitment', 'Graduate', '01/2026', '31-12-2099'], 0, '01/2026'],
-  [['Board', 'Assistant Recruitment', 'Graduate', '2026', '31-12-2099'], 2026, undefined],
-  [['Board', 'Assistant Recruitment', 'Graduate', '2025', '31-12-2099', 'Get Details'], 2025, undefined],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2026', '31-12-2099'], 0, '2026'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2025', '31-12-2099', 'Get Details'], 0, '2025'],
+  [['Board', 'Assistant Recruitment', 'Graduate', '2025 Posts', '31-12-2099'], 2025, undefined],
 ])('infers headerless columns in %j', (cells, vacancies, advtNo) => {
   const html = `<table><tr>${cells.map((cell, i) => `<td>${i === 1 ? `<a href="/articles/job">${cell}</a>` : cell}</td>`).join('')}</tr></table>`;
   const job = parseLatestTableRows(html)[0];
@@ -290,11 +291,24 @@ it.each([['BPSC', 'State PSC'], ['CSBC', 'Police'], ['UPSC Latest', 'UPSC']])('p
   expect(parseLatestTableRows(html, portal, 'https://example.com/')[0]).toMatchObject({ category });
 });
 
-it('only infers a deadline from unknown table headers', () => {
-  const html = '<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Other</th><th>Other</th><th>Links</th></tr><tr><td>Board</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>100</td><td>31-12-2099</td><td>Links</td></tr></table>';
+it.each(['Start Date', 'Exam Date', 'Other'])('ignores dates under %s headers', header => {
+  const html = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>${header}</th><th>Other</th><th>Links</th></tr><tr><td>Board</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>01-01-2020</td><td>31-12-2099</td><td>Links</td></tr></table>`;
   const job = parseLatestTableRows(html)[0];
-  expect(job).toMatchObject({ vacancies: 0, lastDate: '2099-12-31', qualification: [] });
+  expect(job).toMatchObject({ vacancies: 0, lastDate: '', qualification: [] });
   expect(job.advtNo).toBeUndefined();
+});
+
+it('uses sibling count column evidence for standalone years', () => {
+  const rows = [['First Recruitment', '450'], ['Second Recruitment', '2025']];
+  const html = `<table>${rows.map(([title, count], i) => `<tr><td>Board</td><td><a href="/articles/job${i}">${title}</a></td><td>Graduate</td><td>${count}</td><td>31-12-2099</td></tr>`).join('')}</table>`;
+  expect(parseLatestTableRows(html).map(job => job.vacancies)).toEqual([450, 2025]);
+});
+
+it('extracts fee lists under an overview heading', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/fees">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Overview</th></tr><tr><td>Application Fee</td><td><ul><li>General: Rs. 500</li><li>SC/ST: Nil</li></ul></td></tr></table>')));
+  expect((await enrichJobDetail(job)).fees).toEqual([{ label: 'General', value: 'Rs. 500' }, { label: 'SC/ST', value: 'Nil' }]);
+  vi.unstubAllGlobals();
 });
 
 it.each(['Application Deadline', 'Cut Off Window'])('extracts deadlines under %s headers', header => {
