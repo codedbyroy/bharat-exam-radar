@@ -19,8 +19,8 @@ it('migrates server data once and reads persisted values', async () => {
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
 
-it('persists defaults when endpoints fail', async () => {
-  const fetchMock = vi.fn().mockResolvedValueOnce({ ok: false, status: 404, statusText: 'Not Found' }).mockRejectedValueOnce(new Error('worker failure'))
+it.each([404, 405, 501])('persists defaults for unsupported endpoints (%s)', async status => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: false, status, statusText: 'Unsupported' })
   vi.stubGlobal('fetch', fetchMock)
   expect(await api.bookmarks()).toEqual([])
   expect(await api.profile()).toEqual(emptyProfile)
@@ -28,4 +28,38 @@ it('persists defaults when endpoints fail', async () => {
   expect(JSON.parse(values.get('bharat-exam-radar:profile')!)).toEqual(emptyProfile)
   await api.bookmarks(); await api.profile()
   expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it.each(['network', 'server', 'timeout'])('retries both migrations after %s failure', async failure => {
+  const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+    if (fetchMock.mock.calls.length <= 2) {
+      if (failure === 'server') return { ok: false, status: 503, statusText: 'Unavailable' }
+      throw new Error(failure)
+    }
+    return { ok: true, json: async () => url.endsWith('/bookmarks') ? ['job-1'] : { homeState: 'Bihar', preferredCenters: [], targetCategories: [] } }
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  expect(await api.bookmarks()).toEqual([])
+  expect(await api.profile()).toEqual(emptyProfile)
+  expect(values.size).toBe(0)
+  expect(await api.bookmarks()).toEqual(['job-1'])
+  expect(await api.profile()).toMatchObject({ homeState: 'Bihar' })
+  expect(values.size).toBe(2)
+})
+
+it.each([{ status: 200, headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }) }, { status: 204 }])('persists defaults for HTML or empty responses', async response => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, ...response })
+  vi.stubGlobal('fetch', fetchMock)
+  expect(await api.bookmarks()).toEqual([])
+  expect(await api.profile()).toEqual(emptyProfile)
+  expect(values.size).toBe(2)
+  await api.bookmarks(); await api.profile()
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it('persists valid empty JSON responses', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => url.endsWith('/bookmarks') ? [] : { homeState: '', preferredCenters: [], targetCategories: [] } })))
+  await api.bookmarks(); await api.profile()
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual([])
+  expect(values.has('bharat-exam-radar:profile')).toBe(true)
 })
