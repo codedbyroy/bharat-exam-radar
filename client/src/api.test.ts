@@ -142,10 +142,11 @@ it('retains pruned bookmarked jobs and prefers fresh server versions', async () 
   expect(api.mergeSavedJobs([])).toEqual([])
 })
 
-it('refreshes bookmarked snapshots from job details', async () => {
+it('does not refresh bookmarked snapshots when fetching job details', async () => {
   const job = { id: 'job-1', title: 'Saved', organization: 'Board', category: 'SSC' }
   await api.saveBookmark(job.id, job)
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...job, title: 'Updated', level: 'national', summary: 'Details' }) }))
   const detail = await api.jobDetail(job.id)
-  expect(api.mergeSavedJobs([])).toEqual([detail])
+  expect(detail.title).toBe('Updated')
+  expect(api.mergeSavedJobs([])).toEqual([job])
 })
