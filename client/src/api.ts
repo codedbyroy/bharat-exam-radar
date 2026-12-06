@@ -45,39 +45,39 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
 const bookmarkPendingKey = `${bookmarksKey}:pending`
 type BookmarkChanges = Record<string, { id: string | number; saved: boolean }>
 let bookmarkLockTail: Promise<void> = Promise.resolve()
-const bookmarkLeaseKey = `${bookmarksKey}:lease`
-const withBookmarkLease = async <T>(action: () => T | Promise<T>): Promise<T> => {
-  const owner = `${Date.now()}-${Math.random()}-${Math.random()}`
-  const deadline = Date.now() + 5000
-  while (Date.now() < deadline) {
-    const lease = readLocal<{ owner: string; expires: number } | null>(bookmarkLeaseKey, null)
-    if (!lease || lease.expires <= Date.now()) {
-      localStorage.setItem(bookmarkLeaseKey, JSON.stringify({ owner, expires: Date.now() + 2000 }))
-      await new Promise(resolve => setTimeout(resolve, 20))
-      const acquired = readLocal<{ owner: string; expires: number } | null>(bookmarkLeaseKey, null)
-      if (acquired?.owner === owner && acquired.expires > Date.now()) {
-        try { return await action() }
-        finally {
-          if (readLocal<{ owner: string } | null>(bookmarkLeaseKey, null)?.owner === owner) removeLocal(bookmarkLeaseKey)
-        }
-      }
-    }
-    await new Promise(resolve => setTimeout(resolve, 20))
-  }
-  throw new Error('Timed out acquiring bookmark lock')
-}
-const withBookmarkLock = async <T>(action: () => T | Promise<T>): Promise<T> => {
+const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-    const result = await navigator.locks.request('bharat_exam_radar_bookmarks', async () => {
-      try { return { ok: true as const, value: await action() } }
-      catch (error) { return { ok: false as const, error } }
-    })
-    if (!result.ok) throw result.error
-    return result.value
+    return navigator.locks.request('bharat_exam_radar_bookmarks', action)
   }
-  const result = bookmarkLockTail.then(() => withBookmarkLease(action))
-  bookmarkLockTail = result.then(() => {}).catch(() => {})
-  return result
+  const queued = () => {
+    const result = bookmarkLockTail.then(action)
+    bookmarkLockTail = result.then(() => {}, () => {})
+    return result
+  }
+  if (typeof indexedDB === 'undefined') return queued()
+  let db: IDBDatabase
+  try {
+    db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('bharat-exam-radar-bookmark-lock', 1)
+      request.onupgradeneeded = () => { request.result.createObjectStore('lock') }
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+  } catch { return queued() }
+  return new Promise<T>((resolve, reject) => {
+    let value: T
+    let actionError: unknown
+    let failed = false
+    try {
+      const transaction = db.transaction('lock', 'readwrite')
+      const request = transaction.objectStore('lock').get('bookmarks')
+      request.onsuccess = () => {
+        try { value = action() } catch (error) { failed = true; actionError = error; transaction.abort() }
+      }
+      transaction.oncomplete = () => { db.close(); resolve(value) }
+      transaction.onabort = transaction.onerror = () => { db.close(); reject(failed ? actionError : transaction.error) }
+    } catch (error) { db.close(); reject(error) }
+  })
 }
 const recordBookmarkChange = (id: string | number, saved: boolean, hadBookmarks: boolean) => {
   if (hadBookmarks && !hasLocal(bookmarkPendingKey)) return
