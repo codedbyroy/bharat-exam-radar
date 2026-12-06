@@ -139,6 +139,7 @@ it('counts active notices and applies the expired toggle', () => {
  expect(showUnexpired({ ...expired, status: 'result' }, defaultFilters, now)).toBe(true)
  expect(showUnexpired({ ...expired, status: 'admit_card' }, defaultFilters, now)).toBe(true)
  expect(showUnexpired({ ...expired, status: 'answer_key' }, defaultFilters, now)).toBe(true)
+expect(showUnexpired({ ...expired, status: 'syllabus' }, { ...defaultFilters, hideExpired: true }, now)).toBe(true)
  const html = renderToStaticMarkup(createElement(FilterSidebar, { filters: defaultFilters, setFilters: () => {}, clear: () => {}, hasCenters: false, hasDeadlines: false }))
  expect(html).toMatch(/Hide expired openings<\/span><input type="checkbox" checked=""/)
 })
