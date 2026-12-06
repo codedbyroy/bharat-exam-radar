@@ -14,3 +14,6 @@ __pycache__/
 .worktrees/
 .dual-forge/
 server/data/store.json
+
+.dev.vars
+.wrangler/
