@@ -653,7 +653,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     });
     if (dateRows.length) {
       enriched.importantDates = dateRows;
-      enriched.lastDate = dateRows.find(row => /last|closing|end|deadline|due/i.test(row.label))?.date || enriched.lastDate;
+      enriched.lastDate = dateRows.find(row => !/\b(?:exam(?:ination)?|admit\s*card|result|fee|correction|objection)\b/i.test(row.label) && /last|closing|end|deadline|due/i.test(row.label))?.date || enriched.lastDate;
       enriched.startDate = dateRows.find(row => /start|begin|opening/i.test(row.label))?.date || enriched.startDate;
     }
     const pageText = $('article, main').length ? text($('article, main').first()) : text($('body'));

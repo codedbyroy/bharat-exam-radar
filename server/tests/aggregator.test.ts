@@ -263,6 +263,15 @@ it.each(['Last Date', 'Due Date'])('uses the extended deadline from important da
   expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-31');
 });
 
+it('ignores non-application deadlines when selecting the application deadline', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/date">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = '<table><tr><th>Important Dates</th></tr><tr><td>Exam Deadline</td><td>01-01-2020</td></tr><tr><td>Fee Deadline</td><td>02-01-2020</td></tr><tr><td>Application Deadline</td><td>31-12-2099</td></tr></table>';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-31');
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('parses five, six and seven cell tables with generic links', () => {
   const rows = [
     ['SSC','Clerk Recruitment 2099','100','7 December 2099','Get Details'],
