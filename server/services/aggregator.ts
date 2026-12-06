@@ -139,9 +139,17 @@ function examCentersForState(state: string): string[] {
 }
 
 function titleVacancies(title: string): number {
-  const counts = [...title.matchAll(/\b([\d,]+)\s*(?:posts?|vacanc(?:y|ies))\b/gi)]
-    .map(match => Number(match[1].replace(/,/g, ''))).filter(count => count < 2000 || count > 2099);
-  if (counts.length) return counts[0];
+  const preceding = /\b(?:posts?|vacanc(?:y|ies))\s*$/i.test(title)
+    ? title.match(/(?:^\s*|\s-\s*|:\s*)([\d,]+)\s+(?=\D)/)?.[1] : undefined;
+  const precedingCount = preceding ? Number(preceding.replace(/,/g, '')) : 0;
+  const count = [...title.matchAll(/\b([\d,]+)\s*(posts?|vacanc(?:y|ies))\b/gi)].find(match => {
+    if (!/^20\d{2}$/.test(match[1])) return true;
+    const before = title.slice(0, match.index);
+    if (/,\s*$/.test(before) || /\b(?:exam(?:ination)?|notification)\b[^\d]*$/i.test(before)) return false;
+    return !precedingCount || /^vacanc(?:y|ies)$/i.test(match[2]) && precedingCount === Number(match[1]);
+  });
+  if (count) return Number(count[1].replace(/,/g, ''));
+  if (precedingCount && (precedingCount < 2000 || precedingCount > 2099 || preceding?.includes(','))) return precedingCount;
   const leading = title.match(/^\s*([\d,]+)\s+(?=\D)/)?.[1];
   return leading && /\b(?:posts?|vacanc(?:y|ies))\b/i.test(title) ? Number(leading.replace(/,/g, '')) : 0;
 }
