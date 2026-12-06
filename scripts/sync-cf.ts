@@ -31,6 +31,9 @@ try {
 const store = await readStore();
 const jobs = store.jobs.filter(job => !job.isSample).map(job => {
   const old = existingById.get(job.id);
+  if (old && !job.enrichedAt && !job.enrichAttemptedAt && old.enrichAttemptedAt &&
+      (old.dateModified ?? '') === (job.dateModified ?? '') &&
+      (old.stageOneHash ?? '') === (job.stageOneHash ?? '')) job = { ...job, enrichAttemptedAt: old.enrichAttemptedAt };
   if (!old?.enrichedAt ||
       (old.dateModified ?? '') !== (job.dateModified ?? '') ||
       (old.stageOneHash ?? '') !== (job.stageOneHash ?? '')) return job;

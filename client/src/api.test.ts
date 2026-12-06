@@ -59,6 +59,24 @@ it('persists fallback migration and preserves concurrent per-ID operations', asy
   expect(await reloaded.savedJobs()).toContainEqual(job)
 })
 
+it('does not restore a concurrently removed bookmark during snapshot refresh', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  const base = 'bharat-exam-radar:bookmarks'
+  const job = { id: 'race', title: 'Old', organization: 'Board', category: 'SSC' }
+  await api.saveBookmark(job.id, job)
+  const writes: string[] = []
+  vi.stubGlobal('localStorage', { ...storage, get length() { return values.size }, setItem: (key: string, value: string) => {
+    writes.push(key)
+    if (key === base + ':jobs:item:race') values.set(base + ':op:race', JSON.stringify({ id: 'race', saved: false, clearedLegacy: true }))
+    storage.setItem(key, value)
+  } })
+  await api.mergeSavedJobs([{ ...job, title: 'Fresh' }])
+  expect(writes).not.toContain(base + ':op:race')
+  expect(JSON.parse(values.get(base + ':op:race')!)).toEqual({ id: 'race', saved: false, clearedLegacy: true })
+  expect(await api.savedJobs()).toEqual([])
+})
+
 it('preserves legacy snapshots after fallback migration and reload', async () => {
   vi.stubGlobal('navigator', {})
   vi.stubGlobal('indexedDB', undefined)
@@ -181,7 +199,7 @@ it('keeps fallback changes atomic per ID and never writes shared keys', async ()
   await api.saveBookmark('old')
   expect(await api.savedJobs()).toContainEqual(fresh)
   await api.mergeSavedJobs([{ ...other, id: 'first', title: 'Listing', enrichedAt: undefined }])
-  expect(writes.every(key => key.startsWith(base + ':op:'))).toBe(true)
+  expect(writes.every(key => key.startsWith(base + ':op:') || key.startsWith(base + ':jobs:item:'))).toBe(true)
   expect([base, base + ':pending', base + ':jobs'].map(key => values.get(key))).toEqual(shared)
   expect(JSON.parse(values.get(base + ':op:old')!)).toEqual({ id: 'old', saved: true, job: fresh, clearedLegacy: true })
   expect(api.localBookmarks()).toEqual(expect.arrayContaining(['first', 'second', 'old']))

@@ -58,6 +58,20 @@ describe('portal aggregation', () => {
 
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([missingLinks.sourceUrl, missingDate.sourceUrl, complete.sourceUrl]);
   });
+  it('rotates failed enrichment behind unattempted jobs after cooldown', async () => {
+    const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
+    const jobs = [1, 2].map(id => ({ ...base, id: `rotation-${id}`, sourceUrl: `https://www.freejobalert.com/articles/rotation-${id}` }));
+    (await store.readStore()).jobs = jobs;
+    const fetchMock = vi.fn().mockRejectedValue(new Error('offline'));
+    vi.stubGlobal('fetch', fetchMock);
+    await enrichPendingJobs({ maxJobs: 1 });
+    expect((await store.readStore()).jobs[0].enrichAttemptedAt).toBeTruthy();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * 60 * 60 * 1000);
+    try {
+      await enrichPendingJobs({ maxJobs: 1 });
+      expect(String(fetchMock.mock.calls[1][0])).toBe(jobs[1].sourceUrl);
+    } finally { now.mockRestore(); }
+  });
   it('limits the number of jobs and stops at the time budget', async () => {
     const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
     (await store.readStore()).jobs = [1, 2, 3].map(id => ({ ...base, id: `budget-${id}`, sourceUrl: `https://www.freejobalert.com/articles/budget-${id}` }));
