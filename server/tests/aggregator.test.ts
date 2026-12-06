@@ -283,7 +283,7 @@ it('validates every enrichment redirect before fetching it', async () => {
     }
     fetchMock.mockReset()
       .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '/articles/next' } }))
-      .mockResolvedValueOnce(new Response('<script type="application/ld+json">{"@type":"JobPosting","description":"Redirected summary"}</script>'));
+      .mockResolvedValueOnce(new Response('<script type="application/ld+json">{"@type":"JobPosting","title":"SSC Recruitment 2026","description":"Redirected summary"}</script>'));
     expect((await enrichJobDetail(job)).summary).toBe('Redirected summary');
     expect(String(fetchMock.mock.calls[1][0])).toBe('https://www.freejobalert.com/articles/next');
     expect(fetchMock.mock.calls[1][1]).toMatchObject({ redirect: 'manual' });
@@ -313,7 +313,7 @@ it('recomputes status when enrichment adds a future start date', async () => {
 
 it('enriches article structured data, tables and official links', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
-  const page = `<script type="application/ld+json">{"@type":"JobPosting","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission"}}</script>
+  const page = `<script type="application/ld+json">{"@type":"JobPosting","title":"SSC Recruitment 2026","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission"}}</script>
   <table><tr><th colspan="2">Important Dates</th></tr><tr><td>Start Date</td><td>01/06/2026</td></tr><tr><td>Last Date</td><td>30-06-2026</td></tr></table>
   <table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>48</td></tr></table>
   <table><tr><th>Application Fee</th></tr><tr><td>General</td><td>500</td></tr><tr><td>SC/ST</td><td>250</td></tr></table>
@@ -417,7 +417,7 @@ it('parses natural and ISO dates in important dates, summaries and structured da
   for (const value of ['7 December 2099', '07 Dec 2099', 'December 7, 2099', '2099-12-07']) {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>${value}</td></tr></table>`)));
     expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-07');
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<script type="application/ld+json">${JSON.stringify({'@type':'JobPosting', validThrough:value})}</script>`)));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<script type="application/ld+json">${JSON.stringify({'@type':'JobPosting', title: job.title, validThrough:value})}</script>`)));
     expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-07');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<article>Last Date: ${value}</article>`)));
     expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-07');
@@ -749,7 +749,7 @@ it('passes only JobPosting JSON-LD to the bounded core snippet', async () => {
   const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValue(null);
   const [job] = parseHtmlToJobs('<a href="/articles/core">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   const graph = ['BreadcrumbList', 'NewsMediaOrganization', 'WebSite', 'FAQPage'].map(type => ({'@type': type, name: `NOISE_${type}`}));
-  graph.push({'@type': 'JobPosting', name: 'KEEP_JOB_POSTING'});
+  graph.push({'@type': 'JobPosting', name: 'KEEP_JOB_POSTING', title: job.title} as typeof graph[number]);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<script type="application/ld+json">${JSON.stringify({'@graph': graph})}</script><table><tr><th>Eligibility</th><td>${'x'.repeat(2000)}</td></tr></table>`)));
   try {
     await enrichJobDetail(job);
@@ -1077,7 +1077,7 @@ it.each([
     if (++calls === 2) Object.assign(latest.jobs[0], edit);
     fn(latest); return latest;
   });
-  const page = `<script type="application/ld+json">{"@type":"JobPosting","description":"Apply today"}</script><p>Qualification: 12th, Diploma</p><a href="https://official.gov.in/apply">Apply Online</a><table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01-03-2099</td></tr></table><table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>48</td></tr></table>`;
+  const page = `<script type="application/ld+json">{"@type":"JobPosting","title":"Stage Two Recruitment 2099","description":"Apply today"}</script><p>Qualification: 12th, Diploma</p><a href="https://official.gov.in/apply">Apply Online</a><table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01-03-2099</td></tr></table><table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>48</td></tr></table>`;
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
     if (String(input) === base.sourceUrl) return new Response(page);
     throw new Error('offline');
@@ -1195,7 +1195,7 @@ it('preserves enrichment for unchanged feed facts and refreshes changed facts', 
   const [feed] = parseHtmlToJobs('<a href="/articles/signature">Example Recruitment 2099 10 Posts</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   Object.assign(feed, {lastDate: '2099-12-31', qualification: ['Graduate'], applyUrl: 'https://official.gov.in/apply'});
   const [stageOne] = mergeSyncedJobs([], [feed]);
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<script type="application/ld+json">{"@type":"JobPosting","description":"Recruitment details"}</script><table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>42</td></tr></table>')));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<script type="application/ld+json">{"@type":"JobPosting","title":"Example Recruitment 2099 10 Posts","description":"Recruitment details"}</script><table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>42</td></tr></table>')));
   try {
     const enriched = await enrichJobDetail(stageOne);
     expect(enriched).toMatchObject({vacancies: 42, stageOneHash: stageOne.stageOneHash});
@@ -1271,7 +1271,7 @@ it('keeps structured summaries when bridge fills missing fields', async () => {
   const bridge = await import('../services/llmBridge.js');
   const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValue({isNewJob: true, title: '', organization: '', level: 'national', state: '', category: 'SSC', summary: 'LLM summary', lastDate: '2099-12-31', qualification: [], minAge: 0, maxAge: 0, vacancies: 0, importantDates: [], vacancyBreakdown: [], fees: [], selectionProcess: []});
   const [job] = parseHtmlToJobs('<a href="/articles/summary">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<script type="application/ld+json">{"@type":"JobPosting","description":"Source summary"}</script>')));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<script type="application/ld+json">{"@type":"JobPosting","title":"SSC Recruitment 2099","description":"Source summary"}</script>')));
   try {
     expect(await enrichJobDetail(job)).toMatchObject({summary: 'Source summary', lastDate: '2099-12-31'});
     expect(spy).toHaveBeenCalled();
@@ -1504,7 +1504,7 @@ it.each([
 
 it('extracts figure sections without TOC or metadata noise', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/fig">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
-  const page = `<article><script type="application/ld+json">{"@type":"JobPosting","description":"Applications are open. Apply online. Check the vacancy details and read more."}</script>
+  const page = `<article><script type="application/ld+json">{"@type":"JobPosting","title":"SSC Recruitment 2099","description":"Applications are open. Apply online. Check the vacancy details and read more."}</script>
   <h2>Overview</h2><figure><table><tr><td>Advertisement Number</td><td>8535</td></tr><tr><td>Panel Year</td><td>2099</td></tr><tr><td>Application Fee</td><td>12-13</td></tr><tr><td>Category-wise Vacancy Details</td><td>1</td></tr></table></figure>
   <h2>Application Fee</h2><figure><table><tr><td>General</td><td>Rs. 500</td></tr><tr><td>Salary</td><td>1000</td></tr></table></figure>
   <h2>Vacancy Details</h2><figure><table><tr><td>Assistant</td><td>56</td></tr></table></figure>
@@ -1751,6 +1751,16 @@ it('selects only the matching JobPosting from structured data', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
   try {
     expect(await enrichJobDetail(job)).toMatchObject({ organization: 'SSC', summary: 'Correct job.', lastDate: '2099-12-31' });
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('ignores a single unrelated JobPosting', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  Object.assign(job, { organization: 'SSC', lastDate: '', summary: 'Original summary.' });
+  const page = `<script type="application/ld+json">{"@type":"JobPosting","title":"Unrelated vacancy","url":"/articles/other","description":"Wrong job.","hiringOrganization":{"name":"Other"},"validThrough":"2098-01-01"}</script><article>Job details</article>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    expect(await enrichJobDetail(job)).toMatchObject({ organization: 'SSC', lastDate: '', summary: 'Original summary.' });
   } finally { vi.unstubAllGlobals(); }
 });
 
