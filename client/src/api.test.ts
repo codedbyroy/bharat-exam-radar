@@ -7,51 +7,29 @@ const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (k
 beforeEach(() => { values.clear(); vi.stubGlobal('localStorage', storage) })
 afterEach(() => vi.unstubAllGlobals())
 
-it('waits for a localStorage lease and releases it after an error', async () => {
-  const lockKey = 'bharat-exam-radar:bookmarks:lock'
-  const error = new Error('write failed')
-  vi.useFakeTimers()
-  try {
-    vi.stubGlobal('navigator', {})
-    vi.stubGlobal('indexedDB', undefined)
-    values.set(lockKey, JSON.stringify({ owner: 'another-tab', expires: Date.now() + 1000 }))
-    vi.stubGlobal('localStorage', { ...storage, setItem: (key: string, value: string) => {
-      if (key === 'bharat-exam-radar:bookmarks' && JSON.parse(value).includes('bad')) throw error
-      storage.setItem(key, value)
-    } })
-    const first = api.saveBookmark('bad')
-    const failure = expect(first).rejects.toBe(error)
-    const second = api.saveBookmark('good')
-    await vi.advanceTimersByTimeAsync(20)
-    expect(values.has('bharat-exam-radar:bookmarks')).toBe(false)
-    expect(JSON.parse(values.get(lockKey)!).owner).toBe('another-tab')
-    values.delete(lockKey)
-    await vi.runAllTimersAsync()
-    await failure
-    await second
-    expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['good'])
-    expect(values.has(lockKey)).toBe(false)
-  } finally { vi.useRealTimers() }
-})
-
-it('falls back to the queue when an IndexedDB transaction fails before the action', async () => {
-  const close = vi.fn()
-  const write = vi.fn(storage.setItem)
-  const request = { onsuccess: undefined as undefined | (() => void), onerror: undefined as undefined | (() => void) }
-  const transaction = { objectStore: () => ({ get: () => request }), onerror: undefined as undefined | (() => void), onabort: undefined as undefined | (() => void), oncomplete: undefined as undefined | (() => void) }
-  const openRequest = { result: { transaction: () => transaction, close }, onsuccess: undefined as undefined | (() => void) }
+it.each(['unavailable', 'open throws', 'open fails', 'transaction fails', 'transaction aborts'])('rejects bookmark writes when IndexedDB is %s', async condition => {
   vi.stubGlobal('navigator', {})
-  vi.stubGlobal('localStorage', { ...storage, setItem: write })
-  vi.stubGlobal('indexedDB', { open: () => { queueMicrotask(() => openRequest.onsuccess?.()); return openRequest } })
-  const result = api.saveBookmark('job-1')
-  await new Promise<void>(resolve => setTimeout(resolve, 0))
-  transaction.onerror?.()
-  transaction.onabort?.()
-  request.onsuccess?.()
-  await result
-  expect(write.mock.calls.filter(([key]) => key === 'bharat-exam-radar:bookmarks')).toHaveLength(1)
-  expect(close).toHaveBeenCalledTimes(1)
-  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['job-1'])
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify(['existing']))
+  const before = new Map(values)
+  if (condition === 'unavailable') vi.stubGlobal('indexedDB', undefined)
+  else if (condition === 'open throws') vi.stubGlobal('indexedDB', { open: () => { throw new Error('open failed') } })
+  else if (condition === 'open fails') vi.stubGlobal('indexedDB', { open: () => {
+    const request = { onerror: () => {}, error: new Error('open failed') }
+    queueMicrotask(() => request.onerror())
+    return request
+  } })
+  else vi.stubGlobal('indexedDB', { open: () => {
+    const tx = { onerror: () => {}, onabort: () => {}, objectStore: () => ({ get: () => ({}) }) }
+    const request = { result: { transaction: () => {
+      queueMicrotask(() => condition === 'transaction fails' ? tx.onerror() : tx.onabort())
+      return tx
+    }, close: () => {} }, onsuccess: () => {} }
+    queueMicrotask(() => request.onsuccess())
+    return request
+  } })
+  await expect(api.saveBookmark('new')).rejects.toThrow(/cannot be safely serialized/)
+  await expect(api.removeBookmark('existing')).rejects.toThrow(/cannot be safely serialized/)
+  expect(values).toEqual(before)
 })
 
 it('migrates server data once and reads persisted values', async () => {
@@ -411,21 +389,4 @@ it('serializes fallback mutations inside IndexedDB readwrite transactions', asyn
   expect(transaction).toHaveBeenCalledTimes(2)
   expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['external', 'first', 'second'])
   expect(db.close).toHaveBeenCalledTimes(2)
-})
-
-it.each(['unavailable', 'open failure'])('recovers the in-process queue after a write failure when IndexedDB is %s', async condition => {
-  vi.stubGlobal('navigator', {})
-  if (condition === 'unavailable') vi.stubGlobal('indexedDB', undefined)
-  else vi.stubGlobal('indexedDB', { open: () => { throw new Error('open failed') } })
-  const error = new Error('write failed')
-  let fail = true
-  vi.stubGlobal('localStorage', { ...storage, setItem: (key: string, value: string) => {
-    if (key === 'bharat-exam-radar:bookmarks' && fail) { fail = false; throw error }
-    storage.setItem(key, value)
-  } })
-  const first = api.saveBookmark('first')
-  const second = api.saveBookmark('second')
-  await expect(first).rejects.toBe(error)
-  await expect(second).resolves.toBeUndefined()
-  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['second'])
 })
