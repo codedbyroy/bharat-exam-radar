@@ -122,7 +122,7 @@ export function updateStatus(job: JobPosting): void {
 
 function staleUndated(job: JobPosting): boolean {
   const posted = Date.parse(job.postedAt);
-  return !job.lastDate && Number.isFinite(posted) && posted < Date.now() - 45 * day;
+  return !['result', 'admit_card', 'answer_key'].includes(job.status) && !job.lastDate && Number.isFinite(posted) && posted < Date.now() - 45 * day;
 }
 
 function expired(job: JobPosting): boolean {

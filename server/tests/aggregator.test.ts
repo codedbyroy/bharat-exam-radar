@@ -728,6 +728,7 @@ it('retains missing jobs with unknown deadlines from successful and failed porta
   const [base] = parseHtmlToJobs('<a href="https://example.com/stale">Stale Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
   const saved = {jobs: [
     {...base, id: 'stale', postedAt: '2000-01-01T00:00:00Z'},
+    ...(['result', 'admit_card', 'answer_key'] as const).map(status => ({...base, id: status, title: status, sourceUrl: `https://example.com/${status}`, status, lastDate: '', postedAt: '2000-01-01T00:00:00Z'})),
     {...base, id: 'bookmarked', title: 'Bookmarked Recruitment 2099', sourceUrl: 'https://example.com/bookmarked'},
     {...base, id: 'failed', title: 'Failed Portal Recruitment 2099', sourceUrl: 'https://example.com/failed', sourcePortal: 'UPSC Latest'},
   ], bookmarks: ['bookmarked'], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
@@ -741,7 +742,8 @@ it('retains missing jobs with unknown deadlines from successful and failed porta
     const result = await syncAllPortals();
     expect(result.portals.find(portal => portal.name === 'FreeJobAlert RSS')?.status).toBe('ok');
     expect(result.portals.find(portal => portal.name === 'UPSC Latest')?.status).not.toBe('ok');
-    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['failed', 'bookmarked']));
+    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['failed', 'bookmarked', 'result', 'admit_card', 'answer_key']));
+    expect(result.jobs.map(job => job.id)).not.toContain('stale');
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
