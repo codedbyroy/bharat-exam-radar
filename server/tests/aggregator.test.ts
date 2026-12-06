@@ -133,6 +133,29 @@ it('cancels a pending enrichment fetch when the deadline signal aborts', async (
   } finally { vi.unstubAllGlobals(); }
 });
 
+it('validates every enrichment redirect before fetching it', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    for (const location of ['http://127.0.0.1/', 'https://example.com/', 'https://freejobalert.com.example.com/', 'ftp://freejobalert.com/', 'http://[::1]/', 'http://']) {
+      fetchMock.mockReset().mockResolvedValueOnce(new Response(null, { status: 302, headers: { location } }));
+      expect(await enrichJobDetail(job)).toEqual(job);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: 'manual' });
+    }
+    fetchMock.mockReset()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '/articles/next' } }))
+      .mockResolvedValueOnce(new Response('<script type="application/ld+json">{"@type":"JobPosting","description":"Redirected summary"}</script>'));
+    expect((await enrichJobDetail(job)).summary).toBe('Redirected summary');
+    expect(String(fetchMock.mock.calls[1][0])).toBe('https://www.freejobalert.com/articles/next');
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ redirect: 'manual' });
+    fetchMock.mockReset().mockImplementation(async () => new Response(null, { status: 302, headers: { location: '/articles/next' } }));
+    expect(await enrichJobDetail(job)).toEqual(job);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('enriches article structured data, tables and official links', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   const page = `<script type="application/ld+json">{"@type":"JobPosting","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission"}}</script>
