@@ -1651,3 +1651,28 @@ it('recomputes status after Stage-2 supplies a past deadline', async () => {
     expect(spy.mock.calls[0][0]).not.toContain('Unrelated vacancy');
   } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
 });
+
+it('isolates article tables and links from sidebar widgets', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `<main><article><h1>SSC Recruitment 2099</h1><table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>12</td></tr></table><a href="https://official.gov.in/apply">Apply Online</a></article><aside><table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>999</td></tr></table><a href="https://other.gov.in/apply">Apply Online</a></aside></main>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    expect(await enrichJobDetail(job)).toMatchObject({ vacancies: 12, applyUrl: 'https://official.gov.in/apply' });
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('selects only the matching JobPosting from structured data', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `<script type="application/ld+json">[{"@type":"JobPosting","url":"/articles/test","description":"Correct job.","hiringOrganization":{"name":"SSC"},"validThrough":"2099-12-31"},{"@type":"JobPosting","title":"Other recruitment","description":"Wrong job.","hiringOrganization":{"name":"Other"},"validThrough":"2098-01-01"}]</script><article>Job details</article>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    expect(await enrichJobDetail(job)).toMatchObject({ organization: 'SSC', summary: 'Correct job.', lastDate: '2099-12-31' });
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('classifies syllabus and score card notices on general feeds', () => {
+  for (const portal of ['Generic', 'FreeJobAlert Bihar', 'Sarkari Result']) {
+    const jobs = parseHtmlToJobs('<a href="/syllabus-notice">SSC Syllabus 2099</a><a href="/score-notice">SSC Score Card 2099</a>', portal, 'https://example.com/');
+    expect(jobs.map(job => job.status)).toEqual(['unverified', 'result']);
+  }
+});

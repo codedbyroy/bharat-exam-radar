@@ -129,6 +129,7 @@ function daysLeft(date: string): number | undefined {
 
 export function updateStatus(job: JobPosting): void {
   if (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key') return;
+  if (/\bsyllabus\b/i.test(job.title)) { job.status = 'unverified'; return; }
   const days = daysLeft(job.lastDate);
   if (days !== undefined) job.status = days < 0 ? 'unverified' : days <= 7 ? 'closing_soon' : 'active';
 }
@@ -195,10 +196,10 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     if (!['http:', 'https:'].includes(url.protocol)) return;
     if ($(element).closest('nav, header, footer, [role="navigation"]').length) return;
     if (/\b(?:corrigendum|tender|menu|navigation|contact|about us)\b/i.test(title)) return;
-    if (newJobsOnly && /\b(?:results?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title)) return;
+    if (newJobsOnly && /\b(?:results?|score[\s_-]*cards?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title)) return;
     if (/^(?:sarkari result|exam pattern|interview results|latest notifications|govt jobs without exam|freejobalert\.com.*|all india govt jobs|(?:8th|10th|12th) pass govt jobs)$/i.test(title)) return;
     if (/^(?:\/|.*\/(?:sarkariresult|exam-pattern|interview-results|latest-notifications|government-jobs-without-exams|admit-card|syllabus|answer-key|cut-off)\/?)$/i.test(url.pathname)) return;
-    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|results?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title) && !(/freejobalert/i.test(portalName) && /^\/articles\//i.test(url.pathname))) return;
+    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|results?|syllabus|score[\s_-]*cards?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title) && !(/freejobalert/i.test(portalName) && /^\/articles\//i.test(url.pathname))) return;
     if (/^(?:admit\s*cards?\s*[|/]\s*results?|results?\s*[|/]\s*admit\s*cards?)$/i.test(title)) return;
     const categoryMatch = categories.find(([pattern]) => pattern.test(title));
     const portalCategory = /^(?:CSBC|BPSSC)$/i.test(portalName) ? categories.find(c => c[1] === 'Police')! : /^BPSC$/i.test(portalName) ? categories.find(c => c[1] === 'State PSC')! : /^BSSC$/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : /^(?:BTSC|SHSB|BELTRON)$/i.test(portalName) ? categories.find(c => c[1] === 'State Govt')! : /upsc/i.test(portalName) ? categories.find(c => c[1] === 'UPSC')! : /\bssc\b/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : undefined;
@@ -216,7 +217,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
-      examCenters: examCentersForState(state), postingLocations: [], status: /\banswer[\s_-]*keys?\b/i.test(title) ? 'answer_key' : /\b(?:admit[\s_-]*cards?|hall[\s_-]*tickets?|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
+      examCenters: examCentersForState(state), postingLocations: [], status: /\banswer[\s_-]*keys?\b/i.test(title) ? 'answer_key' : /\b(?:admit[\s_-]*cards?|hall[\s_-]*tickets?|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|score[\s_-]*cards?|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
       sourcePortal: portalName, sourceUrl: url.href, summary: `${organization} published ${title}.${lastDate ? ` The application deadline is ${lastDate}.` : ''}`,  selectionProcess: [], postedAt: new Date(Date.now() - jobs.length).toISOString() });
     updateStatus(jobs[jobs.length - 1]);
     if (!deferExpiry && expired(jobs[jobs.length - 1])) jobs.pop();
@@ -651,30 +652,59 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     const enriched: JobPosting = { ...job, applyUrl: job.applyUrl === job.sourceUrl ? '' : job.applyUrl, notificationUrl: job.notificationUrl === job.sourceUrl ? '' : job.notificationUrl };
     let hadDeterministicSummary = false;
     const jobStructured: string[] = [];
+    const postings: any[] = [];
+    const words = (value: string) => value.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+    const titleWords = words(job.title).filter(word => word.length > 2);
+    const similarity = (value: string) => {
+      const tokens = new Set(words(value));
+      return titleWords.filter(word => tokens.has(word)).length / Math.max(titleWords.length, 1);
+    };
+    const containers = $('article, main, .entry-content, .post-content').toArray()
+      .filter(el => !$(el).closest('aside, nav, header, footer, [role="complementary"], .sidebar, .related-posts, .related-post').length);
+    const primary = containers.sort((a, b) => similarity(textForMatch(b)) - similarity(textForMatch(a)) || $(b).parents().length - $(a).parents().length)[0];
+    function textForMatch(el: any): string { return $(el).find('h1, h2').first().text() || $(el).text(); }
+    const content = primary ? $(primary).clone() : $('body').clone();
+    content.find('aside, nav, header, footer, [role="complementary"], .sidebar, .related-posts, .related-post').remove();
     $('script[type="application/ld+json"]').each((_, el) => {
       try {
         const visit = (item: any): void => {
           if (Array.isArray(item)) return item.forEach(visit);
           if (!item || typeof item !== 'object') return;
           if ([item['@type']].flat().includes('JobPosting')) {
-            jobStructured.push(JSON.stringify(item));
-            if (typeof item.hiringOrganization?.sameAs === 'string') { try { const u = new URL(item.hiringOrganization.sameAs); if (/^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname)) enriched.officialSiteUrl = u.href; } catch { /* Ignore invalid URL. */ } }
-            if (typeof item.dateModified === 'string') enriched.dateModified = item.dateModified;
-            if (typeof item.validThrough === 'string' && !enriched.lastDate && parseDate(item.validThrough)) enriched.lastDate = parseDate(item.validThrough);
-            if (item.datePublished && !isNaN(Date.parse(item.datePublished))) enriched.postedAt = new Date(item.datePublished).toISOString();
-            const summary = item.description ?? item.summary;
-            if (typeof summary === 'string' && cheerio.load(summary).text().trim()) {
-              enriched.summary = (cheerio.load(summary).text().replace(/\s+/g, ' ').trim().split(/\s+(?=Check the vacancy details|Read the complete)/i)[0].match(/[^.!?]+[.!?]+|[^.!?]+$/g) || []).slice(0, 2).map(sentence => sentence.trim()).join(' ').trim();
-              hadDeterministicSummary = true;
-            }
-            const org = typeof item.hiringOrganization === 'string' ? item.hiringOrganization : item.hiringOrganization?.name;
-            if (typeof org === 'string' && org.trim()) enriched.organization = org.trim();
+            postings.push(item);
           }
           if (item['@graph']) visit(item['@graph']);
         };
         visit(JSON.parse($(el).html() || '{}'));
       } catch { /* Ignore malformed structured data. */ }
     });
+    const postingScore = (item: any) => {
+      let score = typeof item.title === 'string' ? similarity(item.title) : 0;
+      const org = typeof item.hiringOrganization === 'string' ? item.hiringOrganization : item.hiringOrganization?.name;
+      if (typeof org === 'string' && org.length > 2 && job.organization.toLowerCase() === org.toLowerCase()) score += 1;
+      for (const candidate of [item.url, item['@id']]) {
+        if (typeof candidate !== 'string') continue;
+        try { if (canonicalSourceUrl(new URL(candidate, url).href) === canonicalSourceUrl(job.sourceUrl)) score += 2; } catch { /* Ignore invalid URL. */ }
+      }
+      return score;
+    };
+    const ranked = postings.map(item => ({ item, score: postingScore(item) })).sort((a, b) => b.score - a.score);
+    const selected = ranked.length === 1 || ranked[0]?.score > 0 ? ranked[0]?.item : undefined;
+    if (selected) {
+      const item = selected;
+      jobStructured.push(JSON.stringify(item));
+      if (typeof item.hiringOrganization?.sameAs === 'string') { try { const u = new URL(item.hiringOrganization.sameAs); if (/^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname)) enriched.officialSiteUrl = u.href; } catch { /* Ignore invalid URL. */ } }
+      if (typeof item.dateModified === 'string') enriched.dateModified = item.dateModified;
+      if (typeof item.validThrough === 'string' && !enriched.lastDate && parseDate(item.validThrough)) enriched.lastDate = parseDate(item.validThrough);
+      if (item.datePublished && !isNaN(Date.parse(item.datePublished))) enriched.postedAt = new Date(item.datePublished).toISOString();
+      const summary = item.description ?? item.summary;
+      if (typeof summary === 'string' && cheerio.load(summary).text().trim()) {
+        enriched.summary = (cheerio.load(summary).text().replace(/\s+/g, ' ').trim().split(/\s+(?=Check the vacancy details|Read the complete)/i)[0].match(/[^.!?]+[.!?]+|[^.!?]+$/g) || []).slice(0, 2).map(sentence => sentence.trim()).join(' ').trim();
+        hadDeterministicSummary = true;
+      }
+      const org = typeof item.hiringOrganization === 'string' ? item.hiringOrganization : item.hiringOrganization?.name;
+      if (typeof org === 'string' && org.trim()) enriched.organization = org.trim();
+    }
     const text = (element: any) => $(element).text().replace(/\s+/g, ' ').trim();
     const dateRows: {label:string; date:string}[] = [];
     const vacancyRows: {label:string; value:string}[] = [];
@@ -709,7 +739,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       const values = rows.filter(cells => cells.length >= 2).map(cells => cells[cells.length - 1]);
       return values.length >= 2 && values.every(value => /^\d{1,3}(?:\s*[-–]\s*\d{1,3})?$/.test(value)) && values.some(value => /[-–]/.test(value));
     };
-    $('table').each((_, table) => {
+    content.find('table').each((_, table) => {
       if (isIndexTable(table)) return;
       let section = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first());
       let fallbackSection = !section;
@@ -781,7 +811,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         for (const pair of pairs) addPair(pair, context);
       });
     });
-    $('h2, h3, h4, strong').not('table *').each((_, heading) => {
+    content.find('h2, h3, h4, strong').not('table *').each((_, heading) => {
       const section = text(heading);
       if (!/important dates|vacancy details|application fee|selection process|how.*select|mode of selection/i.test(section)) return;
       $(heading).nextUntil('h2, h3, h4, strong').filter('ul, ol').each((_, list) => {
@@ -798,7 +828,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       enriched.lastDate = dateRows.find(row => !/\b(?:exam(?:ination)?|admit\s*card|result|fee|correction|objection)\b/i.test(row.label) && /last|closing|end|deadline|due/i.test(row.label))?.date || enriched.lastDate;
       enriched.startDate = dateRows.find(row => /start|begin|opening/i.test(row.label))?.date || enriched.startDate;
     }
-    const pageText = $('article, main').length ? text($('article, main').first()) : text($('body'));
+    const pageText = text(content);
     enriched.lastDate ||= deadline(enriched.summary) || deadline(pageText);
     if (vacancyRows.length) {
       enriched.vacancyBreakdown = vacancyRows;
@@ -825,7 +855,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     for (const [pattern, key] of [[/advertisement (?:no|number)\.?\s*:\s*([^|\n]+)/i, 'advtNo'], [/salary\s*:\s*([^|\n]+)/i, 'salary'], [/apply mode\s*:\s*([^|\n]+)/i, 'applyMode']] as const) {
       const match = pageText.match(pattern); if (match) enriched[key] = match[1].trim();
     }
-    $('table').each((_, table) => {
+    content.find('table').each((_, table) => {
       if (isIndexTable(table)) return;
       const heading = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first()) || text($(table).find('tr').first());
       if (!/selection process|how.*select|mode of selection/i.test(heading)) return;
@@ -838,7 +868,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       }).map(text).filter(step => Boolean(step) && !/view appendix/i.test(step));
       if (steps.length) enriched.selectionProcess = steps;
     });
-    $('article a[href], main a[href], body a[href]').each((_, el) => {
+    content.find('a[href]').each((_, el) => {
         const label = `${text(el)} ${text($(el).closest('tr'))}`;
         try {
           const link = new URL($(el).attr('href')!, url);
@@ -851,12 +881,12 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     let extractionCompleted = true;
     if (!hadDeterministicSummary || !enriched.lastDate || !enriched.qualification.length || (!enriched.applyUrl && !enriched.notificationUrl)) {
       let cleanArticle: { html: string; text: string };
-      try { cleanArticle = extractArticle(html); } catch { cleanArticle = { html: '', text: '' }; }
+      try { cleanArticle = extractArticle($.html(content)); } catch { cleanArticle = { html: '', text: '' }; }
       const article = cheerio.load(cleanArticle.html);
       const externalLinks = article('a[href]').toArray().flatMap(el => { try { const u = new URL(article(el).attr('href')!, url); return /^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname) && !/(^|\.)(whatsapp\.com|t\.me)$/i.test(u.hostname) ? [`${text(el)}: ${u.href}`] : []; } catch { return []; } }).slice(0,20).join(' ');
       const sections = article('table').toArray().filter(el => !isIndexTable(el)).filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
       const paragraphs = article('p').not('table p').toArray().filter(el => /eligib|qualif|age|last date|closing date|deadline|vacanc|posts?|overview|recruitment|application/i.test(`${text(el)} ${text($(el).prevAll('h1, h2, h3, h4').first())}`)).map(el => text(el)).join(' ');
-      const core = `${jobStructured.join(' ')} ${sections} ${externalLinks} ${paragraphs} ${cleanArticle.text.trim() || $('body').text()}`.replace(/\s+/g, ' ').slice(0, 3200);
+      const core = `${jobStructured.join(' ')} ${sections} ${externalLinks} ${paragraphs} ${cleanArticle.text.trim() || content.text()}`.replace(/\s+/g, ' ').slice(0, 3200);
       const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined}, signal);
       extractionCompleted = extracted !== null;
       if (extracted) {
@@ -872,7 +902,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         if (!enriched.fees?.length) enriched.fees = extracted.fees;
         if (!enriched.selectionProcess.length) enriched.selectionProcess = extracted.selectionProcess;
         // Only accept links already present on the article.
-        const links = new Set($('a[href]').toArray().flatMap(el => { try { return [new URL($(el).attr('href')!,url).href]; } catch { return []; } }));
+        const links = new Set(content.find('a[href]').toArray().flatMap(el => { try { return [new URL($(el).attr('href')!,url).href]; } catch { return []; } }));
         const official = (link?:string) => { try { const u = new URL(link || ''); return /^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname) && !/(^|\.)(whatsapp\.com|t\.me)$/i.test(u.hostname) && links.has(u.href) ? u.href : ''; } catch { return ''; } };
         const candidateApply = official(extracted.officialApplyUrl);
         const candidatePdf = official(extracted.officialNotificationPdf);
