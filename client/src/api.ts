@@ -43,6 +43,7 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
   return pending
 }
 const bookmarkPendingKey = `${bookmarksKey}:pending`
+const bookmarkMigratedKey = `${bookmarksKey}:migrated`
 type BookmarkChanges = Record<string, { id: string | number; saved: boolean }>
 let bookmarkLockTail: Promise<void> = Promise.resolve()
 const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
@@ -86,7 +87,7 @@ const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
   })
 }
 const recordBookmarkChange = (id: string | number, saved: boolean, hadBookmarks: boolean) => {
-  if (hadBookmarks && !hasLocal(bookmarkPendingKey)) return
+  if (hadBookmarks && readLocal(bookmarkMigratedKey, 0) === 1 && !hasLocal(bookmarkPendingKey)) return
   const changes = readLocal<BookmarkChanges>(bookmarkPendingKey, {})
   changes[String(id)] = { id, saved }
   localStorage.setItem(bookmarkPendingKey, JSON.stringify(changes))
@@ -105,7 +106,7 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
   if (!saved || job) mergeSavedJobs(job ? [job] : [])
 })
 const migrateBookmarks = async (): Promise<(string | number)[]> => {
-  if (hasLocal(bookmarksKey) && !hasLocal(bookmarkPendingKey)) return readLocal(bookmarksKey, [])
+  if (readLocal(bookmarkMigratedKey, 0) === 1) return readLocal(bookmarksKey, [])
   let pending = migrations.get(bookmarksKey) as Promise<(string | number)[]> | undefined
   if (!pending) {
     pending = (async () => {
@@ -115,11 +116,12 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
         server = []
       }
       try { return await withBookmarkLock(() => {
-        if (hasLocal(bookmarksKey) && !hasLocal(bookmarkPendingKey)) return readLocal(bookmarksKey, [])
+        if (readLocal(bookmarkMigratedKey, 0) === 1) return readLocal(bookmarksKey, [])
         const changes = readLocal<BookmarkChanges>(bookmarkPendingKey, {})
         const merged = server.filter(id => changes[String(id)]?.saved !== false)
+        for (const id of readLocal<(string | number)[]>(bookmarksKey, [])) if (changes[String(id)]?.saved !== false && !merged.some(value => String(value) === String(id))) merged.push(id)
         for (const change of Object.values(changes)) if (change.saved && !merged.some(id => String(id) === String(change.id))) merged.push(change.id)
-        if (writeLocal(bookmarksKey, merged)) removeLocal(bookmarkPendingKey)
+        if (writeLocal(bookmarksKey, merged) && writeLocal(bookmarkMigratedKey, 1)) removeLocal(bookmarkPendingKey)
         return merged
       }) } catch (error) {
         if (error instanceof DOMException && (error.name === 'QuotaExceededError' || error.name === 'SecurityError')) return server
@@ -134,7 +136,7 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
 export const api = {
   jobs: (filters?: { includeNational?: boolean; categories?: string[] }) => { const query = new URLSearchParams(); if (filters?.includeNational !== undefined) query.set('includeNational', String(filters.includeNational)); filters?.categories?.forEach(category => query.append('category', category)); const suffix = query.toString(); return request<ApiJob[]>(`/jobs${suffix ? `?${suffix}` : ''}`, { cache: 'no-store' }).then(async jobs => { const mapped = jobs.map(mapJob); await withBookmarkLock(() => mergeSavedJobs(mapped)); return mapped }) },
   jobDetail: (id: string | number): Promise<Job> => request<ApiJob>(`/jobs/${encodeURIComponent(id)}`).then(mapJob),
-  mergeSavedJobs,
+  mergeSavedJobs: (jobs: Job[]): Promise<Job[]> => withBookmarkLock(() => mergeSavedJobs(jobs)),
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
   bookmarks: async (): Promise<(string | number)[] | { bookmarks: (string | number)[] }> => migrateBookmarks(),
   saveBookmark: (id: string | number, job?: Job) => mutateBookmark(id, true, job),

@@ -44,7 +44,7 @@ it.each(['network', 'server', 'timeout'])('retries both migrations after %s fail
   expect(values.size).toBe(0)
   expect(await api.bookmarks()).toEqual(['job-1'])
   expect(await api.profile()).toMatchObject({ homeState: 'Bihar' })
-  expect(values.size).toBe(2)
+  expect(values.size).toBe(3)
 })
 
 it.each([{ status: 200, headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }) }, { status: 204 }])('persists defaults for HTML or empty responses', async response => {
@@ -52,7 +52,7 @@ it.each([{ status: 200, headers: new Headers({ 'content-type': 'text/html; chars
   vi.stubGlobal('fetch', fetchMock)
   expect(await api.bookmarks()).toEqual([])
   expect(await api.profile()).toBeNull()
-  expect(values.size).toBe(2)
+  expect(values.size).toBe(3)
   await api.bookmarks(); expect(await api.profile()).toBeNull()
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
@@ -185,7 +185,7 @@ it('hydrates snapshots from job listings without adding saved jobs to filtered r
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [{ ...old, id: '1', title: 'Fresh', level: 'national' }] }))
   const jobs = await api.jobs({ categories: ['SSC'] })
   expect(jobs).toHaveLength(1)
-  expect(api.mergeSavedJobs([])).toEqual([jobs[0], missing])
+  expect(await api.mergeSavedJobs([])).toEqual([jobs[0], missing])
 })
 
 it.each([null, emptyProfile, { ...emptyProfile, name: '' }])('returns null for empty locally saved profiles', async profile => {
@@ -229,6 +229,7 @@ it('keeps writes local after migration', async () => {
   vi.stubGlobal('fetch', fetchMock)
   values.set('bharat-exam-radar:bookmarks', JSON.stringify([]))
   values.set('bharat-exam-radar:profile', JSON.stringify(null))
+  values.set('bharat-exam-radar:bookmarks:migrated', '1')
   await api.saveBookmark(123)
   expect(await api.bookmarks()).toEqual([123])
   await api.removeBookmark(123)
@@ -264,11 +265,11 @@ it('retains pruned bookmarked jobs and prefers fresh server versions', async () 
   const fresh = { ...old, id: '1', title: 'Fresh title' }
   const other = { id: 2, title: 'Other', organization: 'Board', category: 'SSC' }
   await api.saveBookmark(old.id, old)
-  expect(api.mergeSavedJobs([other])).toEqual([other, old])
-  expect(api.mergeSavedJobs([fresh, other])).toEqual([fresh, other])
-  expect(api.mergeSavedJobs([])).toEqual([fresh])
+  expect(await api.mergeSavedJobs([other])).toEqual([other, old])
+  expect(await api.mergeSavedJobs([fresh, other])).toEqual([fresh, other])
+  expect(await api.mergeSavedJobs([])).toEqual([fresh])
   await api.removeBookmark(1)
-  expect(api.mergeSavedJobs([])).toEqual([])
+  expect(await api.mergeSavedJobs([])).toEqual([])
 })
 
 it('hydrates migrated bookmarks when jobs resolve before migration', async () => {
@@ -281,8 +282,8 @@ it('hydrates migrated bookmarks when jobs resolve before migration', async () =>
   const jobs = await api.jobs()
   releaseBookmarks({ ok: true, json: async () => ['migrated'] })
   await bookmarks
-  api.mergeSavedJobs(jobs)
-  expect(api.mergeSavedJobs([])).toEqual(jobs)
+  await api.mergeSavedJobs(jobs)
+  expect(await api.mergeSavedJobs([])).toEqual(jobs)
 })
 
 it('does not refresh bookmarked snapshots when fetching job details', async () => {
@@ -291,7 +292,7 @@ it('does not refresh bookmarked snapshots when fetching job details', async () =
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...job, title: 'Updated', level: 'national', summary: 'Details' }) }))
   const detail = await api.jobDetail(job.id)
   expect(detail.title).toBe('Updated')
-  expect(api.mergeSavedJobs([])).toEqual([job])
+  expect(await api.mergeSavedJobs([])).toEqual([job])
 })
 
 it('serializes fallback mutations inside IndexedDB readwrite transactions', async () => {
