@@ -72,9 +72,9 @@ it('matches status labels and API values', () => {
  expect(statusMatches(job, 'Admit Card')).toBe(true)
  expect(statusMatches({ ...job, status: 'result' }, 'result')).toBe(true)
  expect(statusMatches({ ...job, status: 'active' }, 'Active')).toBe(true)
- expect(statusMatches({ ...job, lastDate: '2026-12-10' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(true)
+ expect(statusMatches({ ...job, status: 'active', lastDate: '2026-12-10' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(true)
  expect(statusMatches(job, 'Result')).toBe(false)
- expect(statusMatches({ ...job, lastDate: '2026-12-06' }, 'closing_soon', Date.parse('2026-12-06T18:00:00'))).toBe(true)
+ expect(statusMatches({ ...job, status: 'active', lastDate: '2026-12-06' }, 'closing_soon', Date.parse('2026-12-06T18:00:00'))).toBe(true)
  expect(statusMatches({ ...job, status: 'closing_soon', lastDate: '2026-12-01' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(false)
 })
 
@@ -82,7 +82,7 @@ it('counts active notices and applies the expired toggle', () => {
  const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC', status: 'active' }
  const now = new Date(2026, 11, 6, 12).getTime()
  const expired = { ...job, lastDate: '2026-12-05' }
- expect(activeJobCount([job, { ...job, lastDate: '2026-12-06' }, expired, { ...job, status: 'result' }, { ...job, status: 'admit_card' }, { ...job, status: 'expired' }], now)).toBe(2)
+ expect(activeJobCount([job, { ...job, status: 'active', lastDate: '2026-12-06' }, expired, { ...job, status: 'result' }, { ...job, status: 'admit_card' }, { ...job, status: 'expired' }], now)).toBe(2)
  expect(showUnexpired({ ...job, status: ' CLOSED ' }, defaultFilters, now)).toBe(false)
  expect(showUnexpired({ ...job, status: 'expired' }, defaultFilters, now)).toBe(false)
  expect(showUnexpired({ ...job, status: 'closed' }, { ...defaultFilters, hideExpired: false }, now)).toBe(true)
@@ -109,4 +109,11 @@ it('uses IST dates across browser timezones and at midnight', () => {
  expect(istToday(after)).toBe('2026-12-07')
  vi.unstubAllGlobals()
  expect(Intl.DateTimeFormat).toBe(original)
+})
+
+it('excludes result and admit card notices from closing soon', () => {
+ const now = Date.parse('2026-12-06T12:00:00Z')
+ for (const status of ['result', 'admit_card']) {
+  expect(statusMatches({ status, lastDate: '2026-12-10' } as any, 'closing_soon', now)).toBe(false)
+ }
 })

@@ -12,7 +12,7 @@ vi.mock('express', () => {
  const app = { use: vi.fn(), get: (path: string, handler: (...args: any[]) => Promise<void>) => handlers.set(path, handler), post: (path: string, handler: (...args: any[]) => Promise<void>) => handlers.set(path, handler), put: vi.fn(), delete: vi.fn(), listen: vi.fn() }
  return { default: Object.assign(() => app, { json: () => vi.fn(), static: () => vi.fn() }) }
 })
-vi.mock('../services/store.js', () => ({ readStore: async () => state, updateStore: vi.fn(async (update: (store: typeof state) => void) => { update(state); return state }) }))
+vi.mock('../services/store.js', () => ({ readStore: async () => structuredClone(state), updateStore: vi.fn(async (update: (store: typeof state) => void) => { update(state); return state }) }))
 import '../index.js'
 
 it('returns no seed records from empty store endpoints', async () => {
@@ -115,4 +115,18 @@ it('preserves concurrent store changes during detail extraction', async () => {
   expect(state.jobs[0]).toMatchObject({title:'Concurrent title',dateModified:'2099-01-01'})
   expect(json.mock.lastCall?.[0]).toEqual(state.jobs[0])
  } finally { state.jobs=[]; vi.unstubAllGlobals() }
+})
+
+it('persists enriched arrays after separate store reads', async () => {
+ const { parseHtmlToJobs } = await import('../services/aggregator.js')
+ const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
+ job.importantDates = [{ label: 'Old', date: '2026-01-01' }] as any
+ state.jobs = [job]
+ vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>')))
+ try {
+  const next = vi.fn()
+  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json: vi.fn() }, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(state.jobs[0].importantDates).not.toEqual(job.importantDates)
+ } finally { state.jobs = []; vi.unstubAllGlobals() }
 })

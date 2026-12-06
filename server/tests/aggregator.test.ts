@@ -598,3 +598,13 @@ it('updates RSS deadline status and excludes old expired listings', async () => 
     expect(result.jobs.find(job => job.sourceUrl.endsWith('rss-Expired'))).toBeUndefined();
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); }
 });
+
+it('refreshes status of retained jobs missing from feeds', () => {
+ vi.useFakeTimers()
+ vi.setSystemTime(new Date('2026-12-06T12:00:00Z'))
+ try {
+  const [base] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
+  const jobs = mergeSyncedJobs([{...base, lastDate: '2026-12-10', status: 'active'}], [])
+  expect(jobs[0].status).toBe('closing_soon')
+ } finally { vi.useRealTimers() }
+})
