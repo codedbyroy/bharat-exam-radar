@@ -248,6 +248,20 @@ it('retains pruned bookmarked jobs and prefers fresh server versions', async () 
   expect(api.mergeSavedJobs([])).toEqual([])
 })
 
+it('hydrates migrated bookmarks when jobs resolve before migration', async () => {
+  let releaseBookmarks!: (value: unknown) => void
+  const delayedBookmarks = new Promise(resolve => { releaseBookmarks = resolve })
+  vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('/bookmarks')
+    ? delayedBookmarks
+    : Promise.resolve({ ok: true, json: async () => [{ id: 'migrated', title: 'Saved', organization: 'Board', category: 'SSC', level: 'national' }] })))
+  const bookmarks = api.bookmarks()
+  const jobs = await api.jobs()
+  releaseBookmarks({ ok: true, json: async () => ['migrated'] })
+  await bookmarks
+  api.mergeSavedJobs(jobs)
+  expect(api.mergeSavedJobs([])).toEqual(jobs)
+})
+
 it('does not refresh bookmarked snapshots when fetching job details', async () => {
   const job = { id: 'job-1', title: 'Saved', organization: 'Board', category: 'SSC' }
   await api.saveBookmark(job.id, job)
