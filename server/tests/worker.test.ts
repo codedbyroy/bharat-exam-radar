@@ -67,10 +67,10 @@ it('recalculates retained job statuses using start and closing dates', async () 
  let bindings: unknown[] = [];
  const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => { if (sql.startsWith('UPDATE jobs SET status')) { update = sql; bindings = values; } return {}; } }), batch: async () => {} };
  await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ jobs: [], portalStatuses: [] }) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
- const rows = [ ['future', '2026-12-07', '2026-12-20'], ['today', '2026-12-06', '2026-12-20'], ['past', '2026-12-05', '2026-12-20'], ['empty', '', '2026-12-20'], ['soon', '', '2026-12-13'], ['expired', '', '2026-12-05'] ];
+ const rows = [ ['future', '2026-12-07', '2026-12-20'], ['today', '2026-12-06', '2026-12-20'], ['past', '2026-12-05', '2026-12-20'], ['empty', '', '2026-12-20'], ['soon', '', '2026-12-13'], ['expired', '', '2026-12-05'], ['undated-past', '2026-12-05', ''], ['undated-today', '2026-12-06', ''], ['undated-future', '2026-12-07', ''], ['undated-empty', '', ''] ];
  const inserts = rows.map(([id, startDate, lastDate]) => `INSERT INTO jobs VALUES ('${id}', 'upcoming', '${lastDate}', '${JSON.stringify({ startDate, status: 'upcoming' })}');`).join('\n');
  let index = 0;
  const sql = update.replace(/\?/g, () => `'${String(bindings[index++])}'`);
  const output = execFileSync('sqlite3', [':memory:'], { input: `CREATE TABLE jobs (id TEXT, status TEXT, last_date TEXT, data TEXT);\n${inserts}\n${sql};\nSELECT id, status, json_extract(data, '$.status') FROM jobs ORDER BY id;`, encoding: 'utf8' });
- expect(output.trim().split('\n')).toEqual(['empty|active|active', 'expired|expired|expired', 'future|upcoming|upcoming', 'past|active|active', 'soon|closing_soon|closing_soon', 'today|active|active']);
+ expect(output.trim().split('\n')).toEqual(['empty|active|active', 'expired|expired|expired', 'future|upcoming|upcoming', 'past|active|active', 'soon|closing_soon|closing_soon', 'today|active|active', 'undated-empty|upcoming|upcoming', 'undated-future|upcoming|upcoming', 'undated-past|active|active', 'undated-today|active|active']);
 });
