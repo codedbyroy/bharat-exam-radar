@@ -87,7 +87,7 @@ const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
   })
 }
 const recordBookmarkChange = (id: string | number, saved: boolean, hadBookmarks: boolean) => {
-  if (hadBookmarks && readLocal(bookmarkMigratedKey, 0) === 1 && !hasLocal(bookmarkPendingKey)) return
+  if (hadBookmarks && readLocal<number>(bookmarkMigratedKey, 0) === 1 && !hasLocal(bookmarkPendingKey)) return
   const changes = readLocal<BookmarkChanges>(bookmarkPendingKey, {})
   changes[String(id)] = { id, saved }
   localStorage.setItem(bookmarkPendingKey, JSON.stringify(changes))
@@ -106,7 +106,7 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
   if (!saved || job) mergeSavedJobs(job ? [job] : [])
 })
 const migrateBookmarks = async (): Promise<(string | number)[]> => {
-  if (readLocal(bookmarkMigratedKey, 0) === 1) return readLocal(bookmarksKey, [])
+  if (readLocal<number>(bookmarkMigratedKey, 0) === 1) return readLocal(bookmarksKey, [])
   let pending = migrations.get(bookmarksKey) as Promise<(string | number)[]> | undefined
   if (!pending) {
     pending = (async () => {
@@ -116,7 +116,7 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
         server = []
       }
       try { return await withBookmarkLock(() => {
-        if (readLocal(bookmarkMigratedKey, 0) === 1) return readLocal(bookmarksKey, [])
+        if (readLocal<number>(bookmarkMigratedKey, 0) === 1) return readLocal(bookmarksKey, [])
         const changes = readLocal<BookmarkChanges>(bookmarkPendingKey, {})
         const merged = server.filter(id => changes[String(id)]?.saved !== false)
         for (const id of readLocal<(string | number)[]>(bookmarksKey, [])) if (changes[String(id)]?.saved !== false && !merged.some(value => String(value) === String(id))) merged.push(id)
