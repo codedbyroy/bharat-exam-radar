@@ -404,6 +404,15 @@ it('retains bookmarked IDs when matching jobs are deduplicated', () => {
   expect(result.map(job => job.id)).toEqual(['bookmarked', 'also-bookmarked']);
 });
 
+it('updates a bookmarked job from a matching job at another URL', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const bookmarked = {...base, id: 'bookmarked', lastDate: '2099-01-01', vacancies: 5, salary: 'Level 7'};
+  const fresh = {...base, id: 'fresh', title: base.title.toUpperCase(), sourceUrl: 'https://example.com/fresh', lastDate: '2099-02-01', vacancies: 10, dateModified: 'updated'};
+  expect(mergeSyncedJobs([bookmarked], [fresh], 0, ['bookmarked'])).toMatchObject([
+    {id: 'bookmarked', lastDate: '2099-02-01', vacancies: 10, dateModified: 'updated', salary: 'Level 7'},
+  ]);
+});
+
 it('retains partial-feed jobs through 14 days or an open deadline', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));

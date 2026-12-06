@@ -210,11 +210,15 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
   return jobs;
 }
 
+const jobKey = (job: JobPosting) => {
+  const normalize = (value: string) => value.toLowerCase().normalize('NFKC').replace(/(?:-\s*\d[\d,]*\s*vacanc(?:y|ies)|online form\s*20\d{2}|vacancy\s*20\d{2})/gi,'').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+  return `${normalize(job.title)}\0${normalize(job.organization)}`;
+};
+
 export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
   const seen = new Set<string>();
   return jobs.filter(job => {
-    const normalize = (value: string) => value.toLowerCase().normalize('NFKC').replace(/(?:-\s*\d[\d,]*\s*vacanc(?:y|ies)|online form\s*20\d{2}|vacancy\s*20\d{2})/gi,'').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
-    const key = `${normalize(job.title)}\0${normalize(job.organization)}`;
+    const key = jobKey(job);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -267,7 +271,16 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl) && (!okPortalNames || !okPortalNames.has(job.sourcePortal) || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))]
     .map(job => { const updated = {...job}; updateStatus(updated); return updated; })
     .filter(job => bookmarks.includes(job.id) || !expired(job));
-  const bookmarked = candidates.filter(job => bookmarks.includes(job.id));
+  const bookmarked = candidates.filter(job => bookmarks.includes(job.id)).map(job => {
+    const fresh = freshJobs.find(candidate => candidate.sourceUrl !== job.sourceUrl && jobKey(candidate) === jobKey(job));
+    if (!fresh) return job;
+    const merged = {...job};
+    for (const [key, value] of Object.entries(fresh)) {
+      if (key !== 'id' && value !== undefined && value !== null && value !== '' && (!Array.isArray(value) || value.length)) Object.assign(merged, { [key]: value });
+    }
+    updateStatus(merged);
+    return merged;
+  });
   const unique = deduplicateJobs([...bookmarked, ...candidates.filter(job => !bookmarks.includes(job.id))]);
   const retainedIds = new Set(unique.map(job => job.id));
   return [...unique, ...bookmarked.filter(job => !retainedIds.has(job.id) && retainedIds.add(job.id))];
