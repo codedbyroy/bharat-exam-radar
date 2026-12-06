@@ -34,6 +34,10 @@ describe('portal aggregation', () => {
     const [job] = parseHtmlToJobs(`<a href="/articles/job">${org} Bihar Recruitment 2026</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
     expect(job).toMatchObject({ level: 'national', state: 'All India' });
   });
+  it.each(['Central Jail', 'Central Zone'])('keeps Bihar %s notices in the state', title => {
+    const [job] = parseHtmlToJobs(`<a href="/articles/job">Bihar ${title} Recruitment 2026</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
+    expect(job).toMatchObject({ level: 'state', state: 'Bihar' });
+  });
   it('parses job links and infers details', () => {
     const jobs = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/latest');
     expect(jobs).toHaveLength(2);
