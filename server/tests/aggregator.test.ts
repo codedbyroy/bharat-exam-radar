@@ -238,6 +238,25 @@ it('enriches article structured data, tables and official links', async () => {
   } finally { vi.unstubAllGlobals(); }
 });
 
+it('keeps deterministic article details when no LLM provider is configured', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = '<article><table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>31/12/2099</td></tr></table><p>Qualification: Graduate</p></article>';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result).toMatchObject({ lastDate: '2099-12-31', qualification: ['Graduate'] });
+    expect(result.enrichedAt).toBeTruthy();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('keeps empty articles eligible for enrichment retry when no LLM is available', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<article></article>')));
+  try {
+    expect((await enrichJobDetail(job)).enrichedAt).toBeUndefined();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('extracts title vacancy counts only with explicit labels', async () => {
   vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('<article></article>')));
   try {
