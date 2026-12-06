@@ -244,7 +244,8 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
           }).filter(cell => cell.value);
           const count = siblings.some(cell => /^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value));
           const advt = siblings.some(cell => !/^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value) && (/[a-z/\-]/i.test(cell.value) || /\b\d[\d,]*\s*(?:posts?|vacancies)\b/i.test(cell.title)));
-          if (!count || advt || titleHasVacancies) return false;
+          const explicitCount = remaining.some(cell => cell.i !== i && /^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value));
+          if (advt || titleHasVacancies || explicitCount || (i >= offset + 3 && !count)) return false;
         }
         const number = Number(value.replace(/,/g, ''));
         return !titleHasVacancies && /^[\d,]{1,6}$/.test(value) && !/^0/.test(value) && number <= 250000;
@@ -564,14 +565,17 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         if (cells.length > 1 && listCells.length) {
           let extracted = false;
           const nonListCells = $(row).children('th,td').toArray().filter(cell => !$(cell).find('ul li, ol li').length);
-          const candidate = nonListCells.length === 1 ? text(nonListCells[0]) : '';
-          const labelText = listCells.length === 1 && candidate && !/[:\d₹]/.test(candidate) ? candidate : '';
-          const associatedLabels = listCells.length > 1 ? listCells.toArray().map(cell => $(cell).prev('td,th')[0]).filter(cell => cell && !$(cell).find('ul li, ol li').length) : [];
-          const remainingCells = labelText ? [] : nonListCells.filter(cell => !associatedLabels.includes(cell)).map(text).filter(Boolean);
+          const associatedLabels = new Map<any, any>();
+          listCells.each((_, cell) => {
+            const prev = $(cell).prev('td,th')[0];
+            if (prev && nonListCells.includes(prev) && !/[:\d₹]/.test(text(prev))) associatedLabels.set(cell, prev);
+            else if (listCells.length === 1 && nonListCells.length === 1 && !/[:\d₹]/.test(text(nonListCells[0]))) associatedLabels.set(cell, nonListCells[0]);
+          });
+          const remainingCells = nonListCells.filter(cell => ![...associatedLabels.values()].includes(cell)).map(text).filter(Boolean);
           const selectionItems: string[] = [];
           listCells.each((_, cell) => {
             const cellHeading = text($(cell).find('strong, b, h2, h3, h4').not('li, li *').first());
-            const rowLabel = labelText || (associatedLabels.includes($(cell).prev('td,th')[0]) ? text($(cell).prev('td,th')) : '');
+            const rowLabel = associatedLabels.has(cell) ? text(associatedLabels.get(cell)) : '';
             $(cell).find('ul li, ol li').each((_, li) => {
               const item = text(li);
               if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${rowLabel} ${cellHeading}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);

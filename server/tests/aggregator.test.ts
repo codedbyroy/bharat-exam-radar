@@ -280,6 +280,7 @@ it.each([
 
 it.each([
   [['Board', 'Assistant Recruitment', '100', '31-12-2099', 'Get Details'], 100, undefined],
+  [['Board', 'Assistant Recruitment', '2019', '31-12-2099', 'Get Details'], 2019, undefined],
   [['Board', 'Assistant Recruitment', 'Graduate', '100', '31-12-2099', 'Apply Online'], 100, undefined],
   [['Board', 'General Counsellor - 2 Posts', 'Graduate', '8535', '31-12-2099'], 2, '8535'],
   [['RCF', 'Technician Trainee - 56 Posts', 'Graduate', '15072026', '31-12-2099'], 56, '15072026'],
@@ -402,6 +403,17 @@ it('extracts mixed label and list rows alongside colon-separated lists', async (
   expect(result.fees).toEqual([{ label: 'Application Fee', value: 'Rs. 100' }, { label: 'General', value: 'Rs. 200' }]);
   expect(result.selectionProcess).toEqual(['CBT', 'Interview']);
   vi.unstubAllGlobals();
+});
+
+it.each([
+  ['<li>Written Exam</li><li>Interview</li>', '<td>Last Date: 31-12-2099</td>', ['Written Exam', 'Interview']],
+  ['<li>CBT</li>', '<td>Last Date</td><td>31-12-2099</td>', ['CBT']],
+])('extracts selection and deadline from a mixed row', async (items, deadlineCells, selectionProcess) => {
+  const [job] = parseHtmlToJobs('<a href="/articles/mixed">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<table><tr><td>Selection Process</td><td><ul>${items}</ul></td>${deadlineCells}</tr></table>`)));
+  try {
+    expect(await enrichJobDetail(job)).toMatchObject({ selectionProcess, lastDate: '2099-12-31' });
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('extracts colon-separated selection stages from a mixed table row', async () => {
