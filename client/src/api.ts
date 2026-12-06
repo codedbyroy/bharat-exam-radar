@@ -59,7 +59,7 @@ type BookmarkChanges = Record<string, BookmarkOp>
 const bookmarkOpKey = (id: string | number) => bookmarkOpPrefix + encodeURIComponent(String(id))
 const opRecord = (id: string | number) => readLocal<BookmarkOp | undefined>(bookmarkOpKey(id), undefined)
 const bookmarkSnapshot = (id: string | number, legacy: Record<string, Job>, op = opRecord(id)): Job | undefined =>
-  op ? (op.saved ? op.job : undefined) : readLocal<Job | undefined>(snapshotItemKey(id), undefined) ?? legacy[String(id)]
+  op?.saved === false ? undefined : op?.job ?? (op?.clearedLegacy === true ? undefined : readLocal<Job | undefined>(snapshotItemKey(id), undefined) ?? legacy[String(id)])
 const mergeBookmarkIds = (server: (string | number)[], local: (string | number)[], changes: BookmarkChanges) => {
   const merged = server.filter(id => changes[String(id)]?.saved !== false)
   for (const id of local) if (changes[String(id)]?.saved !== false && !merged.some(value => String(value) === String(id))) merged.push(id)
@@ -157,7 +157,7 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
   const opKey = bookmarkOpKey(id)
   if (fallback) {
     const op = opRecord(id)
-    const existing = op ? (op.saved ? op.job : undefined) : bookmarkSnapshot(id, readLocal<Record<string, Job>>(snapshotsKey, {}))
+    const existing = bookmarkSnapshot(id, readLocal<Record<string, Job>>(snapshotsKey, {}), op)
     const snapshot = job ? pickFresherJob(existing, job) : existing
     localStorage.setItem(opKey, JSON.stringify({ id, saved, ...(saved && snapshot ? { job: snapshot } : {}), clearedLegacy: true }))
     return

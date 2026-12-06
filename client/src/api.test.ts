@@ -50,6 +50,20 @@ it('persists fallback migration and preserves concurrent per-ID operations', asy
   expect(await reloaded.savedJobs()).toContainEqual(job)
 })
 
+it('preserves legacy snapshots after fallback migration and reload', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [] }))
+  const saved = { id: 'legacy', title: 'Saved' }
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify([saved.id]))
+  values.set('bharat-exam-radar:bookmarks:jobs', JSON.stringify({ legacy: saved }))
+  await api.bookmarks()
+  expect(await api.savedJobs()).toEqual([saved])
+  vi.resetModules()
+  const reloaded = (await import('./api')).api
+  expect(await reloaded.savedJobs()).toEqual([saved])
+})
+
 it('reads saved snapshots when locks and IndexedDB are unavailable', async () => {
   vi.stubGlobal('navigator', {})
   vi.stubGlobal('indexedDB', undefined)
