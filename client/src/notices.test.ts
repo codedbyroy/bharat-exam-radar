@@ -90,6 +90,8 @@ describe('notice presentation', () => {
   expect(html).toContain('Last successful sync:')
   expect(html).toContain('Not synced yet')
   expect(html).toContain('Retained listings may be stale')
+  expect(html).toMatch(/<details class="portals"><summary>Portal sync status<\/summary>.*Retained listings may be stale.*<\/details>/)
+  expect(html).not.toMatch(/<details[^>]*\sopen(?:=|>)/)
   expect(html).toContain('B · Last successful sync: Never')
   expect(html).not.toContain('online')
  })
