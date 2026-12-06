@@ -80,9 +80,14 @@ const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
     let actionError: unknown
     let failed = false
     let settled = false
+    let ran = false
+    let previous: [string, string | null][] | undefined
     const finishFailure = (err?: unknown) => {
       if (settled) return
       settled = true
+      if (ran && previous) for (const [key, value] of previous) {
+        try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value) } catch { /* Storage may be unavailable. */ }
+      }
       db.close()
       reject(failed ? actionError : (err ?? serializationError()))
     }
@@ -91,6 +96,8 @@ const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
       const request = transaction.objectStore('lock').get('bookmarks')
       request.onsuccess = () => {
         if (settled) return
+        try { previous = [bookmarksKey, bookmarkPendingKey, snapshotsKey, bookmarkMigratedKey].map(key => [key, localStorage.getItem(key)]) } catch { /* Storage may be unavailable. */ }
+        ran = true
         try { value = action() } catch (error) { failed = true; actionError = error; transaction.abort() }
       }
       request.onerror = () => finishFailure(request.error)

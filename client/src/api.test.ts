@@ -34,6 +34,10 @@ it.each(['unavailable', 'open throws', 'open fails', 'transaction fails', 'trans
 
 it.each(['error', 'abort'])('rejects when transaction %s follows the action', async event => {
   vi.stubGlobal('navigator', {})
+  values.set('bharat-exam-radar:bookmarks', '["existing"]')
+  values.set('bharat-exam-radar:bookmarks:jobs', '{"existing":{"id":"existing"}}')
+  values.set('bharat-exam-radar:bookmarks:migrated', '0')
+  const before = new Map(values)
   vi.stubGlobal('indexedDB', { open: () => {
     const get = { onsuccess: () => {} }
     const tx = { onerror: () => {}, onabort: () => {}, error: null, objectStore: () => ({ get: () => get }) }
@@ -44,8 +48,8 @@ it.each(['error', 'abort'])('rejects when transaction %s follows the action', as
     queueMicrotask(() => request.onsuccess())
     return request
   } })
-  await expect(api.saveBookmark('new')).rejects.toThrow(/cannot be safely serialized/)
-  expect(values.get('bharat-exam-radar:bookmarks')).toContain('new')
+  await expect(api.saveBookmark('new', { id: 'new', title: 'New', organization: 'Board', category: 'SSC' })).rejects.toThrow(/cannot be safely serialized/)
+  expect(values).toEqual(before)
 })
 
 it('migrates server data once and reads persisted values', async () => {
