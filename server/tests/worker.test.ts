@@ -23,3 +23,23 @@ it('uses indexed filters, returns jobs, and sets cache headers', async () => {
  expect(response.headers.get('Cache-Control')).toBe('public, max-age=300');
  expect(await response.json()).toEqual([job]);
 });
+
+it('reconciles successful portals and removes expired jobs while preserving failed portals', async () => {
+ const job = (id: string, sourcePortal: string, lastDate = '') => ({ id, sourcePortal, lastDate, title: id, organization: 'Office', state: 'Bihar', category: 'Police', level: 'state', status: 'active', postedAt: '2025-01-01', qualification: [], examCenters: [], vacancies: 1 });
+ const jobs = new Map([job('stale', 'Success'), job('failed', 'Failed'), job('expired', 'Failed', '2000-01-01'), job('updated', 'Success')].map(j => [j.id, j]));
+ const db = {
+  prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ sql, values }), all: vi.fn(), first: vi.fn() }),
+  batch: async (statements: { sql: string; values: unknown[] }[]) => {
+   for (const { sql, values } of statements) {
+    if (sql.startsWith('DELETE FROM jobs WHERE last_date')) for (const [id, j] of jobs) { if (j.lastDate && j.lastDate < String(values[0])) jobs.delete(id); }
+    else if (sql.startsWith('DELETE FROM jobs WHERE json_extract')) for (const [id, j] of jobs) { if (j.sourcePortal === values[0]) jobs.delete(id); }
+    else if (sql.startsWith('INSERT INTO jobs')) { const j = JSON.parse(String(values[5])); jobs.set(j.id, j); }
+   }
+  },
+ };
+ const payload = { jobs: [job('updated', 'Success', '2099-01-01'), job('new', 'Success'), job('expired-new', 'Success', '2000-01-01')], portalStatuses: [{ id: 'success', name: 'Success', status: 'ok' }, { id: 'failed', name: 'Failed', status: 'error' }] };
+ const response = await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify(payload) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
+ expect(response.status).toBe(200);
+ expect([...jobs.keys()].sort()).toEqual(['failed', 'new', 'updated']);
+ expect(jobs.get('updated')?.lastDate).toBe('2099-01-01');
+});
