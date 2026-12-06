@@ -7,6 +7,33 @@ const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (k
 beforeEach(() => { values.clear(); vi.stubGlobal('localStorage', storage) })
 afterEach(() => vi.unstubAllGlobals())
 
+it('waits for a localStorage lease and releases it after an error', async () => {
+  const lockKey = 'bharat-exam-radar:bookmarks:lock'
+  const error = new Error('write failed')
+  vi.useFakeTimers()
+  try {
+    vi.stubGlobal('navigator', {})
+    vi.stubGlobal('indexedDB', undefined)
+    values.set(lockKey, JSON.stringify({ owner: 'another-tab', expires: Date.now() + 1000 }))
+    vi.stubGlobal('localStorage', { ...storage, setItem: (key: string, value: string) => {
+      if (key === 'bharat-exam-radar:bookmarks' && JSON.parse(value).includes('bad')) throw error
+      storage.setItem(key, value)
+    } })
+    const first = api.saveBookmark('bad')
+    const failure = expect(first).rejects.toBe(error)
+    const second = api.saveBookmark('good')
+    await vi.advanceTimersByTimeAsync(20)
+    expect(values.has('bharat-exam-radar:bookmarks')).toBe(false)
+    expect(JSON.parse(values.get(lockKey)!).owner).toBe('another-tab')
+    values.delete(lockKey)
+    await vi.runAllTimersAsync()
+    await failure
+    await second
+    expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['good'])
+    expect(values.has(lockKey)).toBe(false)
+  } finally { vi.useRealTimers() }
+})
+
 it('falls back to the queue when an IndexedDB transaction fails before the action', async () => {
   const close = vi.fn()
   const write = vi.fn(storage.setItem)
