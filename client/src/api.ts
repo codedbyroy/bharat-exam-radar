@@ -259,7 +259,7 @@ export const api = {
   localBookmarks: (): (string | number)[] => localBookmarkIds(),
   jobs: (filters?: { includeNational?: boolean; categories?: string[] }) => { const query = new URLSearchParams(); if (filters?.includeNational !== undefined) query.set('includeNational', String(filters.includeNational)); filters?.categories?.forEach(category => query.append('category', category)); const suffix = query.toString(); return request<ApiJob[]>(`/jobs${suffix ? `?${suffix}` : ''}`, { cache: 'no-store' }).then(jobs => jobs.map(mapJob)) },
   jobDetail: (id: string | number): Promise<Job> => request<ApiJob>(`/jobs/${encodeURIComponent(id)}`).then(mapJob),
-  mergeSavedJobs: (jobs: Job[]): Promise<Job[]> => withBookmarkLock(fallback => mergeSavedJobs(jobs, false, fallback), jobs.map(job => job.id)).catch(() => jobs),
+  mergeSavedJobs: (jobs: Job[]): Promise<Job[]> => withBookmarkLock(fallback => mergeSavedJobs(jobs, false, fallback), jobs.map(job => job.id)),
   savedJobs: async (): Promise<Job[]> => { const legacy = readLocal<Record<string, Job>>(snapshotsKey, {}); return localBookmarkIds().map(id => bookmarkSnapshot(id, legacy)).filter((job): job is Job => !!job) },
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
   bookmarks: async (): Promise<(string | number)[] | { bookmarks: (string | number)[] }> => migrateBookmarks(),

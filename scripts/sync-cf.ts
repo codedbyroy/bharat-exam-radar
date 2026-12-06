@@ -22,7 +22,7 @@ try {
 await updateStore(store => {
   store.jobs = [...existing as JobPosting[], ...store.jobs.filter(job => !existingById.has(job.id))];
 });
-const result = await syncAllPortals();
+const result = await syncAllPortals([], { backgroundEnrich: false });
 try {
   await enrichPendingJobs({ maxJobs: 30, maxDurationMs: 90000 });
 } catch (error) {
