@@ -111,9 +111,9 @@ it('uses IST dates across browser timezones and at midnight', () => {
  expect(Intl.DateTimeFormat).toBe(original)
 })
 
-it('excludes result and admit card notices from closing soon', () => {
+it('excludes closed, expired, result and admit card notices from closing soon', () => {
  const now = Date.parse('2026-12-06T12:00:00Z')
- for (const status of ['result', 'admit_card']) {
+ for (const status of [' CLOSED ', 'expired', 'result', 'admit_card']) {
   expect(statusMatches({ status, lastDate: '2026-12-10' } as any, 'closing_soon', now)).toBe(false)
  }
 })
