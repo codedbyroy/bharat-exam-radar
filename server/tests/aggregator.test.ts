@@ -386,12 +386,33 @@ it('deduplicates a concurrently updated job against a matching fresh job', () =>
     .toMatchObject([{id: 'changed', summary: 'Concurrent update'}]);
 });
 
-it('filters expired preserved duplicates before choosing a fresh job', () => {
+it('reconciles expired concurrent jobs before filtering unmatched expired jobs', () => {
   const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
   const expired = {...base, id: 'expired', lastDate: '2000-01-01'};
+  const unmatched = {...expired, id: 'unmatched', title: 'Unmatched Recruitment 2099', sourceUrl: 'https://example.com/unmatched'};
   const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/fresh', lastDate: '2099-01-01'};
-  expect(mergeSyncedJobs([expired], [fresh], 0, [], undefined, undefined, new Set(['expired'])))
-    .toMatchObject([{id: 'fresh'}]);
+  expect(mergeSyncedJobs([expired, unmatched], [fresh], 0, [], undefined, undefined, new Set(['expired', 'unmatched'])))
+    .toMatchObject([{id: 'expired', sourceUrl: expired.sourceUrl, lastDate: fresh.lastDate}]);
+});
+
+it('revives an expired unbookmarked stored job from a matching cross-URL deadline', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const old = {...base, id: 'old', lastDate: '2000-01-01', postedAt: '2000-01-01T00:00:00Z'};
+  const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/fresh', lastDate: '2099-01-01'};
+  expect(mergeSyncedJobs([old], [fresh], 0, [], new Set([old.sourcePortal])))
+    .toMatchObject([{id: 'old', sourceUrl: old.sourceUrl, lastDate: fresh.lastDate}]);
+});
+
+it('updates every bookmarked job sharing a fresh source URL', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const first = {...base, id: 'first', vacancies: 1};
+  const second = {...base, id: 'second', vacancies: 2};
+  const fresh = {...base, id: 'fresh', vacancies: 30, lastDate: '2099-02-01'};
+  const result = mergeSyncedJobs([first, second], [fresh], 0, ['first', 'second']);
+  expect(result).toHaveLength(2);
+  expect(result.map(job => [job.id, job.vacancies, job.lastDate]).sort()).toEqual([
+    ['first', 30, '2099-02-01'], ['second', 30, '2099-02-01'],
+  ]);
 });
 
 it('retains bookmarked IDs when matching jobs are deduplicated', () => {
