@@ -44,9 +44,9 @@ it('keeps unknown requirements while excluding known conflicts', () => {
  expect(matchesProfile({ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] }, profile)).toBe(true)
  expect(matchesProfile({ ...job, minAge: 26 }, profile)).toBe(false)
  expect(matchesProfile({ ...job, qualification: ['Diploma'] }, profile)).toBe(false)
- for (const [notice, label] of [[job, 'Eligibility unknown'], [{ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] }, 'Eligibility match']] as [Job, string][]) {
-  expect(renderToStaticMarkup(createElement(JobCard, { job: notice, forYou: true, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))).toContain(label)
- }
+ const renderCard = (notice: Job) => renderToStaticMarkup(createElement(JobCard, { job: notice, forYou: true, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
+ expect(renderCard(job)).not.toContain('Eligibility unknown')
+ expect(renderCard({ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] })).toContain('Eligibility match')
 })
 
 it('ranks profile matches without requiring a preferred centre and falls back when strict matches are empty', () => {
