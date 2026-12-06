@@ -68,6 +68,14 @@ it('bypasses the HTTP cache for repeated listings requests', async () => {
   }
 })
 
+it('returns jobs when saving snapshots exceeds storage quota', async () => {
+  values.set('bharat-exam-radar:bookmarks', JSON.stringify(['job-1']))
+  const job = { id: 'job-1', title: 'Saved', organization: 'Board', category: 'SSC', level: 'national' }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [job] }))
+  vi.stubGlobal('localStorage', { ...storage, setItem: vi.fn(() => { throw new DOMException('Quota exceeded', 'QuotaExceededError') }) })
+  expect(await api.jobs()).toMatchObject([{ id: 'job-1', title: 'Saved', level: 'National' }])
+})
+
 it('sends browser bookmarks when syncing', async () => {
   values.set('bharat-exam-radar:bookmarks', JSON.stringify(['job-1', 2]))
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ jobs: [], portalStatuses: [] }) })
