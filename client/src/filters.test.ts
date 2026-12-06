@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad } from './App'
+import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -129,4 +129,14 @@ it('rejects initial load results after a newer sync', () => {
  expect(isCurrentLoad(initial, generation.current)).toBe(true)
  generation.current++
  expect(isCurrentLoad(initial, generation.current)).toBe(false)
+})
+
+it('preserves matching enriched jobs when merging a sync snapshot', () => {
+ const incoming: Job = { id: 1, title: 'Notice', organization: 'Board', category: 'SSC', dateModified: '2026-12-06' }
+ const enriched: Job = { ...incoming, id: '1', enrichedAt: '2026-12-07', description: 'Details' }
+ expect(mergeSyncJobs([incoming], [enriched])).toEqual([enriched])
+ expect(mergeSyncJobs([{ ...incoming, dateModified: '2026-12-08' }], [enriched])).toEqual([{ ...incoming, dateModified: '2026-12-08' }])
+ expect(mergeSyncJobs([{ ...incoming, enrichedAt: '2026-12-09' }], [enriched])).toEqual([{ ...incoming, enrichedAt: '2026-12-09' }])
+ expect(mergeSyncJobs([{ ...incoming, id: 2 }], [enriched])).toEqual([{ ...incoming, id: 2 }])
+ expect(mergeSyncJobs([], [enriched])).toEqual([])
 })
