@@ -48,6 +48,15 @@ describe('notice presentation', () => {
   expect(detail).toContain('Apply on example.org')
   expect(renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))).toContain('Apply on example.org')
  })
+ it('omits the trailing last date only when a matching important date exists', () => {
+  const render = (importantDates: NonNullable<Job['importantDates']>) => renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, lastDate: '2026-12-31', importantDates }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
+  const duplicate = render([{ label: 'LAST DATE for applications', date: '2026-12-31T00:00:00Z' }])
+  expect(duplicate).toContain('LAST DATE for applications')
+  expect(duplicate).not.toContain('Last date to apply')
+  expect(render([{ label: 'Last date', date: '2026-12-30' }])).toContain('Last date to apply')
+  expect(render([{ label: 'Exam date', date: '2026-12-31' }])).toContain('Last date to apply')
+  expect(render([])).toContain('Last date to apply')
+ })
  it('keeps the source notice alongside official links on a distinct hostname', () => {
   const render = (sourceUrl: string) => renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, sourceUrl, applyUrl: 'https://official.gov/apply', notificationUrl: 'https://official.gov/notice.pdf', officialSiteUrl: 'https://official.gov/' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
   const html = render('https://source.example/notice')
