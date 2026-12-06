@@ -44,9 +44,19 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
 }
 const bookmarkPendingKey = `${bookmarksKey}:pending`
 type BookmarkChanges = Record<string, { id: string | number; saved: boolean }>
-const withBookmarkLock = <T>(action: () => T | Promise<T>): Promise<T> => {
-  if (typeof navigator !== 'undefined' && navigator.locks?.request) return navigator.locks.request('bharat_exam_radar_bookmarks', action)
-  return Promise.resolve().then(action)
+let bookmarkLockTail: Promise<void> = Promise.resolve()
+const withBookmarkLock = async <T>(action: () => T | Promise<T>): Promise<T> => {
+  if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+    const result = await navigator.locks.request('bharat_exam_radar_bookmarks', async () => {
+      try { return { ok: true as const, value: await action() } }
+      catch (error) { return { ok: false as const, error } }
+    })
+    if (!result.ok) throw result.error
+    return result.value
+  }
+  const result = bookmarkLockTail.then(action)
+  bookmarkLockTail = result.then(() => {}).catch(() => {})
+  return result
 }
 const recordBookmarkChange = (id: string | number, saved: boolean, hadBookmarks: boolean) => {
   if (hadBookmarks && !hasLocal(bookmarkPendingKey)) return
