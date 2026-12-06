@@ -28,7 +28,7 @@ describe('centre and deadline filters', () => {
   it('enables controls when data is available', () => {
     const html = renderToStaticMarkup(createElement(FilterSidebar, { filters: defaultFilters, setFilters: () => {}, clear: () => {}, hasCenters: true, hasDeadlines: true }))
     expect(html).toContain('EXAM CENTRE PREFERENCE')
-    expect(html).toMatch(/<button class="">Patna<\/button>/)
+    expect(html).toMatch(/<button aria-pressed="false" class="">Patna<\/button>/)
     expect(html).toContain('<option value="Closing Soonest">Closing Soonest</option>')
     expect(html).toContain('<option value="closing_soon">Closing Soon</option>')
   })
@@ -41,7 +41,7 @@ describe('centre and deadline filters', () => {
 
   it('disables controls without data and sorts invalid deadlines last', () => {
     const html = renderToStaticMarkup(createElement(FilterSidebar, { filters: defaultFilters, setFilters: () => {}, clear: () => {}, hasCenters: false, hasDeadlines: false }))
-    expect(html).toMatch(/<button disabled="" class="">Patna<\/button>/)
+    expect(html).toMatch(/<button disabled="" aria-pressed="false" class="">Patna<\/button>/)
     expect(html).toContain('<option value="closing_soon">Closing Soon</option>')
     expect(deadline('invalid')).toBe(Infinity)
     expect(deadline('2026-12-31')).toBeLessThan(deadline(undefined))

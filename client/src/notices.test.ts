@@ -31,7 +31,7 @@ describe('notice presentation', () => {
  })
  it('hides missing details and displays distinct link actions', () => {
   const card = renderToStaticMarkup(createElement(JobCard, { job, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
-  const detail = renderToStaticMarkup(createElement(JobDetailModal, { job, close: () => {}, bookmarked: false, onBookmark: () => {} }))
+  const detail = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
   expect(card).toContain('Location: All India')
   expect(card).not.toContain('Eligibility unknown')
   expect(card).toContain('Check notice')
