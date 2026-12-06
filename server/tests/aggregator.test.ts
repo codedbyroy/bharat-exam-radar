@@ -277,11 +277,30 @@ it.each([['BPSC', 'State PSC'], ['CSBC', 'Police'], ['UPSC Latest', 'UPSC']])('p
   expect(parseLatestTableRows(html, portal, 'https://example.com/')[0]).toMatchObject({ category });
 });
 
-it('does not infer data columns absent from table headers', () => {
+it('only infers a deadline from unknown table headers', () => {
   const html = '<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Other</th><th>Other</th><th>Links</th></tr><tr><td>Board</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>100</td><td>31-12-2099</td><td>Links</td></tr></table>';
   const job = parseLatestTableRows(html)[0];
-  expect(job).toMatchObject({ vacancies: 0, lastDate: '', qualification: [] });
+  expect(job).toMatchObject({ vacancies: 0, lastDate: '2099-12-31', qualification: [] });
   expect(job.advtNo).toBeUndefined();
+});
+
+it.each(['Application Deadline', 'Cut Off Window'])('extracts deadlines under %s headers', header => {
+  const html = `<table><tr><th>Posted Date</th><th>Recruitment Board</th><th>Post Name</th><th>Qualification</th><th>${header}</th><th>Links</th></tr><tr><td>01-01-2099</td><td>SSC</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>Graduate</td><td>31-12-2099</td><td>Links</td></tr></table>`;
+  expect(parseLatestTableRows(html)[0].lastDate).toBe('2099-12-31');
+});
+
+it('extracts mixed label and list rows alongside colon-separated lists', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/mixed">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `<table><tr><td>Application Fee</td><td><ul><li>Rs. 100</li></ul></td></tr>
+    <tr><td>Last Date</td><td><ul><li>31-12-2099</li></ul></td></tr>
+    <tr><td>Selection Process</td><td><ul><li>CBT</li><li>View Appendix</li><li>Interview</li></ul></td></tr>
+    <tr><td>Application Fee</td><td><ul><li>General: Rs. 200</li></ul></td></tr></table>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  const result = await enrichJobDetail(job);
+  expect(result.lastDate).toBe('2099-12-31');
+  expect(result.fees).toEqual([{ label: 'Application Fee', value: 'Rs. 100' }, { label: 'General', value: 'Rs. 200' }]);
+  expect(result.selectionProcess).toEqual(['CBT', 'Interview']);
+  vi.unstubAllGlobals();
 });
 
 it('uses RSS descriptions for stage one summaries and deadlines', async () => {
