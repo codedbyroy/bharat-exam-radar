@@ -113,7 +113,7 @@ function daysLeft(date: string): number | undefined {
 }
 
 export function updateStatus(job: JobPosting): void {
-  if (job.status === 'result' || job.status === 'admit_card') return;
+  if (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key') return;
   const days = daysLeft(job.lastDate);
   if (days !== undefined) job.status = days < 0 ? 'unverified' : days <= 7 ? 'closing_soon' : 'active';
 }

@@ -1535,7 +1535,7 @@ it.each(['admit_card', 'answer_key'] as const)('retains LLM fields for %s notice
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<article>Notice</article>')));
   try {
     const result = await enrichJobDetail({ ...base, status });
-    expect(result).toMatchObject({ summary: 'Notice details', lastDate: '2099-12-31', qualification: ['Graduate'], minAge: 18, vacancies: 10 });
+    expect(result).toMatchObject({ status, summary: 'Notice details', lastDate: '2099-12-31', qualification: ['Graduate'], minAge: 18, vacancies: 10 });
     expect(result.enrichedAt).toBeTruthy();
   } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
 });
