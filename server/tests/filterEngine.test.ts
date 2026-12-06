@@ -68,3 +68,9 @@ it('hides closed and expired statuses while retaining result and admit card', ()
 it('matches both levels for all, case-insensitively', () => {
   expect(filterJobs(jobs, {level: 'AlL'}).map(job => job.id).sort()).toEqual(['1', '2']);
 });
+
+it('finds fuzzy and prefix text matches', () => {
+  const entry = {...jobs[0], title: 'Recruitment Officer'};
+  expect(filterJobs([entry], {q:'recrutment'})).toHaveLength(1);
+  expect(filterJobs([entry], {q:'recruit'})).toHaveLength(1);
+});
