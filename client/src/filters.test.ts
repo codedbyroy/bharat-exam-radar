@@ -109,6 +109,7 @@ it('matches status labels and API values', () => {
 it('matches all opening statuses for New Jobs', () => {
  const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC' }
  for (const status of ['active', 'closing_soon', 'upcoming']) expect(statusMatches({ ...job, status }, 'openings')).toBe(true)
+ expect(statusMatches({ ...job, status: 'unverified', lastDate: undefined }, 'openings')).toBe(true)
  for (const status of ['result', 'admit_card', 'answer_key', 'closed', 'expired']) expect(statusMatches({ ...job, status }, 'openings')).toBe(false)
 })
 
