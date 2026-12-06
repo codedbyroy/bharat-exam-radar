@@ -280,7 +280,8 @@ it.each([
 
 it.each([
   [['Board', 'Assistant Recruitment', '100', '31-12-2099', 'Get Details'], 100, undefined],
-  [['Board', 'Assistant Recruitment', '2019', '31-12-2099', 'Get Details'], 2019, undefined],
+  [['Board', 'Assistant Recruitment', '2025', '31-12-2099', 'Get Details'], 0, '2025'],
+  [['Board', 'Assistant Recruitment', '2025 Posts', '31-12-2099', 'Get Details'], 2025, undefined],
   [['Board', 'Assistant Recruitment', 'Graduate', '100', '31-12-2099', 'Apply Online'], 100, undefined],
   [['Board', 'General Counsellor - 2 Posts', 'Graduate', '8535', '31-12-2099'], 2, '8535'],
   [['RCF', 'Technician Trainee - 56 Posts', 'Graduate', '15072026', '31-12-2099'], 56, '15072026'],
@@ -1168,5 +1169,16 @@ it('extracts table header and side-by-side list sections without overview leakag
     expect(result.importantDates).toEqual([{label:'Last Date', date:'2099-12-31'}, {label:'Start Date', date:'2099-12-01'}]);
     expect(result.fees).toEqual([{label:'General', value:'Rs. 100'}]);
     expect(result.vacancyBreakdown).toEqual([{label:'Assistant', value:'42'}]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+
+it('associates trailing-colon labels with list cells', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/colon">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  try {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><td>General:</td><td><ul><li>Rs. 100</li></ul></td></tr></table>')));
+    expect((await enrichJobDetail(job)).fees).toEqual([{ label: 'General', value: 'Rs. 100' }]);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><td>Selection Process:</td><td><ul><li>Written Exam</li></ul></td><td>Last Date: 31-12-2099</td></tr></table>')));
+    expect(await enrichJobDetail(job)).toMatchObject({ selectionProcess: ['Written Exam'], lastDate: '2099-12-31' });
   } finally { vi.unstubAllGlobals(); }
 });
