@@ -29,7 +29,7 @@ describe('portal aggregation', () => {
   it('filters navigation and boilerplate while retaining postings', () => {
     const links = ['FreeJobAlert.Com', 'Register for Job Alerts', 'All India Govt Jobs', '8th pass govt jobs', 'Admit Cards | Results', 'Home', 'Contact', 'SSC CGL Recruitment 2025', 'BPSC Teacher Admit Card 2025'];
     const markup = links.map((title, i) => `<a href="/link${i}">${title}</a>`).join('') + '<nav><a href="/menu">SSC Exam Notifications</a></nav>';
-    expect(parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com').map(job => job.title)).toEqual([links[7]]);
+    expect(parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com').map(job => job.title)).toEqual([links[7], links[8]]);
   });
   it('recognizes official portal exam notices', () => {
     expect(parseHtmlToJobs('<a href="/exam">Civil Services Examination 2025</a>', 'UPSC Latest', 'https://upsc.gov.in/')[0].category).toBe('UPSC');
@@ -61,8 +61,20 @@ it('parses Bihar notices and rejects tenders and navigation', () => {
 
 it('classifies results and admit cards without claiming active vacancies', () => {
  const jobs = parseHtmlToJobs('<a href="/r">Constable recruitment result 2026</a><a href="/a">Constable admit card 2026</a><a href="/n">Constable recruitment notice 2026</a>', 'CSBC', 'https://example.org/');
- expect(jobs.map(j => j.status)).toEqual(['unverified']);
+ expect(jobs.map(j => j.status)).toEqual(['result', 'admit_card', 'unverified']);
  expect(jobs.every(j => j.examCenters.includes('Patna'))).toBe(true);
+});
+
+it('retains and classifies notices except on new-jobs-only feeds', () => {
+  const titles = ['SSC Result 2099', 'SSC Admit Card 2099', 'SSC Answer_Key 2099', 'SSC Hall_Ticket 2099'];
+  const markup = titles.map((title, i) => `<a href="/articles/notice-${i}">${title}</a>`).join('');
+  for (const portal of ['Sarkari Result', 'Rojgar Result', 'UPSC Latest', 'Generic', 'FreeJobAlert Bihar']) {
+    expect(parseHtmlToJobs(markup, portal, 'https://example.com/').map(job => job.status)).toEqual(['result', 'admit_card', 'admit_card', 'admit_card']);
+  }
+  for (const [portal, url] of [['FreeJobAlert RSS', 'https://example.com/feed/'], ['FreeJobAlert', 'https://example.com/feed/'], ['FreeJobAlert', 'https://example.com/latest-notifications/']]) {
+    expect(parseHtmlToJobs(markup, portal, url)).toHaveLength(0);
+  }
+  expect(parseHtmlToJobs(markup, 'FreeJobAlert', 'https://example.com/')).toHaveLength(4);
 });
 
 
@@ -101,7 +113,7 @@ it('cleans concatenated repeated titles and validates dates and status', () => {
   try {
     const markup = ['22/06/2026', '23-06-2026', '15/05/2026', '31/02/2026'].map((date, i) => `<a href="/${i}">SSC Recruitment ${i} Last Date : ${date}</a>`).join('') + '<a href="/result">SSC CGL Result Last Date : 01/01/2025</a>';
     const jobs = parseHtmlToJobs(markup, 'Sarkari Result', 'https://example.com');
-    expect(jobs.map(j => [j.lastDate, j.status])).toEqual([['2026-06-22', 'closing_soon'], ['2026-06-23', 'active'], ['', 'unverified']]);
+    expect(jobs.map(j => [j.lastDate, j.status])).toEqual([['2026-06-22', 'closing_soon'], ['2026-06-23', 'active'], ['', 'unverified'], ['2025-01-01', 'result']]);
     expect(Date.parse(jobs[0].postedAt)).toBeGreaterThan(Date.parse(jobs[1].postedAt));
   } finally { vi.useRealTimers(); }
 });
@@ -193,7 +205,7 @@ it('uses state hubs and a state government fallback category', () => {
  it('parses six-cell rows and filters result articles', () => {
   const html = `<table><tr><td>01/01/2027</td><td>SSC</td><td><a href="/articles/ssc-job-123">SSC Recruitment 2027 100 Posts</a></td><td>12th</td><td>ABC</td><td>30/12/2099</td></tr></table><a href="/articles/result-1">SSC Result 2027</a><a href="/articles/admit-2">SSC Admit Card 2027</a>`;
   expect(parseLatestTableRows(html)[0]).toMatchObject({organization:'SSC',vacancies:100,qualification:['12th'],advtNo:'ABC',lastDate:'2099-12-30',applyUrl:''});
-  expect(parseHtmlToJobs(html,'FreeJobAlert','https://www.freejobalert.com')).toHaveLength(1);
+  expect(parseHtmlToJobs(html,'FreeJobAlert','https://www.freejobalert.com/latest-notifications/')).toHaveLength(1);
  });
 
 
@@ -309,11 +321,24 @@ it('preserves enriched fields across stage-one sync until modification changes',
   const [base] = parseHtmlToJobs('<a href="https://example.com/preserve">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
   const old = {...base, dateModified: 'same', enrichedAt: '2026-12-01', lastDate: '2099-12-31', vacancies: 42, qualification: ['Graduate' as const], summary: 'Enriched', postedAt: '2026-01-01T00:00:00Z'};
   const fresh = {...base, lastDate: '2099-11-30', vacancies: 10, qualification: ['10th' as const], summary: 'Stage one', postedAt: '2026-02-01T00:00:00Z'};
-  for (const dateModified of [undefined, 'same']) {
+  for (const dateModified of ['same']) {
     expect(mergeSyncedJobs([old], [{...fresh, dateModified}])[0]).toMatchObject({lastDate: old.lastDate, vacancies: 42, qualification: old.qualification, summary: old.summary, postedAt: old.postedAt, enrichedAt: old.enrichedAt});
   }
   expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}])[0]).toMatchObject({lastDate: fresh.lastDate, vacancies: 10, qualification: fresh.qualification, summary: fresh.summary, postedAt: fresh.postedAt});
   expect(mergeSyncedJobs([old], [{...fresh, dateModified: 'changed'}])[0].enrichedAt).toBeUndefined();
+});
+
+it('refreshes changed feed deadlines and vacancies without dateModified', () => {
+  const [base] = parseHtmlToJobs('<a href="/merge">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, enrichedAt: '2026-12-01', lastDate: '2099-12-31', vacancies: 42, summary: 'Enriched'};
+  for (const changes of [{lastDate: '2099-11-30'}, {vacancies: 10}, {lastDate: '2099-11-30', vacancies: 10}]) {
+    const fresh = {...base, lastDate: old.lastDate, vacancies: old.vacancies, ...changes};
+    expect(mergeSyncedJobs([old], [fresh])[0]).toMatchObject({...changes, summary: 'Enriched', enrichedAt: undefined});
+  }
+  for (const changes of [{lastDate: '', vacancies: 0}, {lastDate: old.lastDate, vacancies: old.vacancies}]) {
+    expect(mergeSyncedJobs([old], [{...base, ...changes}])[0]).toMatchObject({lastDate: old.lastDate, vacancies: old.vacancies, summary: 'Enriched', enrichedAt: old.enrichedAt});
+  }
+  expect(mergeSyncedJobs([{...old, lastDate: '', vacancies: 0}], [{...base, lastDate: '2099-11-30', vacancies: 10}])[0]).toMatchObject({lastDate: '2099-11-30', vacancies: 10, enrichedAt: old.enrichedAt});
 });
 
 it('recomputes status after restoring an enriched deadline', () => {
@@ -471,11 +496,11 @@ it('does not treat ordinary be as an engineering degree in either stage', async 
   finally { vi.unstubAllGlobals(); }
 });
 
-it('preserves enriched facts without a modification date', () => {
+it('preserves other enriched facts when feed facts change without a modification date', () => {
   const [base] = parseHtmlToJobs('<a href="https://example.com/fresh-facts">Fresh Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
   const old = {...base, enrichedAt: '2026-01-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 10, qualification: ['10th' as const], advtNo: 'old', postedAt: '2026-01-01', summary: 'Rich summary', importantDates: [{label: 'Exam', date: '2099-03-01'}], applyUrl: 'https://example.com/apply'};
   const fresh = {...base, lastDate: '2099-02-01', vacancies: 25, qualification: ['Graduate' as const], advtNo: 'new', postedAt: '2026-02-01'};
-  expect(mergeSyncedJobs([old], [fresh], Date.parse('2026-02-02'))[0]).toMatchObject({lastDate: old.lastDate, vacancies: 10, qualification: ['10th'], advtNo: 'old', postedAt: old.postedAt, summary: old.summary, importantDates: old.importantDates, applyUrl: old.applyUrl, enrichedAt: old.enrichedAt});
+  expect(mergeSyncedJobs([old], [fresh], Date.parse('2026-02-02'))[0]).toMatchObject({lastDate: fresh.lastDate, vacancies: 25, qualification: ['10th'], advtNo: 'old', postedAt: old.postedAt, summary: old.summary, importantDates: old.importantDates, applyUrl: old.applyUrl, enrichedAt: undefined});
 });
 
 it('stops waiting for slow enrichment at the overall deadline', async () => {
