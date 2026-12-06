@@ -60,6 +60,37 @@ it('hydrates a legacy snapshot without losing newer enrichment', async () => {
   expect(await api.savedJobs()).toEqual([saved])
 })
 
+it('removes legacy snapshots before a bookmark is saved again', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  const old = { id: 'legacy', title: 'Old', organization: 'Board', category: 'SSC', enrichedAt: '2025-01-03T00:00:00Z' }
+  const fresh = { ...old, title: 'Fresh', enrichedAt: undefined }
+  const other = { ...old, id: 'other' }
+  values.set('bharat-exam-radar:bookmarks', '["legacy","other"]')
+  values.set('bharat-exam-radar:bookmarks:jobs', JSON.stringify({ legacy: old, other }))
+  await api.removeBookmark('legacy')
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:jobs')!)).toEqual({ other })
+  await api.saveBookmark('legacy', fresh)
+  expect(await api.savedJobs()).toContainEqual(fresh)
+  await api.removeBookmark('other')
+  expect(values.has('bharat-exam-radar:bookmarks:jobs')).toBe(false)
+})
+
+it('restores legacy snapshots if removing an item fails', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  values.set('bharat-exam-radar:bookmarks', '["legacy"]')
+  values.set('bharat-exam-radar:bookmarks:jobs', '{"legacy":{"id":"legacy"}}')
+  const before = new Map(values)
+  let fail = true
+  vi.stubGlobal('localStorage', { ...storage, removeItem: (key: string) => {
+    if (key.endsWith(':jobs:item:legacy') && fail) { fail = false; throw new Error('remove failed') }
+    storage.removeItem(key)
+  } })
+  await expect(api.removeBookmark('legacy')).rejects.toThrow('remove failed')
+  expect(values).toEqual(before)
+})
+
 it('preserves disjoint fallback operations after a concurrent stale array write', async () => {
   vi.stubGlobal('navigator', {})
   vi.stubGlobal('indexedDB', undefined)
@@ -130,7 +161,17 @@ it.each(['error', 'abort'])('rejects when transaction %s follows the action', as
   values.set('bharat-exam-radar:bookmarks', '["existing"]')
   values.set('bharat-exam-radar:bookmarks:jobs', '{"existing":{"id":"existing"}}')
   values.set('bharat-exam-radar:bookmarks:migrated', '0')
+  values.set('bharat-exam-radar:bookmarks:op:new', '{"id":"new","saved":false}')
+  values.set('bharat-exam-radar:bookmarks:jobs:item:other', '{"id":"other"}')
   const before = new Map(values)
+  let created = false
+  vi.stubGlobal('localStorage', { ...storage, get length() { return values.size }, setItem: (key: string, value: string) => {
+    storage.setItem(key, value)
+    if (key === 'bharat-exam-radar:bookmarks:op:new' && !created) {
+      created = true
+      values.set('bharat-exam-radar:bookmarks:op:created', '{"id":"created","saved":true}')
+    }
+  } })
   vi.stubGlobal('indexedDB', { open: () => {
     const get = { onsuccess: () => {} }
     const tx = { onerror: () => {}, onabort: () => {}, error: null, objectStore: () => ({ get: () => get }) }
