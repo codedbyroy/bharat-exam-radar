@@ -44,8 +44,8 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
 }
 const bookmarkPendingKey = `${bookmarksKey}:pending`
 type BookmarkChanges = Record<string, { id: string | number; saved: boolean }>
-const recordBookmarkChange = (id: string | number, saved: boolean) => {
-  if (hasLocal(bookmarksKey) && !hasLocal(bookmarkPendingKey)) return
+const recordBookmarkChange = (id: string | number, saved: boolean, hadBookmarks: boolean) => {
+  if (hadBookmarks && !hasLocal(bookmarkPendingKey)) return
   const changes = readLocal<BookmarkChanges>(bookmarkPendingKey, {})
   changes[String(id)] = { id, saved }
   writeLocal(bookmarkPendingKey, changes)
@@ -77,8 +77,8 @@ export const api = {
   mergeSavedJobs,
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
   bookmarks: async (): Promise<(string | number)[] | { bookmarks: (string | number)[] }> => migrateBookmarks(),
-  saveBookmark: async (id: string | number, job?: Job) => { recordBookmarkChange(id, true); const saved = readLocal<(string | number)[]>(bookmarksKey, []); if (!saved.some(value => String(value) === String(id))) saved.push(id); localStorage.setItem(bookmarksKey, JSON.stringify(saved)); if (job) mergeSavedJobs([job]) },
-  removeBookmark: async (id: string | number) => { recordBookmarkChange(id, false); const saved = readLocal<(string | number)[]>(bookmarksKey, []).filter(value => String(value) !== String(id)); localStorage.setItem(bookmarksKey, JSON.stringify(saved)); mergeSavedJobs([]) },
+  saveBookmark: async (id: string | number, job?: Job) => { const hadBookmarks = hasLocal(bookmarksKey); const saved = readLocal<(string | number)[]>(bookmarksKey, []); if (!saved.some(value => String(value) === String(id))) saved.push(id); localStorage.setItem(bookmarksKey, JSON.stringify(saved)); recordBookmarkChange(id, true, hadBookmarks); if (job) mergeSavedJobs([job]) },
+  removeBookmark: async (id: string | number) => { const hadBookmarks = hasLocal(bookmarksKey); const saved = readLocal<(string | number)[]>(bookmarksKey, []).filter(value => String(value) !== String(id)); localStorage.setItem(bookmarksKey, JSON.stringify(saved)); recordBookmarkChange(id, false, hadBookmarks); mergeSavedJobs([]) },
   profile: async (): Promise<Profile | null> => { const p = await migrate<(Profile & { name?: string }) | null>(profileKey, null, async () => { const p = await request<ApiProfile | null>('/profile', undefined, true); return p ? { ...(p.name ? { name: p.name } : {}), homeState: p.homeState, preferredCenters: p.preferredCenters, age: p.age ?? '', qualification: p.qualification ?? '', targetExams: p.targetCategories } : null }); return p && (p.name?.trim() || p.homeState?.trim() || p.age || p.qualification?.trim() || p.preferredCenters?.length || p.targetExams?.length) ? p : null },
   saveProfile: async (profile: Profile) => { localStorage.setItem(profileKey, JSON.stringify(profile)) },
   sync: async (): Promise<SyncResult> => { if (!import.meta.env.VITE_CF_DEPLOY) return request<SyncResult>('/sync', json('POST', { bookmarkedIds: readLocal<(string | number)[]>(bookmarksKey, []) })); const [jobs, meta] = await Promise.all([request<ApiJob[]>('/jobs', { cache: 'no-store' }), request<ApiMeta>('/meta')]); return { jobs, portalStatuses: meta.portalStatuses } },
