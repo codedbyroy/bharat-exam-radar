@@ -237,7 +237,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       const titleHasVacancies = job.vacancies > 0;
       const vacancy = remaining.find(({ value, i }) => {
         if (/^[\d,]+\s*(?:posts?|vacancies)$/i.test(value)) return true;
-        if (/^(?:19|20)\d{2}$/.test(value)) {
+        if (/^\d{4}$/.test(value) && Number(value) >= 2020 && Number(value) <= new Date().getUTCFullYear() + 5) {
           const siblings = table.find('tr').toArray().filter(other => other !== row && $(other).closest('table')[0] === table[0]).map(other => {
             const siblingCells = $(other).children('td').toArray();
             return { value: $(siblingCells[i]).text().replace(/\s+/g, ' ').trim(), title: $(siblingCells[titleIndex]).text() };
@@ -566,7 +566,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
           let extracted = false;
           const nonListCells = $(row).children('th,td').toArray().filter(cell => !$(cell).find('ul li, ol li').length);
           const cleanLabel = (value: string) => value.replace(/\s*:\s*$/, '').trim();
-          const isPureLabel = (raw: string) => Boolean(cleanLabel(raw)) && !/:\s*\S/.test(raw) && !/[\d₹]/.test(cleanLabel(raw));
+          const isPureLabel = (raw: string) => Boolean(cleanLabel(raw)) && !/:\s*\S/.test(raw) && !/^\s*(?:rs\.?|₹|inr)?\s*[\d,]+(?:\.\d+)?\s*(?:\/-)?\s*$/i.test(raw) && !/₹/.test(raw) && !parseDate(raw);
           const associatedLabels = new Map<any, any>();
           listCells.each((_, cell) => {
             const prev = $(cell).prev('td,th')[0];
@@ -595,7 +595,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
             });
           });
           if (selectionItems.length) enriched.selectionProcess = selectionItems;
-          if (extracted || remainingCells.length) {
+          if (extracted || (remainingCells.length && cells.length > 2)) {
             for (let i = 0; i < remainingCells.length; i++) {
               const parts = remainingCells[i].split(/\s*:\s*/);
               const label = parts.shift() || '';
