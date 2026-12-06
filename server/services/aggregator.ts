@@ -80,6 +80,18 @@ function parseDate(value: string): string {
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : '';
 }
 
+function extractDeadlineFromCell(raw: string): string {
+  const matches = [...raw.matchAll(new RegExp(datePattern.source, 'gi'))]
+    .map(match => ({ date: parseDate(match[0]), index: match.index, text: match[0] }))
+    .filter(match => match.date);
+  if (matches.length <= 1) return matches[0]?.date || '';
+  for (let i = 1; i < matches.length; i++) {
+    const previous = matches[i - 1];
+    if (/^\s*(?:to|till|until|upto|up to|-|–|—)\s*$/i.test(raw.slice(previous.index + previous.text.length, matches[i].index))) return matches[i].date;
+  }
+  return matches.find(match => !/\b(?:extended\s+from|revised\s+from|from|earlier|previously|old)\s*[:(-]?\s*$/i.test(raw.slice(0, match.index)))?.date || matches[0].date;
+}
+
 function deadline(value: string): string {
   const text = value.match(/(?:last|closing|end) date(?: to apply(?: online)?)?\s*:?\s*[^\n.]{0,80}/i)?.[0] ?? '';
   return parseDate(text);
@@ -218,11 +230,10 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     const qualificationIndex = index(/qualification|eligibility/i, -1);
     const eligibleVacancyHeader = (header: string, i: number) => i !== titleIndex && i !== boardIndex && !/\bdate\b|\bpost\s*code\b|\bpostal\s*address\b/i.test(header);
     let vacancyIndex = headers.findIndex((header, i) => eligibleVacancyHeader(header, i) && /\b(?:total\s*|no\.?\s*of\s*)?vacanc(?:y|ies)\b|\bvacancy\s*details\b/i.test(header));
-    if (vacancyIndex < 0) vacancyIndex = headers.findIndex((header, i) => eligibleVacancyHeader(header, i) && !/\bpost\s*name\b/i.test(header) && (/^(?:no\.?\s*of\s*|total\s*)?posts?$/i.test(header) || /\b(?:no\.?\s*of|total)\s+posts?\b/i.test(header)));
+    if (vacancyIndex < 0) vacancyIndex = headers.findIndex((header, i) => eligibleVacancyHeader(header, i) && !/\bpost\s*name\b/i.test(header) && /^(?:(?:no\.?|number)\s*of\s*|total\s*|available\s*)?post(?:\(s\)|s)?$|\b(?:no\.?\s*of|number\s*of|total|available)\s+post(?:\(s\)|s)?(?:\b|(?<=\)))|\bpost\s*count\b/i.test(header));
     let qualification = '';
     if (headers.length) {
-      const dates = dateIndex >= 0 ? [...(values[dateIndex] || '').matchAll(new RegExp(datePattern.source, 'gi'))].map(match => parseDate(match[0])).filter(Boolean) : [];
-      job.lastDate = dates.at(-1) || '';
+      job.lastDate = dateIndex >= 0 ? extractDeadlineFromCell(values[dateIndex] || '') : '';
       qualification = qualificationIndex >= 0 ? values[qualificationIndex] || '' : '';
       const vacancy = vacancyIndex >= 0 ? values[vacancyIndex]?.match(/^[\d,]+/)?.[0] : undefined;
       if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.replace(/,/g, ''));
