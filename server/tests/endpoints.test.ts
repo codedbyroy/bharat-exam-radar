@@ -339,6 +339,35 @@ it('starts a fresh sync for bookmarks arriving during endpoint store update', as
  } finally { release(); sync.mockRestore() }
 })
 
+it('starts a fresh protected sync after an endpoint store update fails', async () => {
+ const aggregator = await import('../services/aggregator.js')
+ const store = await import('../services/store.js')
+ const expired = {id:'expired'}
+ state.jobs = [expired]
+ let release!: () => void, entered!: () => void
+ const blocked = new Promise<void>(r => { release = r })
+ const updating = new Promise<void>(r => { entered = r })
+ const error = new Error('store update failed')
+ const sync = vi.spyOn(aggregator, 'syncAllPortals').mockImplementation(async ids => {
+  if (sync.mock.calls.length > 1) state.jobs = state.jobs.filter(job => ids?.has(job.id))
+  return {jobs:state.jobs, portals:[], trending:[]}
+ })
+ vi.mocked(store.updateStore).mockImplementationOnce(async () => { entered(); await blocked; throw error })
+ try {
+  const firstNext = vi.fn(), secondNext = vi.fn(), json = vi.fn()
+  const first = handlers.get('/api/sync')!({}, {json:vi.fn()}, firstNext)
+  await updating
+  const second = handlers.get('/api/sync')!({body:{bookmarkedIds:['expired']}}, {json}, secondNext)
+  release()
+  await Promise.all([first, second])
+  expect(firstNext).toHaveBeenCalledWith(error)
+  expect(secondNext).not.toHaveBeenCalled()
+  expect(sync).toHaveBeenCalledTimes(2)
+  expect(sync.mock.calls[1][0]).toEqual(new Set(['expired']))
+  expect(json.mock.lastCall?.[0].jobs).toContainEqual(expired)
+ } finally { release(); sync.mockRestore(); state.jobs = [] }
+})
+
 it('restores a pruned job bookmarked during the endpoint store update', async () => {
  vi.resetModules()
  await import('../index.js')
