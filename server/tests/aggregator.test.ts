@@ -625,7 +625,7 @@ it('retains missing stored jobs and prunes only expired jobs', async () => {
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
-it('prunes missing jobs from successful portals while retaining failed and bookmarked jobs', async () => {
+it('retains missing jobs with unknown deadlines from successful and failed portals', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/stale">Stale Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
   const saved = {jobs: [
@@ -643,8 +643,7 @@ it('prunes missing jobs from successful portals while retaining failed and bookm
     const result = await syncAllPortals();
     expect(result.portals.find(portal => portal.name === 'FreeJobAlert RSS')?.status).toBe('ok');
     expect(result.portals.find(portal => portal.name === 'UPSC Latest')?.status).not.toBe('ok');
-    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['failed', 'bookmarked']));
-    expect(result.jobs.map(job => job.id)).not.toContain('stale');
+    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['failed', 'bookmarked', 'stale']));
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -875,7 +874,7 @@ it.each([
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
-it('retains partial-feed jobs through 14 days or an open deadline', () => {
+it('retains partial-feed jobs with unknown or open deadlines and prunes expired jobs', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
   try {
@@ -883,7 +882,7 @@ it('retains partial-feed jobs through 14 days or an open deadline', () => {
     const make = (id: string, postedAt: string, lastDate = '', sourcePortal = base.sourcePortal) => ({...base, id, title: `${id} Recruitment`, sourceUrl: `https://example.com/${id}`, postedAt, lastDate, sourcePortal});
     const old = '2026-11-22T11:59:59Z';
     const jobs = [make('recent', '2026-12-01T00:00:00Z'), make('boundary', '2026-11-22T12:00:00Z'), make('old', old), make('today', old, '2026-12-06'), make('future', old, '2026-12-07'), make('past', old, '2026-12-05'), make('failed', old, '2020-01-01', 'UPSC Latest'), make('bookmarked', old)];
-    expect(mergeSyncedJobs(jobs, [], 0, ['bookmarked'], new Set(['FreeJobAlert RSS'])).map(job => job.id)).toEqual(['bookmarked', 'recent', 'boundary', 'today', 'future']);
+    expect(mergeSyncedJobs(jobs, [], 0, ['bookmarked'], new Set(['FreeJobAlert RSS'])).map(job => job.id)).toEqual(['bookmarked', 'recent', 'boundary', 'old', 'today', 'future']);
   } finally { vi.useRealTimers(); }
 });
 
@@ -902,16 +901,16 @@ it('drops expired cached and concurrently changed jobs while preserving bookmark
   } finally { vi.useRealTimers(); }
 });
 
-it('retains missing result and admit card notices through 45 days', () => {
+it('retains missing notices with unknown deadlines beyond 45 days', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
   try {
     const [base] = parseHtmlToJobs('<a href="/base">Base Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
     const jobs = (['result', 'admit_card', 'unverified'] as const).map(status => ({...base, id: status, title: `${status} notice`, sourceUrl: `https://example.com/${status}`, status, postedAt: '2026-11-16T12:00:00Z', lastDate: ''}));
     expect(jobs.map(job => job.status)).toEqual(['result', 'admit_card', 'unverified']);
-    expect(mergeSyncedJobs(jobs, [], 0, [], new Set(['FreeJobAlert RSS'])).map(job => job.status)).toEqual(['result', 'admit_card']);
+    expect(mergeSyncedJobs(jobs, [], 0, [], new Set(['FreeJobAlert RSS'])).map(job => job.status)).toEqual(['result', 'admit_card', 'unverified']);
     const old = jobs.map(job => ({...job, postedAt: '2026-10-22T11:59:59Z'}));
-    expect(mergeSyncedJobs(old, [], 0, [], new Set(['FreeJobAlert RSS']))).toEqual([]);
+    expect(mergeSyncedJobs(old, [], 0, [], new Set(['FreeJobAlert RSS'])).map(job => job.id)).toEqual(['result', 'admit_card', 'unverified']);
   } finally { vi.useRealTimers(); }
 });
 
