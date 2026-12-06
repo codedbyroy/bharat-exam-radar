@@ -18,7 +18,7 @@ export default {
     if (key === 'category') continue;
     const value = p.get(key);
     if (value) {
-     if (key === 'state' && p.get('includeNational') !== 'false') { clauses.push('(state = ? COLLATE NOCASE OR state = ? COLLATE NOCASE)'); values.push(value, 'All India'); }
+     if (key === 'state' && p.get('includeNational') !== 'false') { clauses.push("(state = ? COLLATE NOCASE OR state = ? COLLATE NOCASE OR json_extract(data, '$.level') = 'national' COLLATE NOCASE)"); values.push(value, 'All India'); }
      else { clauses.push(`${key} = ? COLLATE NOCASE`); values.push(value); }
     }
    }
@@ -44,11 +44,9 @@ export default {
    try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
    if (!body || !Array.isArray(body.jobs) || !Array.isArray(body.portalStatuses) || (body.trending !== undefined && !Array.isArray(body.trending)) || body.jobs.some(j => !j || typeof j.id !== 'string' || !j.id || typeof j.status !== 'string' || typeof j.state !== 'string' || typeof j.category !== 'string' || typeof j.lastDate !== 'string' || !Array.isArray(j.qualification) || !Array.isArray(j.examCenters) || typeof j.title !== 'string' || typeof j.organization !== 'string' || typeof j.level !== 'string' || typeof j.postedAt !== 'string' || typeof j.vacancies !== 'number') || body.portalStatuses.some(p => !p || typeof p.id !== 'string' || !p.id)) return json({ error: 'Invalid sync payload' }, 400);
    const today = new Date().toISOString().slice(0, 10);
-   const activeJobs = body.jobs.filter(j => !j.lastDate || j.lastDate >= today);
-   const successfulPortals = [...new Set(body.portalStatuses.filter(p => p.status === 'ok' && typeof p.name === 'string').map(p => p.name))];
+   const activeJobs = body.jobs.filter(j => j.status === 'result' || j.status === 'admit_card' || !j.lastDate || j.lastDate >= today);
    const statements = [
-    env.DB.prepare("DELETE FROM jobs WHERE last_date != '' AND last_date < ?").bind(today),
-    ...successfulPortals.map(name => env.DB.prepare("DELETE FROM jobs WHERE json_extract(data, '$.sourcePortal') = ?").bind(name)),
+    env.DB.prepare("DELETE FROM jobs WHERE last_date != '' AND last_date < ? AND status NOT IN ('result', 'admit_card')").bind(today),
     ...activeJobs.map(j => env.DB.prepare('INSERT INTO jobs (id, status, state, category, last_date, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, state=excluded.state, category=excluded.category, last_date=excluded.last_date, data=excluded.data').bind(j.id, j.status, j.state, j.category, j.lastDate, JSON.stringify(j))),
     ...body.portalStatuses.map(p => env.DB.prepare('INSERT INTO portal_statuses (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').bind(p.id, JSON.stringify(p))),
     ...(body.trending ? [env.DB.prepare("INSERT INTO meta (key, value) VALUES ('trending', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(body.trending))] : []),

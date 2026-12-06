@@ -1545,6 +1545,7 @@ it('prunes expired and stale undated notices during sync while retaining bookmar
   await store.updateStore(saved => {
     saved.jobs = [
       {...base, id: 'expired', lastDate: '2020-01-01'},
+      {...base, id: 'fresh-old', sourcePortal: 'FreeJobAlert RSS', title: 'Fresh Old Recruitment 2099', sourceUrl: 'https://example.com/fresh-old', lastDate: '', postedAt: '2020-01-01', enrichedAt: '2020-01-01'},
       {...base, id: 'stale', sourcePortal: 'FreeJobAlert RSS', lastDate: '', postedAt: '2020-01-01'},
       {...base, id: 'saved', sourcePortal: 'FreeJobAlert RSS', title: 'Saved notice', sourceUrl: 'https://example.com/saved', lastDate: '', postedAt: '2020-01-01'},
       {...base, id: 'failed', sourcePortal: 'Rojgar Result', title: 'Failed notice', sourceUrl: 'https://example.com/failed', lastDate: '', postedAt: '2020-01-01'},
@@ -1552,11 +1553,12 @@ it('prunes expired and stale undated notices during sync while retaining bookmar
     saved.bookmarks = ['saved'];
   });
   vi.stubGlobal('fetch', vi.fn().mockImplementation(async (url: string) => {
-    if (url === 'https://www.freejobalert.com/feed/') return new Response('<rss><channel><item><title>New Recruitment 2099</title><link>https://example.com/new</link></item></channel></rss>');
+    if (url === 'https://www.freejobalert.com/feed/') return new Response('<rss><channel><item><title>Fresh Old Recruitment 2099</title><link>https://example.com/fresh-old</link><pubDate>Wed, 01 Jan 2020 00:00:00 GMT</pubDate></item><item><title>New Recruitment 2099</title><link>https://example.com/new</link></item></channel></rss>');
     throw new Error('offline');
   }));
   try {
     const result = await syncAllPortals();
+    expect(result.jobs.map(job => job.id)).toContain('fresh-old');
     expect(result.jobs.map(job => job.id)).toContain('saved');
     expect(result.jobs.map(job => job.id)).toContain('failed');
     expect(result.jobs.map(job => job.id)).not.toContain('stale');
