@@ -1,10 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanTitle, deduplicateJobs, enrichJobDetail, getInitialPortalStatuses, getTrendingItems, mergeSyncedJobs, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
+import * as store from '../services/store.js';
 
+let readStoreSpy: ReturnType<typeof vi.spyOn<typeof store, 'readStore'>>;
+let updateStoreSpy: ReturnType<typeof vi.spyOn<typeof store, 'updateStore'>>;
 beforeEach(() => {
   for (const key of ['GROQ_API_KEY', 'GEMINI_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(key, '');
+  const saved: store.Store = { jobs: [], bookmarks: [], profile: { name: '', homeState: '', preferredCenters: [], targetCategories: [] }, portalStatuses: [] };
+  readStoreSpy = vi.spyOn(store, 'readStore').mockImplementation(async () => saved);
+  updateStoreSpy = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  readStoreSpy.mockRestore();
+  updateStoreSpy.mockRestore();
+  vi.unstubAllEnvs();
+});
 
 const html = `<ul><li><a href="/jobs/bpsc">BPSC Bihar Teacher Recruitment 2025 - 1,250 Posts</a></li>
 <li><a href="https://example.org/ssc">SSC CGL Recruitment 2025 500 Vacancies</a></li>
@@ -43,14 +53,16 @@ describe('portal aggregation', () => {
     expect(deduplicateJobs([job, { ...job, title: job.title.toUpperCase().replace(' - ', ' ') }, { ...job, organization: 'Other' }])).toHaveLength(2);
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
-    expect(getInitialPortalStatuses()).toHaveLength(12);
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<rss><channel><item><title>SSC Recruitment 2027</title><link>https://example.com/job</link></item></channel></rss>')).mockRejectedValue(new Error('offline')));
-    const first = await syncAllPortals();
-    expect(first.portals[0].status).toBe('ok');
-    expect(first.portals.slice(1).every(portal => portal.status !== 'ok')).toBe(true);
-    const second = await syncAllPortals();
-    expect(second.portals[0].status).toBe('cached');
-    expect(second.jobs).toEqual(expect.arrayContaining(first.jobs.filter(job => job.sourcePortal === first.portals[0].name)));
+    try {
+      expect(getInitialPortalStatuses()).toHaveLength(12);
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<rss><channel><item><title>SSC Recruitment 2027</title><link>https://example.com/job</link></item></channel></rss>')).mockRejectedValue(new Error('offline')));
+      const first = await syncAllPortals();
+      expect(first.portals[0].status).toBe('ok');
+      expect(first.portals.slice(1).every(portal => portal.status !== 'ok')).toBe(true);
+      const second = await syncAllPortals();
+      expect(second.portals[0].status).toBe('cached');
+      expect(second.jobs).toEqual(expect.arrayContaining(first.jobs.filter(job => job.sourcePortal === first.portals[0].name)));
+    } finally { vi.unstubAllGlobals(); }
   });
 });
 
