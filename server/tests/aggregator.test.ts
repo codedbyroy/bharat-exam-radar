@@ -79,6 +79,16 @@ describe('portal aggregation', () => {
     expect(deduplicateJobs([job, enriched])[0]).toMatchObject(details);
     expect(deduplicateJobs([enriched, job])[0]).toMatchObject(details);
   });
+  it.each(['result', 'admit_card'] as const)('reconciles %s across unenriched duplicates', status => {
+    const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
+    const notice = { ...job, status, title: `${job.title} notice` };
+    expect(deduplicateJobs([job, notice])[0].status).toBe(status);
+    expect(deduplicateJobs([notice, job])[0].status).toBe(status);
+    const newer = { ...job, dateModified: '2026-12-06', lastDate: '2099-12-31', status: 'active' as const };
+    const older = { ...notice, dateModified: '2026-12-05' };
+    expect(deduplicateJobs([older, newer])[0].status).toBe('active');
+    expect(deduplicateJobs([newer, older])[0].status).toBe('active');
+  });
   it('isolates portal failures and falls back to cached jobs', async () => {
     try {
       expect(getInitialPortalStatuses()).toHaveLength(12);

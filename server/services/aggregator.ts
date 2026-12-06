@@ -312,6 +312,9 @@ export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
     if (!matches.length) groups.push(group);
     const combine = (other: JobPosting) => {
       const merged = group.job;
+      const previousStatus = merged.status;
+      const previousDate = merged.lastDate;
+      const mergedSourceIsOlder = Boolean(other.dateModified && merged.dateModified && Date.parse(merged.dateModified) < Date.parse(other.dateModified));
       if (other.title.length > merged.title.length) merged.title = other.title;
       if ((!merged.organization || /^(?:State Govt|Central Govt|Recruitment)$/i.test(merged.organization)) && other.organization) merged.organization = other.organization;
       const otherSourceIsOlder = Boolean(other.dateModified && merged.dateModified && Date.parse(other.dateModified) < Date.parse(merged.dateModified));
@@ -325,6 +328,12 @@ export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
         if (other.organization) merged.organization = other.organization;
         if (other.postedAt) merged.postedAt = other.postedAt;
       } else if (!merged.postedAt && other.postedAt) merged.postedAt = other.postedAt;
+      if (!merged.lastDate && other.lastDate && !otherSourceIsOlder) merged.lastDate = other.lastDate;
+      const special = (status: JobPosting['status']) => status === 'result' || status === 'admit_card';
+      if (!otherSourceIsOlder && special(other.status)) merged.status = other.status;
+      else if (!mergedSourceIsOlder && special(previousStatus)) merged.status = previousStatus;
+      else if (special(merged.status)) { merged.status = 'unverified'; updateStatus(merged); }
+      else if (merged.lastDate !== previousDate) updateStatus(merged);
       if (!merged.vacancies && other.vacancies) merged.vacancies = other.vacancies;
       if (other.qualification.length > merged.qualification.length) merged.qualification = other.qualification;
       if (other.level === 'national') { merged.level = 'national'; merged.state = 'All India'; merged.examCenters = examCentersForState('All India'); }
