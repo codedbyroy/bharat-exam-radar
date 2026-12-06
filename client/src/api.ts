@@ -54,30 +54,6 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
 const bookmarkPendingKey = `${bookmarksKey}:pending`
 const bookmarkMigratedKey = `${bookmarksKey}:migrated`
 type BookmarkChanges = Record<string, { id: string | number; saved: boolean }>
-let bookmarkLockTail: Promise<void> = Promise.resolve()
-const bookmarkLeaseKey = `${bookmarksKey}:lock`
-const withBookmarkLease = async <T>(action: () => T): Promise<T> => {
-  const owner = `${Date.now()}-${Math.random()}-${Math.random()}`
-  let acquired = false
-  while (!acquired) {
-    try {
-      const raw = localStorage.getItem(bookmarkLeaseKey)
-      let lease: { owner?: string; expires?: number } | null = null
-      try { lease = raw ? JSON.parse(raw) : null } catch { /* Treat malformed leases as expired. */ }
-      if (!lease || typeof lease.expires !== 'number' || lease.expires <= Date.now()) {
-        localStorage.setItem(bookmarkLeaseKey, JSON.stringify({ owner, expires: Date.now() + 5000 }))
-        await new Promise<void>(resolve => setTimeout(resolve, 4 + Math.floor(Math.random() * 8)))
-        acquired = JSON.parse(localStorage.getItem(bookmarkLeaseKey) ?? 'null')?.owner === owner
-      }
-    } catch { return action() }
-    if (!acquired) await new Promise<void>(resolve => setTimeout(resolve, 10 + Math.floor(Math.random() * 11)))
-  }
-  try { return action() } finally {
-    try {
-      if (JSON.parse(localStorage.getItem(bookmarkLeaseKey) ?? 'null')?.owner === owner) localStorage.removeItem(bookmarkLeaseKey)
-    } catch { /* Storage may be unavailable. */ }
-  }
-}
 const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
   if (typeof navigator !== 'undefined' && navigator.locks?.request) {
     let actionError: unknown
@@ -88,12 +64,8 @@ const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
     if (failed) throw actionError
     return result as T
   }
-  const queued = () => {
-    const result = bookmarkLockTail.then(() => withBookmarkLease(action))
-    bookmarkLockTail = result.then(() => {}, () => {})
-    return result
-  }
-  if (typeof indexedDB === 'undefined') return queued()
+  const serializationError = () => new Error('Bookmark writes cannot be safely serialized without Web Locks or IndexedDB.')
+  if (typeof indexedDB === 'undefined') throw serializationError()
   let db: IDBDatabase
   try {
     db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -102,7 +74,7 @@ const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
       request.onsuccess = () => resolve(request.result)
       request.onerror = () => reject(request.error)
     })
-  } catch { return queued() }
+  } catch { throw serializationError() }
   return new Promise<T>((resolve, reject) => {
     let value: T
     let actionError: unknown
@@ -113,7 +85,7 @@ const withBookmarkLock = async <T>(action: () => T): Promise<T> => {
       if (settled) return
       settled = true
       db.close()
-      if (!ran) resolve(queued())
+      if (!ran) reject(serializationError())
       else if (failed) reject(actionError)
       else resolve(value)
     }
