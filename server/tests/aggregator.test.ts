@@ -769,6 +769,26 @@ it('retains missing stored jobs and prunes only expired jobs', async () => {
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
+it('preserves dated and undated syllabus notices during sync', async () => {
+  const store = await import('../services/store.js');
+  const [base] = parseHtmlToJobs('<a href="https://example.com/stored">Stored Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
+  const saved = {jobs: [
+    {...base, id: 'dated-syllabus', title: 'Dated Exam Syllabus', sourceUrl: 'https://example.com/dated-syllabus', status: 'syllabus' as const, lastDate: '2000-01-01'},
+    {...base, id: 'undated-syllabus', title: 'Undated Exam Syllabus', sourceUrl: 'https://example.com/undated-syllabus', status: 'syllabus' as const, lastDate: '', postedAt: '2000-01-01T00:00:00Z'},
+  ], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/feed/')) return new Response('<rss><channel><item><title>Fresh Recruitment 2099</title><link>https://example.com/fresh</link></item></channel></rss>');
+    throw new Error('offline');
+  }));
+  try {
+    const result = await syncAllPortals();
+    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['dated-syllabus', 'undated-syllabus']));
+    expect(saved.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['dated-syllabus', 'undated-syllabus']));
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+});
+
 it('retains missing jobs with unknown deadlines from successful and failed portals', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/stale">Stale Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
