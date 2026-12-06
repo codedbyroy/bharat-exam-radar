@@ -165,7 +165,7 @@ it('isolates the default Vitest store and honors STORE_PATH dynamically', async 
  expect(store.storePath()).toBe(path.join(os.tmpdir(), 'custom-store.json'))
 })
 
-it('collapses duplicate IDs and canonical URLs and removes leaked fixtures on read and update', async () => {
+it('collapses duplicate IDs and canonical URLs while retaining all jobs on read and update', async () => {
  const store = await vi.importActual<typeof import('../services/store.js')>('../services/store.js')
  const fs = await import('node:fs/promises')
  const path = await import('node:path')
@@ -184,20 +184,20 @@ it('collapses duplicate IDs and canonical URLs and removes leaked fixtures on re
  ]
  try {
   await fs.writeFile(file, JSON.stringify({jobs,bookmarks:['a','b','a','unrelated'],trending:[{title:'Unique Trending Recruitment 2027',url:'https://example.com'},{title:'Real',url:'https://example.com'}]}))
-  expect(store.normalizeJobs(jobs as any)).toHaveLength(2)
+  expect(store.normalizeJobs(jobs as any)).toHaveLength(5)
   const read = await store.readStore()
-  expect(read.jobs).toHaveLength(2)
+  expect(read.jobs).toHaveLength(5)
   expect(read.jobs[0]).toMatchObject({id:'b',enrichedAt:'2026-01-01',lastDate:'2027-01-01',organization:'Real organization'})
-  expect(read.jobs[1]).toMatchObject({id:'legitimate',title:'Recruitment for 2099 vacancies'})
+  expect(read.jobs[4]).toMatchObject({id:'legitimate',title:'Recruitment for 2099 vacancies'})
   expect(read.bookmarks).toEqual(['b','unrelated'])
-  expect(read.trending).toEqual([{title:'Real',url:'https://example.com'}])
+  expect(read.trending).toEqual([{title:'Unique Trending Recruitment 2027',url:'https://example.com'},{title:'Real',url:'https://example.com'}])
   const updated = await store.updateStore(s => { s.jobs.push(...jobs as any); s.bookmarks.push('a','b') })
-  expect(updated.jobs).toHaveLength(2)
-  expect(updated.jobs[1]).toMatchObject({id:'legitimate',title:'Recruitment for 2099 vacancies'})
+  expect(updated.jobs).toHaveLength(5)
+  expect(updated.jobs[4]).toMatchObject({id:'legitimate',title:'Recruitment for 2099 vacancies'})
   expect(updated.bookmarks).toEqual(['b','unrelated'])
   const persisted = JSON.parse(await fs.readFile(file,'utf8'))
-  expect(persisted.jobs).toHaveLength(2)
-  expect(persisted.jobs[1]).toMatchObject({id:'legitimate',title:'Recruitment for 2099 vacancies'})
+  expect(persisted.jobs).toHaveLength(5)
+  expect(persisted.jobs[4]).toMatchObject({id:'legitimate',title:'Recruitment for 2099 vacancies'})
   expect(persisted.bookmarks).toEqual(['b','unrelated'])
  } finally { await fs.rm(dir,{recursive:true,force:true}) }
 })
@@ -213,4 +213,22 @@ it('normalizes duplicate IDs and canonical URLs after sync', async () => {
   expect(json.mock.lastCall?.[0].jobs).toHaveLength(1)
   expect(state.jobs[0]).toMatchObject({id:'same',enrichedAt:'now'})
  } finally { spy.mockRestore(); state.jobs=[] }
+})
+
+
+it('fallback sync keeps fresh stage-one fields and enriched details', async () => {
+ const actual = await vi.importActual<typeof import('../services/aggregator.js')>('../services/aggregator.js')
+ const [base] = actual.parseHtmlToJobs('<a href="/articles/fallback">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
+ const old = {...base,id:'fallback',sourceUrl:'https://example.com/fallback',title:'Job',lastDate:'2027-01-01',vacancies:10,enrichedAt:'2026-01-01',summary:'Details'}
+ const fresh = {...old,lastDate:'2028-01-01',vacancies:20,enrichedAt:undefined,summary:''}
+ state.jobs = [old]
+ vi.resetModules()
+ vi.doMock('../services/aggregator.js', () => ({...actual,syncAllPortals:undefined,syncJobs:async () => [fresh]}))
+ try {
+  await import('../index.js')
+  const json=vi.fn(), next=vi.fn()
+  await handlers.get('/api/sync')!({}, {json}, next)
+  expect(next).not.toHaveBeenCalled()
+  expect(state.jobs[0]).toMatchObject({lastDate:'2028-01-01',vacancies:20,summary:'Details'})
+ } finally { vi.doUnmock('../services/aggregator.js'); state.jobs=[] }
 })

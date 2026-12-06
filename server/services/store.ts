@@ -6,7 +6,6 @@ import type { AspirantProfile, JobPosting, PortalStatus, TrendingItem } from '..
 export interface Store { jobs:JobPosting[]; bookmarks:string[]; profile:AspirantProfile; portalStatuses:PortalStatus[]; portalCache?:Record<string,JobPosting[]>; trending?:TrendingItem[] }
 export const storePath=()=>process.env.STORE_PATH || (process.env.VITEST ? path.join(os.tmpdir(),`bharat-exam-radar-vitest-${process.pid}-${process.env.VITEST_POOL_ID || '0'}.json`) : path.resolve('server/data/store.json'));
 const defaults=():Store=>({jobs:seedJobs.map(job => ({...job})),bookmarks:[],profile:{name:'',homeState:'',preferredCenters:[],targetCategories:[]},portalStatuses:[]});
-const leaked=(title?:string,url?:string)=>title === 'SSC Clerk Recruitment 2099' || title === 'Unique Trending Recruitment 2027' || url === 'https://official.gov.in/trending';
 const canonicalUrl=(value?:string)=>{
  if (!value) return '';
  try { const url=new URL(value); url.hash=''; return `${url.host.toLowerCase()}${url.pathname.replace(/\/+$/,'')}${url.search}`; }
@@ -31,7 +30,6 @@ function mergeJobs(a:JobPosting,b:JobPosting):JobPosting {
 function normalizeJobGroups(jobs:JobPosting[]) {
  const groups:{job:JobPosting;ids:Set<string>;urls:Set<string>}[]=[];
  for (const job of jobs) {
-  if (leaked(job.title,job.sourceUrl)) continue;
   const id=job.id, url=canonicalUrl(job.sourceUrl);
   const matches=groups.filter(group=>(id && group.ids.has(id)) || (url && group.urls.has(url)));
   if (!matches.length) { groups.push({job,ids:new Set(id?[id]:[]),urls:new Set(url?[url]:[])}); continue; }
@@ -45,7 +43,7 @@ const normalize=(store:Store):Store=>{
  const groups=normalizeJobGroups(store.jobs);
  const retainedIds=new Map<string,string>();
  for (const group of groups) for (const id of group.ids) retainedIds.set(id,group.job.id);
- return {...store,jobs:groups.map(group=>group.job),bookmarks:[...new Set(store.bookmarks.map(id=>retainedIds.get(id) ?? id))],trending:store.trending?.filter(item=>!leaked(item.title,item.url))};
+ return {...store,jobs:groups.map(group=>group.job),bookmarks:[...new Set(store.bookmarks.map(id=>retainedIds.get(id) ?? id))]};
 };
 async function readStoreAt(file:string):Promise<Store> { try { return normalize({...defaults(),...JSON.parse(await fs.readFile(file,'utf8'))}); } catch(e) { if((e as NodeJS.ErrnoException).code==='ENOENT') return normalize(defaults()); throw e; } }
 export async function readStore():Promise<Store> { return readStoreAt(storePath()); }
