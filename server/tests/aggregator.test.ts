@@ -50,7 +50,7 @@ describe('portal aggregation', () => {
   });
   it('deduplicates normalized title and organization, retaining different organizations', () => {
     const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
-    expect(deduplicateJobs([job, { ...job, title: job.title.toUpperCase().replace(' - ', ' ') }, { ...job, organization: 'Other' }])).toHaveLength(2);
+    expect(deduplicateJobs([job, { ...job, title: job.title.toUpperCase().replace(' - ', ' ') }, { ...job, id: 'other', sourceUrl: 'https://example.com/other', organization: 'Other' }])).toHaveLength(2);
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
     try {
@@ -343,7 +343,7 @@ it.each(['Start Date', 'Exam Date', 'Exam Deadline', 'Other', 'Cut Off Date', 'C
   expect(job.advtNo).toBeUndefined();
 });
 
-it.each([['450', 0, '2025'], ['450 Posts', 2025, undefined]])('requires explicit sibling count evidence: %s', (sibling, vacancies, advtNo) => {
+it.each([['450', 0, '2025'], ['450 Posts', 0, '2025']])('requires explicit sibling count evidence: %s', (sibling, vacancies, advtNo) => {
   const rows = [['First Recruitment', sibling], ['Second Recruitment', '2025']];
   const html = `<table>${rows.map(([title, count], i) => `<tr><td>Board</td><td><a href="/articles/job${i}">${title}</a></td><td>Graduate</td><td>${count}</td><td>31-12-2099</td></tr>`).join('')}</table>`;
   const job = parseLatestTableRows(html)[1];
@@ -1324,4 +1324,43 @@ it('keeps fee lists out of an enclosing selection section', async () => {
   expect(result.fees).toEqual([{ label: 'General', value: 'Rs. 500' }]);
   expect(result.selectionProcess).toEqual([]);
   vi.unstubAllGlobals();
+});
+
+
+describe('aggregator regressions', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('merges canonical URLs and IDs across feeds, preserving rich national data', () => {
+    const [base] = parseHtmlToJobs('<a href="https://example.com/job/">SSC Recruitment 2099</a>', 'FreeJobAlert Bihar', 'https://example.com/');
+    const state = { ...base, level: 'state' as const, state: 'Bihar', title: 'SSC Recruitment', vacancies: 0, qualification: [] };
+    const rich = { ...base, id: 'other', sourceUrl: 'http://EXAMPLE.com/job#top', title: 'SSC Recruitment 2099 56 Posts', organization: 'Staff Selection Commission', vacancies: 56, qualification: ['Graduate'], enrichedAt: '2099-01-01T00:00:00Z' };
+    for (const result of [deduplicateJobs([state, rich]), mergeSyncedJobs([state], [rich])]) {
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({ id: state.id, level: 'national', state: 'All India', vacancies: 56, qualification: ['Graduate'], title: rich.title });
+    }
+    expect(deduplicateJobs([state, { ...rich, id: state.id, sourceUrl: 'https://example.com/different' }])).toHaveLength(1);
+  });
+  it.each(['193347', '15072026', '2027'])('rejects unlabelled number %s', number => {
+    const row = `<table><tr><td>SSC</td><td><a href="/articles/ssc">SSC Recruitment 2099</a></td><td>Graduate</td><td>${number}</td><td>Get Details</td></tr></table>`;
+    expect(parseLatestTableRows(row)[0].vacancies).toBe(0);
+  });
+  it('prefers explicit title counts over numeric cells', () => {
+    const row = '<table><tr><td>SSC</td><td><a href="/articles/ssc">SSC Recruitment 2099 56 Posts</a></td><td>Graduate</td><td>123</td><td>Get Details</td></tr></table>';
+    expect(parseLatestTableRows(row)[0].vacancies).toBe(56);
+  });
+  it.each([['IPPB', 'Banking'], ['NaBFID', 'Banking'], ['IOCL', 'PSU']])('classifies %s in a state hub', (org, category) => {
+    const [job] = parseHtmlToJobs(`<a href="/articles/job">${org} Bihar Recruitment 2099</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
+    expect(job).toMatchObject({ category, level: 'national' });
+  });
+  it('extracts leading count instead of year before Posts and ignores index tables', async () => {
+    const [job] = parseHtmlToJobs('<a href="/articles/cds">451 Combined Defence Services Examination (I), 2027 Posts</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<h2>Vacancy Details</h2><table><tr><th>Index</th><th>Page No.</th></tr><tr><td>General</td><td>4</td></tr><tr><td>Selection Process</td><td>13-17</td></tr></table>')));
+    const result = await enrichJobDetail({ ...job, vacancies: 0 });
+    expect(result.vacancies).toBe(451);
+    expect(result.vacancyBreakdown || []).toEqual([]);
+    expect(result.fees || []).toEqual([]);
+    expect(result.selectionProcess).toEqual([]);
+  });
+  it('uses the FreeJobAlert UPSC portal', () => {
+    expect(getInitialPortalStatuses().find(portal => portal.name === 'UPSC Latest')?.url).toBe('https://www.freejobalert.com/exams/upsc-jobs/');
+  });
 });

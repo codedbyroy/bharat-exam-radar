@@ -9,7 +9,7 @@ const portals = [
   {id:'free-job-alert',name:'FreeJobAlert',url:'https://www.freejobalert.com/latest-notifications/'},
   ...['bihar','up','maharashtra','delhi','rajasthan','mp'].map(state => ({id:`free-job-alert-${state}`,name:`FreeJobAlert ${state.toUpperCase()}`,url:`https://www.freejobalert.com/${state}-government-jobs/`})),
   {id:'free-job-alert-trending',name:'FreeJobAlert Trending',url:'https://user.freejobalert.com/assets/trending.json'},
-  {id:'upsc',name:'UPSC Latest',url:'https://upsc.gov.in/whats-new'},
+  {id:'upsc',name:'UPSC Latest',url:'https://www.freejobalert.com/exams/upsc-jobs/'},
   {id:'sarkari-result',name:'Sarkari Result',url:'https://www.sarkariresult.com/latestjob.php'},
   {id:'rojgar-result',name:'Rojgar Result',url:'https://www.rojgarresult.com/'},
 ];
@@ -41,7 +41,7 @@ const states: [RegExp, string][] = [
 ];
 const categories: [RegExp, ExamCategory, string][] = [
   [/\b(?:medical|health|shsb|anm|nurse|cho|aiims|doctor|physician|paramedic|pharmacist|mbbs|nbems|jipmer|pgimer|esic|nhm|gmch|hospital|hbch)\b/i, 'Medical', 'Medical'],
-  [/\b(?:ibps|sbi|rbi|bank(?:ing)?|nabard|sidbi|sebi|irdai|lic|nicl|niacl|uiic|oicl|ippb|nafbid|pnb|canara|bob|bank of baroda|indian bank|central bank)\b/i, 'Banking', 'Banking'],
+  [/\b(?:ibps|sbi|rbi|bank(?:ing)?|nabard|sidbi|sebi|irdai|lic|nicl|niacl|uiic|oicl|ippb|nabfid|pnb|canara|bob|bank of baroda|indian bank|central bank)\b/i, 'Banking', 'Banking'],
   [/\b(?:upsc|nda|cds|ias|union public service commission)\b/i, 'UPSC', 'UPSC'],
   [/\b(?:bssc|ssc|staff selection commission)\b/i, 'SSC', 'SSC'],
   [/\b(?:railway|railways|rrb|rrc)\b/i, 'Railways', 'Railways'],
@@ -53,7 +53,7 @@ const categories: [RegExp, ExamCategory, string][] = [
   [/\b(?:psu|ntpc|ongc|bhel|sail|isro|drdo|iocl|hpcl|bpcl|gail|rcf|nlc|iffco|kribhco|bel|hal|barc|csir|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|bric)\b/i, 'PSU', 'Recruitment'],
   [/\b(?:collectorate|pds|welfare|patwari|clerk|state govt)\b/i, 'State Govt', 'State Govt'],
 ];
-const nationalPattern = /\b(?:ippb|nafbid|nabard|sidbi|sebi|irdai|lic|nicl|niacl|uiic|oicl|pnb|canara|bob|bank of baroda|indian bank|central bank|aiims|iit|nit|iiit|curaj|central university|csir|bric|iffco|kribhco|rcf|nlc|nbems|jipmer|pgimer|esic|barc|iocl|hpcl|bpcl|gail|bel|hal|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|ntpc|ongc|bhel|sail|upsc|ssc|ibps|sbi|rbi|rrb|railway|crpf|bsf|cisf|itbp|nda|cds|agniveer|army|navy|air force|isro|drdo|neet|gate|supreme court|all india|central)\b/i;
+const nationalPattern = /\b(?:ippb|nabfid|nabard|sidbi|sebi|irdai|lic|nicl|niacl|uiic|oicl|pnb|canara|bob|bank of baroda|indian bank|central bank|aiims|iit|nit|iiit|curaj|central university|csir|bric|iffco|kribhco|rcf|nlc|nbems|jipmer|pgimer|esic|barc|iocl|hpcl|bpcl|gail|bel|hal|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|ntpc|ongc|bhel|sail|upsc|ssc|ibps|sbi|rbi|rrb|railway|crpf|bsf|cisf|itbp|nda|cds|agniveer|army|navy|air force|isro|drdo|neet|gate|supreme court|all india|central)\b/i;
 
 const day = 86400000;
 
@@ -138,6 +138,14 @@ function examCentersForState(state: string): string[] {
   return ({'All India':['Delhi NCR','Patna','Lucknow','Jaipur','Mumbai','Bengaluru','Chennai','Kolkata','Hyderabad','Bhopal','Chandigarh','Guwahati'],Bihar:['Patna','Gaya','Muzaffarpur'],'Uttar Pradesh':['Lucknow','Prayagraj','Kanpur'],Maharashtra:['Mumbai','Pune','Nagpur'],Rajasthan:['Jaipur','Jodhpur'],Delhi:['Delhi NCR'],'Madhya Pradesh':['Bhopal','Indore']} as Record<string,string[]>)[state] ?? [];
 }
 
+function titleVacancies(title: string): number {
+  const counts = [...title.matchAll(/\b([\d,]+)\s*(?:posts?|vacanc(?:y|ies))\b/gi)]
+    .map(match => Number(match[1].replace(/,/g, ''))).filter(count => count < 2000 || count > 2099);
+  if (counts.length) return counts[0];
+  const leading = title.match(/^\s*([\d,]+)\s+(?=\D)/)?.[1];
+  return leading && /\b(?:posts?|vacanc(?:y|ies))\b/i.test(title) ? Number(leading.replace(/,/g, '')) : 0;
+}
+
 export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string): JobPosting[] {
   const $ = cheerio.load(html);
   const jobs: JobPosting[] = [];
@@ -170,8 +178,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const slug = new URL(baseUrl).pathname.match(/^\/(maharashtra|mh|up|mp|rajasthan|delhi|wb|tn)-government-jobs\/?$/i)?.[1].toUpperCase();
     const state = national ? 'All India' : states.find(([pattern]) => pattern.test(title))?.[1] ?? (bihar ? 'Bihar' : hubState[slug ?? portalName.replace(/^FreeJobAlert\s+/i,'').toUpperCase()] ?? 'All India');
     const level: JobLevel = state === 'All India' ? 'national' : 'state';
-    const vacancyMatch = title.match(/\b([\d,]+)\s*(?:posts?|vacanc(?:y|ies))\b/i);
-    const vacancies = vacancyMatch ? Number(vacancyMatch[1].replace(/,/g, '')) : 0;
+    const vacancies = titleVacancies(title);
     const prefix = title.match(/^(.+?)(?:\s+(?:recruitment|vacanc(?:y|ies)|notification|exam|posts?|clerk)\b|\s*[-–—|])/i)?.[1]?.trim();
     const organization = match[1] === 'State Govt' ? (prefix || (level === 'national' ? 'Central Govt' : 'State Govt')) : match[2];
     const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
@@ -242,7 +249,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       job.lastDate = dateIndex >= 0 ? extractDeadlineFromCell(values[dateIndex] || '') : '';
       qualification = qualificationIndex >= 0 ? values[qualificationIndex] || '' : '';
       const vacancy = vacancyIndex >= 0 ? values[vacancyIndex]?.match(/^[\d,]+/)?.[0] : undefined;
-      if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.replace(/,/g, ''));
+      if (vacancy && !job.vacancies && Number(vacancy.replace(/,/g, '')) <= 100000 && !/^20\d{2}$/.test(vacancy)) job.vacancies = Number(vacancy.replace(/,/g, ''));
       const advt = values[advtIndex];
       if (advt && !parseDate(advt) && !/^(?:get details|click here|view|apply(?: online)?|links?|[-–—])$/i.test(advt)) job.advtNo = advt;
     } else {
@@ -253,20 +260,11 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       qualification = qualifications.map(({ value }) => value).join(' ');
       const remaining = rest.filter(cell => cell !== date && !qualifications.includes(cell));
       const titleHasVacancies = job.vacancies > 0;
-      const vacancy = remaining.find(({ value, i }) => {
+      const vacancy = remaining.find(({ value }) => {
         if (/^[\d,]+\s*(?:posts?|vacancies)$/i.test(value)) return true;
-        if (/^(?:19|20)\d{2}$/.test(value)) {
-          const siblings = table.find('tr').toArray().filter(other => other !== row && $(other).closest('table')[0] === table[0]).map(other => {
-            const siblingCells = $(other).children('td').toArray();
-            return { value: $(siblingCells[i]).text().replace(/\s+/g, ' ').trim(), title: $(siblingCells[titleIndex]).text() };
-          }).filter(cell => cell.value);
-          const count = siblings.some(cell => /^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value));
-          const advt = siblings.some(cell => !/^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value) && (/[a-z/\-]/i.test(cell.value) || /\b\d[\d,]*\s*(?:posts?|vacancies)\b/i.test(cell.title)));
-          const explicitCount = remaining.some(cell => cell.i !== i && /^[\d,]+\s*(?:posts?|vacancies)$/i.test(cell.value));
-          if (advt || titleHasVacancies || explicitCount || !count) return false;
-        }
+        if (/^20\d{2}$/.test(value)) return false;
         const number = Number(value.replace(/,/g, ''));
-        return !titleHasVacancies && /^[\d,]{1,6}$/.test(value) && !/^0/.test(value) && number <= 250000;
+        return !titleHasVacancies && /^[\d,]{1,6}$/.test(value) && !/^0/.test(value) && number <= 100000;
       });
       if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.value.match(/[\d,]+/)![0].replace(/,/g, ''));
       const advertisements = remaining.filter(cell => cell !== vacancy);
@@ -286,14 +284,50 @@ const jobKey = (job: JobPosting) => {
   return `${normalize(job.title)}\0${normalize(job.organization)}`;
 };
 
+function canonicalSourceUrl(sourceUrl: string): string {
+  try {
+    const url = new URL(sourceUrl);
+    if (/^https?:$/.test(url.protocol)) url.protocol = 'https:';
+    url.hash = '';
+    url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+    return url.href.replace(/\/$/, '');
+  } catch { return sourceUrl; }
+}
+
 export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
-  const seen = new Set<string>();
-  return jobs.filter(job => {
+  const groups: { job: JobPosting; urls: Set<string>; ids: Set<string>; keys: Set<string> }[] = [];
+  for (const job of jobs) {
+    const url = canonicalSourceUrl(job.sourceUrl);
     const key = jobKey(job);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    const matches = groups.filter(group => (url && group.urls.has(url)) || (job.id && group.ids.has(job.id)) || group.keys.has(key));
+    const group = matches[0] ?? { job: { ...job }, urls: new Set<string>(), ids: new Set<string>(), keys: new Set<string>() };
+    if (!matches.length) groups.push(group);
+    const combine = (other: JobPosting) => {
+      const merged = group.job;
+      if (other.title.length > merged.title.length) merged.title = other.title;
+      if ((!merged.organization || /^(?:State Govt|Central Govt|Recruitment)$/i.test(merged.organization)) && other.organization) merged.organization = other.organization;
+      if (other.enrichedAt && (!merged.enrichedAt || other.enrichedAt > merged.enrichedAt)) {
+        merged.enrichedAt = other.enrichedAt;
+        if (other.organization) merged.organization = other.organization;
+        if (other.postedAt) merged.postedAt = other.postedAt;
+      } else if (!merged.postedAt && other.postedAt) merged.postedAt = other.postedAt;
+      if (!merged.vacancies && other.vacancies) merged.vacancies = other.vacancies;
+      if (other.qualification.length > merged.qualification.length) merged.qualification = other.qualification;
+      if (other.level === 'national') { merged.level = 'national'; merged.state = 'All India'; merged.examCenters = examCentersForState('All India'); }
+    };
+    for (const match of matches.slice(1)) {
+      combine(match.job);
+      match.urls.forEach(value => group.urls.add(value));
+      match.ids.forEach(value => group.ids.add(value));
+      match.keys.forEach(value => group.keys.add(value));
+      groups.splice(groups.indexOf(match), 1);
+    }
+    combine(job);
+    if (url) group.urls.add(url);
+    if (job.id) group.ids.add(job.id);
+    group.keys.add(key);
+  }
+  return groups.map(group => group.job);
 }
 
 export function getInitialPortalStatuses(): PortalStatus[] {
@@ -301,8 +335,8 @@ export function getInitialPortalStatuses(): PortalStatus[] {
 }
 
 export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[], syncStartedAt = 0, bookmarks: string[] = [], okPortalNames?: Set<string>, initialJobIds?: Set<string>, changedDuringSync?: Set<string>, changedFieldsById?: Map<string, Set<string>>): JobPosting[] {
-  const previous = new Map(currentStoreJobs.map(job => [job.sourceUrl, job]));
-  const freshByUrl = new Map(freshJobs.map(job => [job.sourceUrl, job]));
+  const previous = new Map(currentStoreJobs.map(job => [canonicalSourceUrl(job.sourceUrl), job]));
+  const freshByUrl = new Map(freshJobs.map(job => [canonicalSourceUrl(job.sourceUrl), job]));
   const merge = (old: JobPosting, job: JobPosting, crossUrl = false): JobPosting => {
     const merged = {...job, id: old.id, sourceUrl: old.sourceUrl};
     if (crossUrl) {
@@ -354,17 +388,18 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         }
       }
     }
+    if (old.level === 'national' || job.level === 'national') { merged.level = 'national'; merged.state = 'All India'; merged.examCenters = examCentersForState('All India'); }
     updateStatus(merged);
     return merged;
   };
   const jobs = freshJobs.map(job => {
-    const old = previous.get(job.sourceUrl);
+    const old = previous.get(canonicalSourceUrl(job.sourceUrl)) ?? currentStoreJobs.find(old => old.id === job.id);
     return old ? merge(old, job) : job;
   });
   const matchedIds = new Set(jobs.map(job => job.id));
   const preserve = (job: JobPosting) => bookmarks.includes(job.id) || changedDuringSync?.has(job.id) || (initialJobIds && !initialJobIds.has(job.id)) || (syncStartedAt > 0 && Date.parse(job.postedAt) >= syncStartedAt);
   const preserved = currentStoreJobs.filter(job => preserve(job) && !matchedIds.has(job.id));
-  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && (freshByUrl.has(job.sourceUrl) || freshJobs.some(fresh => jobKey(fresh) === jobKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))];
+  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && (freshByUrl.has(canonicalSourceUrl(job.sourceUrl)) || freshJobs.some(fresh => jobKey(fresh) === jobKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))];
   const priority = (job: JobPosting) => [Date.parse(job.dateModified ?? '') || 0, Number(Boolean(job.enrichedAt)), Date.parse(job.postedAt) || 0];
   const rankedFresh = [...freshJobs].sort((a, b) => {
     const left = priority(a), right = priority(b);
@@ -373,7 +408,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   const currentIds = new Set(currentStoreJobs.map(job => job.id));
   const reconciled = candidates.map(job => {
     if (!currentIds.has(job.id) || matchedIds.has(job.id)) return job;
-    const sameUrlFresh = freshByUrl.get(job.sourceUrl);
+    const sameUrlFresh = freshByUrl.get(canonicalSourceUrl(job.sourceUrl));
     if (sameUrlFresh) return merge(job, sameUrlFresh, false);
     const fresh = rankedFresh.find(candidate => candidate.sourceUrl !== job.sourceUrl && jobKey(candidate) === jobKey(job));
     return fresh ? merge(job, fresh, true) : job;
@@ -568,7 +603,14 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       if (/application fee/i.test(context) && /\d|nil|free|exempt/i.test(value) && !/^\s*\d+\s*[-–]\s*\d+\s*$/.test(value) && !salaryLabel.test(label) && !/date|advertisement|advt|panel year|total vacanc|ctc|allowance|page/i.test(label)) feeRows.push(pair);
     };
     const sectionKeywords = /important dates|vacancy details|application fee|selection process|how.*select|mode of selection|age limit|qualification|important links/i;
+    const isIndexTable = (table: any) => {
+      const rows = $(table).find('tr').toArray().map(row => $(row).children('th,td').toArray().map(text).filter(Boolean));
+      if (rows.some(cells => cells.some(cell => /^(?:page\s*(?:no\.?|number)|index)$/i.test(cell)))) return true;
+      const values = rows.filter(cells => cells.length >= 2).map(cells => cells[cells.length - 1]);
+      return values.length >= 2 && values.every(value => /^\d{1,3}(?:\s*[-–]\s*\d{1,3})?$/.test(value)) && values.some(value => /[-–]/.test(value));
+    };
     $('table').each((_, table) => {
+      if (isIndexTable(table)) return;
       let section = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first());
       let fallbackSection = !section;
       let vacancyColumn = -1;
@@ -665,9 +707,8 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       else if (vacancyRows.length === 1 && /^\s*[\d,]+\s*$/.test(vacancyRows[0].value)) enriched.vacancies = Number(vacancyRows[0].value.replace(/,/g, ''));
     }
     if (!enriched.vacancies) {
-      const count = job.title.match(/\b(\d[\d,]*)\s+(?:posts?|vacanc(?:y|ies))\b/i)?.[1]
-        || job.title.match(/\btotal\s*:\s*(\d[\d,]*)\b/i)?.[1];
-      if (count) enriched.vacancies = Number(count.replace(/,/g, ''));
+      const count = titleVacancies(job.title) || Number(job.title.match(/\btotal\s*:\s*(\d[\d,]*)\b/i)?.[1].replace(/,/g, '') || 0);
+      if (count) enriched.vacancies = count;
     }
     if (feeRows.length) {
       enriched.fees = feeRows;
@@ -685,6 +726,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       const match = pageText.match(pattern); if (match) enriched[key] = match[1].trim();
     }
     $('table').each((_, table) => {
+      if (isIndexTable(table)) return;
       const heading = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first()) || text($(table).find('tr').first());
       if (!/selection process|how.*select|mode of selection/i.test(heading)) return;
       const steps = $(table).find('li').toArray().filter(li => {
@@ -709,7 +751,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     let extractionCompleted = true;
     if (!hadDeterministicSummary || !enriched.lastDate || !enriched.qualification.length || (!enriched.applyUrl && !enriched.notificationUrl)) {
       const externalLinks = $('a[href]').toArray().flatMap(el => { try { const u = new URL($(el).attr('href')!, url); return /^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com|whatsapp\.com|t\.me)$/i.test(u.hostname) ? [`${text(el)}: ${u.href}`] : []; } catch { return []; } }).slice(0,20).join(' ');
-      const sections = $('table').toArray().filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
+      const sections = $('table').toArray().filter(el => !isIndexTable(el)).filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
       const paragraphs = $('article p, main p').not('table p').toArray().filter(el => /eligib|qualif|age|last date|closing date|deadline|vacanc|posts?|overview|recruitment|application/i.test(`${text(el)} ${text($(el).prevAll('h1, h2, h3, h4').first())}`)).map(el => text(el)).join(' ');
       const core = `${jobStructured.join(' ')} ${sections} ${externalLinks} ${paragraphs}`.replace(/\s+/g, ' ').slice(0, 1600);
       const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined}, signal);
