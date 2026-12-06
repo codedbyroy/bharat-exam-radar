@@ -11,10 +11,12 @@
     "cf:dev": "VITE_CF_DEPLOY=1 npm --prefix client run build && npx wrangler@4 dev"
   },
   "dependencies": {
+    "@mozilla/readability": "^0.6.0",
     "cheerio": "^1.0.0",
     "chrono-node": "^2.10.3",
     "cors": "^2.8.5",
     "express": "^4.21.2",
+    "linkedom": "^0.18.15",
     "minisearch": "^7.2.0"
   },
   "devDependencies": {

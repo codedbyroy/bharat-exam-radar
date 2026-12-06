@@ -1630,3 +1630,16 @@ it('preserves stale undated jobs added or modified during sync', async () => {
     expect(result.jobs.map(job => job.id)).not.toContain('unchanged');
   } finally { release(); vi.unstubAllGlobals(); }
 });
+
+it('recomputes status after Stage-2 supplies a past deadline', async () => {
+  const bridge = await import('../services/llmBridge.js');
+  const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValueOnce({isNewJob: true, title: '', organization: '', level: 'national', state: '', category: 'SSC', summary: '', lastDate: '2020-12-02', qualification: [], minAge: 0, maxAge: 0, vacancies: 0, importantDates: [], vacancyBreakdown: [], fees: [], selectionProcess: []});
+  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  job.status = 'active';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html><body><main>Recruitment notice</main><aside>Unrelated vacancy</aside></body></html>')));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result).toMatchObject({ lastDate: '2020-12-02', status: 'unverified' });
+    expect(spy.mock.calls[0][0]).not.toContain('Unrelated vacancy');
+  } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
+});
