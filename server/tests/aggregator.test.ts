@@ -1565,3 +1565,33 @@ it('prunes expired and stale undated notices during sync while retaining bookmar
     expect(result.jobs.map(job => job.id)).not.toContain('expired');
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('preserves stale undated jobs added or modified during sync', async () => {
+  const [base] = parseHtmlToJobs('<a href="/notice">SSC Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
+  const old = {...base, id: 'modified', sourceUrl: 'https://example.com/modified', title: 'Modified Recruitment 2099', lastDate: '', postedAt: '2020-01-01'};
+  const added = {...old, id: 'added', sourceUrl: 'https://example.com/added', title: 'Added Recruitment 2099'};
+  const unchanged = {...old, id: 'unchanged', sourceUrl: 'https://example.com/unchanged', title: 'Unchanged Recruitment 2099'};
+  const saved = {jobs: [old, unchanged], bookmarks: [] as string[], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const latest = {...saved, jobs: [...saved.jobs]};
+  readStoreSpy.mockResolvedValue(saved);
+  updateStoreSpy.mockImplementation(async fn => { fn(latest); return latest; });
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === 'https://www.freejobalert.com/feed/') {
+      await blocked;
+      return new Response('<rss><channel><item><title>Fresh Recruitment 2099</title><link>https://example.com/fresh-concurrent</link></item></channel></rss>');
+    }
+    throw new Error('offline');
+  }));
+  try {
+    const syncing = syncAllPortals();
+    latest.jobs[0] = {...old, summary: 'Concurrent update'};
+    latest.jobs.push(added);
+    release();
+    const result = await syncing;
+    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['added', 'modified']));
+    expect(result.jobs.find(job => job.id === 'modified')?.summary).toBe('Concurrent update');
+    expect(result.jobs.map(job => job.id)).not.toContain('unchanged');
+  } finally { release(); vi.unstubAllGlobals(); }
+});
