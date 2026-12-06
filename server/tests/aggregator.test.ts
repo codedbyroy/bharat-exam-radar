@@ -257,6 +257,12 @@ it('parses natural and ISO dates in important dates, summaries and structured da
   vi.unstubAllGlobals();
 });
 
+it('uses the extended deadline from important dates', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/date">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>30-11-2099 (extended to 31-12-2099)</td></tr></table>')));
+  expect((await enrichJobDetail(job)).lastDate).toBe('2099-12-31');
+});
+
 it('parses five, six and seven cell tables with generic links', () => {
   const rows = [
     ['SSC','Clerk Recruitment 2099','100','7 December 2099','Get Details'],
@@ -321,7 +327,7 @@ it.each([['BPSC', 'State PSC'], ['CSBC', 'Police'], ['UPSC Latest', 'UPSC']])('p
   expect(parseLatestTableRows(html, portal, 'https://example.com/')[0]).toMatchObject({ category });
 });
 
-it.each(['Start Date', 'Exam Date', 'Other', 'Cut Off Date', 'Cut Off Window'])('ignores dates under %s headers', header => {
+it.each(['Start Date', 'Exam Date', 'Exam Deadline', 'Other', 'Cut Off Date', 'Cut Off Window'])('ignores dates under %s headers', header => {
   const html = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>${header}</th><th>Other</th><th>Links</th></tr><tr><td>Board</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>01-01-2020</td><td>31-12-2099</td><td>Links</td></tr></table>`;
   const job = parseLatestTableRows(html)[0];
   expect(job).toMatchObject({ vacancies: 0, lastDate: '', qualification: [] });
