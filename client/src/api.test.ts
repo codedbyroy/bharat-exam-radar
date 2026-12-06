@@ -4,7 +4,7 @@ import { emptyProfile } from './types'
 
 const values = new Map<string, string>()
 const storage = { get length() { return values.size }, key: (index: number) => [...values.keys()][index] ?? null, getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value), removeItem: (key: string) => values.delete(key) }
-beforeEach(() => { values.clear(); vi.stubGlobal('localStorage', storage) })
+beforeEach(() => { values.clear(); vi.stubGlobal('localStorage', storage); vi.stubGlobal('navigator', { locks: { request: (_name: string, action: () => unknown) => Promise.resolve().then(action) } }) })
 afterEach(() => vi.unstubAllGlobals())
 
 it('allows 75 seconds for job detail enrichment', async () => {
@@ -24,7 +24,7 @@ it('reads existing bookmarks when locks and IndexedDB are unavailable', async ()
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ['server'] }))
   values.set('bharat-exam-radar:bookmarks', '["existing"]')
   expect(await api.bookmarks()).toEqual(['server', 'existing'])
-  expect(values.has('bharat-exam-radar:bookmarks:migrated')).toBe(true)
+  expect(values.has('bharat-exam-radar:bookmarks:migrated')).toBe(false)
 })
 
 it('reads saved snapshots when locks and IndexedDB are unavailable', async () => {
@@ -61,8 +61,6 @@ it('hydrates a legacy snapshot without losing newer enrichment', async () => {
 })
 
 it('removes legacy snapshots before a bookmark is saved again', async () => {
-  vi.stubGlobal('navigator', {})
-  vi.stubGlobal('indexedDB', undefined)
   const old = { id: 'legacy', title: 'Old', organization: 'Board', category: 'SSC', enrichedAt: '2025-01-03T00:00:00Z' }
   const fresh = { ...old, title: 'Fresh', enrichedAt: undefined }
   const other = { ...old, id: 'other' }
@@ -77,8 +75,6 @@ it('removes legacy snapshots before a bookmark is saved again', async () => {
 })
 
 it('restores legacy snapshots if removing an item fails', async () => {
-  vi.stubGlobal('navigator', {})
-  vi.stubGlobal('indexedDB', undefined)
   values.set('bharat-exam-radar:bookmarks', '["legacy"]')
   values.set('bharat-exam-radar:bookmarks:jobs', '{"legacy":{"id":"legacy"}}')
   const before = new Map(values)
@@ -111,18 +107,65 @@ it('preserves per-ID snapshots across concurrent fallback saves', async () => {
   await Promise.all([api.saveBookmark(first.id, first), api.saveBookmark(second.id, second)])
   values.set('bharat-exam-radar:bookmarks', JSON.stringify([first.id]))
   expect(await api.savedJobs()).toEqual([first, second])
-  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:jobs:item:first%2F1')!)).toEqual(first)
-  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:jobs:item:second')!)).toEqual(second)
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:op:first%2F1')!).job).toEqual(first)
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks:op:second')!).job).toEqual(second)
   await api.removeBookmark(first.id)
   expect(values.has('bharat-exam-radar:bookmarks:jobs:item:first%2F1')).toBe(false)
   expect(await api.savedJobs()).toEqual([second])
+})
+
+it('keeps fallback changes atomic per ID and never writes shared keys', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  const base = 'bharat-exam-radar:bookmarks'
+  const old = { id: 'old', title: 'Old', organization: 'Board', category: 'SSC', enrichedAt: '2025-01-03T00:00:00Z' }
+  const other = { ...old, id: 'other' }
+  values.set(base, '["old","other"]')
+  values.set(base + ':pending', '{"pending":{"id":"pending","saved":true}}')
+  values.set(base + ':jobs', JSON.stringify({ old, other }))
+  values.set(base + ':jobs:item:old', JSON.stringify(old))
+  const shared = [base, base + ':pending', base + ':jobs'].map(key => values.get(key))
+  const writes: string[] = []
+  vi.stubGlobal('localStorage', { ...storage, get length() { return values.size }, setItem: (key: string, value: string) => { writes.push(key); storage.setItem(key, value) } })
+  await Promise.all([api.removeBookmark('old'), api.saveBookmark('first', { ...other, id: 'first' }), api.saveBookmark('second', { ...other, id: 'second' })])
+  await api.saveBookmark('old')
+  expect(await api.savedJobs()).not.toContainEqual(old)
+  const fresh = { ...old, title: 'Fresh', enrichedAt: undefined }
+  await api.saveBookmark('old', fresh)
+  await api.saveBookmark('old')
+  expect(await api.savedJobs()).toContainEqual(fresh)
+  await api.mergeSavedJobs([{ ...other, id: 'first', title: 'Listing', enrichedAt: undefined }])
+  expect(writes.every(key => key.startsWith(base + ':op:'))).toBe(true)
+  expect([base, base + ':pending', base + ':jobs'].map(key => values.get(key))).toEqual(shared)
+  expect(JSON.parse(values.get(base + ':op:old')!)).toEqual({ id: 'old', saved: true, job: fresh, clearedLegacy: true })
+  expect(api.localBookmarks()).toEqual(expect.arrayContaining(['first', 'second', 'old']))
+})
+
+it('preserves fallback writes from independent tabs during interleaving', async () => {
+  vi.stubGlobal('navigator', {})
+  vi.stubGlobal('indexedDB', undefined)
+  vi.resetModules()
+  const tab1 = (await import('./api')).api
+  vi.resetModules()
+  const tab2 = (await import('./api')).api
+  const first = { id: 'first', title: 'First', organization: 'Board', category: 'SSC' }
+  const second = { ...first, id: 'second' }
+  let secondWrite: Promise<void> | undefined
+  vi.stubGlobal('localStorage', { ...storage, get length() { return values.size }, setItem: (key: string, value: string) => {
+    if (key.endsWith(':op:first')) secondWrite = tab2.saveBookmark('second', second)
+    storage.setItem(key, value)
+  } })
+  await tab1.saveBookmark('first', first)
+  await secondWrite
+  expect(await tab2.savedJobs()).toEqual(expect.arrayContaining([first, second]))
+  expect(values.has('bharat-exam-radar:bookmarks')).toBe(false)
 })
 
 it('continues fallback mutations after a storage error', async () => {
   vi.stubGlobal('navigator', {})
   vi.stubGlobal('indexedDB', undefined)
   let fail = true
-  vi.stubGlobal('localStorage', { ...storage, setItem: (key: string, value: string) => {
+  vi.stubGlobal('localStorage', { ...storage, get length() { return values.size }, setItem: (key: string, value: string) => {
     if (fail) { fail = false; throw new Error('write failed') }
     storage.setItem(key, value)
   } })

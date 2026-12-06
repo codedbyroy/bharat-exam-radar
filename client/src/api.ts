@@ -15,17 +15,18 @@ export const pickFresherJob = (current: Job | undefined, candidate: Job): Job =>
   const sameRevision = current && (current.dateModified ?? '') === (candidate.dateModified ?? '') && (current.stageOneHash ?? '') === (candidate.stageOneHash ?? '')
   return sameRevision && current.enrichedAt && (!candidate.enrichedAt || Date.parse(current.enrichedAt) > Date.parse(candidate.enrichedAt)) ? current : candidate
 }
-const mergeSavedJobs = (jobs: Job[], strict = false): Job[] => {
+const mergeSavedJobs = (jobs: Job[], strict = false, fallback = false): Job[] => {
   if (typeof localStorage === 'undefined') return jobs
   const ids = new Set(localBookmarkIds().map(String))
   const snapshots = readLocal<Record<string, Job>>(snapshotsKey, {})
   for (const job of jobs) if (ids.has(String(job.id))) {
-    const id = String(job.id)
-    const key = snapshotItemKey(id)
-    const current = readLocal<Job | undefined>(key, undefined) ?? snapshots[id]
-    const snapshot = pickFresherJob(current, job)
-    if (strict) localStorage.setItem(key, JSON.stringify(snapshot))
-    else writeLocal(key, snapshot)
+    const op = opRecord(job.id)
+    if (op?.saved === false) continue
+    const snapshot = pickFresherJob(bookmarkSnapshot(job.id, snapshots, op), job)
+    const key = fallback || op ? bookmarkOpKey(job.id) : snapshotItemKey(job.id)
+    const value = fallback || op ? { id: op?.id ?? job.id, saved: true, job: snapshot, clearedLegacy: true } : snapshot
+    if (strict) localStorage.setItem(key, JSON.stringify(value))
+    else writeLocal(key, value)
   }
   return jobs
 }
@@ -53,7 +54,12 @@ const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>
 const bookmarkPendingKey = `${bookmarksKey}:pending`
 const bookmarkMigratedKey = `${bookmarksKey}:migrated`
 const bookmarkOpPrefix = `${bookmarksKey}:op:`
-type BookmarkChanges = Record<string, { id: string | number; saved: boolean }>
+type BookmarkOp = { id: string | number; saved: boolean; job?: Job; clearedLegacy?: boolean }
+type BookmarkChanges = Record<string, BookmarkOp>
+const bookmarkOpKey = (id: string | number) => bookmarkOpPrefix + encodeURIComponent(String(id))
+const opRecord = (id: string | number) => readLocal<BookmarkOp | undefined>(bookmarkOpKey(id), undefined)
+const bookmarkSnapshot = (id: string | number, legacy: Record<string, Job>, op = opRecord(id)): Job | undefined =>
+  op ? (op.saved ? op.job : undefined) : readLocal<Job | undefined>(snapshotItemKey(id), undefined) ?? legacy[String(id)]
 const mergeBookmarkIds = (server: (string | number)[], local: (string | number)[], changes: BookmarkChanges) => {
   const merged = server.filter(id => changes[String(id)]?.saved !== false)
   for (const id of local) if (changes[String(id)]?.saved !== false && !merged.some(value => String(value) === String(id))) merged.push(id)
@@ -66,7 +72,7 @@ const readBookmarkOps = (): BookmarkChanges => {
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)
       if (!key?.startsWith(bookmarkOpPrefix)) continue
-      const change = readLocal<{ id: string | number; saved: boolean } | null>(key, null)
+      const change = readLocal<BookmarkOp | null>(key, null)
       if (change && (typeof change.id === 'string' || typeof change.id === 'number') && typeof change.saved === 'boolean') changes[String(change.id)] = change
     }
   } catch { /* Storage may be unavailable. */ }
@@ -148,13 +154,20 @@ const recordBookmarkChange = (id: string | number, saved: boolean, hadBookmarks:
   localStorage.setItem(bookmarkPendingKey, JSON.stringify(changes))
 }
 const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withBookmarkLock(fallback => {
+  const opKey = bookmarkOpKey(id)
+  if (fallback) {
+    const op = opRecord(id)
+    const existing = op ? (op.saved ? op.job : undefined) : bookmarkSnapshot(id, readLocal<Record<string, Job>>(snapshotsKey, {}))
+    const snapshot = job ? pickFresherJob(existing, job) : existing
+    localStorage.setItem(opKey, JSON.stringify({ id, saved, ...(saved && snapshot ? { job: snapshot } : {}), clearedLegacy: true }))
+    return
+  }
   const previous = localStorage.getItem(bookmarksKey)
   let bookmarks = localBookmarkIds()
   if (saved && !bookmarks.some(value => String(value) === String(id))) bookmarks.push(id)
   if (!saved) bookmarks = bookmarks.filter(value => String(value) !== String(id))
   localStorage.setItem(bookmarksKey, JSON.stringify(bookmarks))
   const previousPending = localStorage.getItem(bookmarkPendingKey)
-  const opKey = bookmarkOpPrefix + encodeURIComponent(String(id))
   const previousOp = localStorage.getItem(opKey)
   const itemKey = snapshotItemKey(id)
   const previousItem = localStorage.getItem(itemKey)
@@ -164,8 +177,11 @@ const mutateBookmark = (id: string | number, saved: boolean, job?: Job) => withB
   try {
     recordBookmarkChange(id, saved, previous !== null)
     recorded = true
-    if (fallback || previousOp !== null) {
-      localStorage.setItem(opKey, JSON.stringify({ id, saved, ts: Date.now() }))
+    if (previousOp !== null) {
+      const op = opRecord(id)
+      const current = op?.saved ? op.job : undefined
+      const snapshot = job ? pickFresherJob(current, job) : current
+      localStorage.setItem(opKey, JSON.stringify({ id, saved, ...(saved && snapshot ? { job: snapshot } : {}), clearedLegacy: true }))
       opRecorded = true
     }
     if (!saved) {
@@ -206,10 +222,10 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
         if (!(error instanceof UnsupportedEndpointError)) return localBookmarkIds()
         server = []
       }
-      try { return await withBookmarkLock(() => {
+      try { return await withBookmarkLock(fallback => {
         if (readLocal<number>(bookmarkMigratedKey, 0) === 1) return localBookmarkIds()
         const merged = mergeBookmarkIds(mergeBookmarkIds(server, readLocal(bookmarksKey, []), readLocal(bookmarkPendingKey, {})), [], readBookmarkOps())
-        if (writeLocal(bookmarksKey, merged) && writeLocal(bookmarkMigratedKey, 1)) removeLocal(bookmarkPendingKey)
+        if (!fallback && writeLocal(bookmarksKey, merged) && writeLocal(bookmarkMigratedKey, 1)) removeLocal(bookmarkPendingKey)
         return merged
       }) } catch {
         return mergeBookmarkIds(mergeBookmarkIds(server, readLocal(bookmarksKey, []), readLocal(bookmarkPendingKey, {})), [], readBookmarkOps())
@@ -224,8 +240,8 @@ export const api = {
   localBookmarks: (): (string | number)[] => localBookmarkIds(),
   jobs: (filters?: { includeNational?: boolean; categories?: string[] }) => { const query = new URLSearchParams(); if (filters?.includeNational !== undefined) query.set('includeNational', String(filters.includeNational)); filters?.categories?.forEach(category => query.append('category', category)); const suffix = query.toString(); return request<ApiJob[]>(`/jobs${suffix ? `?${suffix}` : ''}`, { cache: 'no-store' }).then(jobs => jobs.map(mapJob)) },
   jobDetail: (id: string | number): Promise<Job> => request<ApiJob>(`/jobs/${encodeURIComponent(id)}`).then(mapJob),
-  mergeSavedJobs: (jobs: Job[]): Promise<Job[]> => withBookmarkLock(() => mergeSavedJobs(jobs), jobs.map(job => job.id)),
-  savedJobs: async (): Promise<Job[]> => { const legacy = readLocal<Record<string, Job>>(snapshotsKey, {}); return localBookmarkIds().map(id => readLocal<Job | undefined>(snapshotItemKey(id), undefined) ?? legacy[String(id)]).filter((job): job is Job => !!job) },
+  mergeSavedJobs: (jobs: Job[]): Promise<Job[]> => withBookmarkLock(fallback => mergeSavedJobs(jobs, false, fallback), jobs.map(job => job.id)).catch(() => mergeSavedJobs(jobs, false, true)),
+  savedJobs: async (): Promise<Job[]> => { const legacy = readLocal<Record<string, Job>>(snapshotsKey, {}); return localBookmarkIds().map(id => bookmarkSnapshot(id, legacy)).filter((job): job is Job => !!job) },
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
   bookmarks: async (): Promise<(string | number)[] | { bookmarks: (string | number)[] }> => migrateBookmarks(),
   saveBookmark: (id: string | number, job?: Job) => mutateBookmark(id, true, job),
