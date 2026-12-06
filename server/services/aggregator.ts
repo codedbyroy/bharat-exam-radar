@@ -269,7 +269,11 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
           const modified = xml(item).find('updated, lastBuildDate').first().text();
           const description = cheerio.load(xml(item).find('description').first().text()).text().replace(/\s+/g, ' ').trim();
           const anchor = cheerio.load('<a></a>'); anchor('a').attr('href',link).text(title);
-          return parseHtmlToJobs(anchor.html(), portal.name, portal.url).map(job => ({...job, summary: description || job.summary, lastDate: deadline(description) || job.lastDate, dateModified: modified || undefined, postedAt: date && !isNaN(Date.parse(date)) ? new Date(date).toISOString() : new Date(Date.now() - index).toISOString()}));
+          return parseHtmlToJobs(anchor.html(), portal.name, portal.url).map(job => {
+            Object.assign(job, {summary: description || job.summary, lastDate: deadline(description) || job.lastDate, dateModified: modified || undefined, postedAt: date && !isNaN(Date.parse(date)) ? new Date(date).toISOString() : new Date(Date.now() - index).toISOString()});
+            updateStatus(job);
+            return job;
+          }).filter(job => !expired(job));
         });
       } else if (portal.id === 'free-job-alert-trending') {
         const data: unknown = JSON.parse(body);
@@ -310,12 +314,16 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
     const remaining = enrichmentDeadline - Date.now();
     if (remaining <= 0) break;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    const batch = candidates.slice(i, i + 2);
     const enriched = await Promise.race([
-      Promise.all(candidates.slice(i, i + 2).map(job => enrichJobDetail(job, enrichmentController.signal))),
+      Promise.all(batch.map(job => enrichJobDetail(job, enrichmentController.signal))),
       new Promise<null>(resolve => { timeout = setTimeout(() => { enrichmentController.abort(); resolve(null); }, remaining); }),
-    ]);
+    ]).catch(() => null);
     clearTimeout(timeout);
-    if (!enriched) break;
+    if (!enriched) {
+      for (const candidate of batch) enrichmentRetryAt.set(candidate.id, Date.now() + enrichmentCooldown);
+      break;
+    }
     for (let j = 0; j < enriched.length; j++) {
       const candidate = candidates[i + j];
       Object.assign(candidate, enriched[j]);
