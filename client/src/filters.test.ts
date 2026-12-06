@@ -100,9 +100,9 @@ it('matches status labels and API values', () => {
  expect(statusMatches(job, 'Admit Card')).toBe(true)
  expect(statusMatches({ ...job, status: 'result' }, 'result')).toBe(true)
  expect(statusMatches({ ...job, status: 'active' }, 'Active')).toBe(true)
- expect(statusMatches({ ...job, status: 'active', lastDate: '2026-12-10' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(false)
+ expect(statusMatches({ ...job, status: 'active', lastDate: '2026-12-10' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(true)
  expect(statusMatches(job, 'Result')).toBe(false)
- expect(statusMatches({ ...job, status: 'unverified', lastDate: '2026-12-06' }, 'closing_soon', Date.parse('2026-12-06T18:00:00'))).toBe(false)
+ expect(statusMatches({ ...job, status: 'unverified', lastDate: '2026-12-06' }, 'closing_soon', Date.parse('2026-12-06T18:30:00Z'))).toBe(false)
  expect(statusMatches({ ...job, status: 'closing_soon', lastDate: '2026-12-01' }, 'closing_soon', Date.parse('2026-12-06'))).toBe(true)
 })
 
@@ -111,7 +111,7 @@ it('keeps status filters distinct', () => {
  const statuses = ['active', 'open', 'unverified', 'closing_soon', 'admit_card', 'result']
  for (const status of statuses) {
   const notice = { ...job, status, lastDate: '2026-12-10' }
-  expect(statusMatches(notice, 'Closing Soon')).toBe(status === 'closing_soon')
+  expect(statusMatches(notice, 'Closing Soon', Date.parse('2026-12-06T12:00:00Z'))).toBe(['active', 'open', 'unverified', 'closing_soon'].includes(status))
   expect(statusMatches(notice, 'Admit Card')).toBe(status === 'admit_card')
   expect(statusMatches(notice, 'Result')).toBe(status === 'result')
   expect(statusMatches(notice, 'Active')).toBe(status === 'active' || status === 'open')
@@ -208,4 +208,10 @@ it('prefers matching enriched snapshots in saved and bookmarked views', () => {
  expect(jobsForView([live], [saved], false)).toEqual([live])
  expect(jobsForView([{ ...live, stageOneHash: 'new' }], [saved], true)).toEqual([{ ...live, stageOneHash: 'new' }])
  expect(jobsForView([{ ...live, enrichedAt: '2026-12-08' }], [saved], true)).toEqual([{ ...live, enrichedAt: '2026-12-08' }])
+})
+
+it('matches active notices entering the seven-day IST window', () => {
+ const job: Job = { id: '1', title: 'Notice', organization: 'Board', category: 'SSC', status: 'active', lastDate: '2026-12-14' }
+ expect(statusMatches(job, 'closing_soon', Date.parse('2026-12-06T18:29:59Z'))).toBe(false)
+ expect(statusMatches(job, 'closing_soon', Date.parse('2026-12-06T18:30:00Z'))).toBe(true)
 })

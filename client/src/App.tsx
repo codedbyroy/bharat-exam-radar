@@ -54,10 +54,17 @@ export function istToday(now = Date.now()): string {
   return `${part('year')}-${part('month')}-${part('day')}`
  } catch { return new Date(now + 330 * 60000).toISOString().slice(0,10) }
 }
-export function statusMatches(job: Job, status: string, _now = Date.now()): boolean {
+export function statusMatches(job: Job, status: string, now = Date.now()): boolean {
  const target = normalizeStatus(status)
  if (!target) return true
  if (target === 'openings') return ['active', 'closing_soon', 'upcoming', 'unverified'].includes(normalizeStatus(job.status || ''))
+ if (target === 'closing_soon') {
+  const stored = normalizeStatus(job.status || '')
+  if (stored === 'closing_soon') return true
+  const today = Date.parse(istToday(now) + 'T00:00:00Z')
+  const due = job.lastDate ? Date.parse(job.lastDate.slice(0,10) + 'T00:00:00Z') : NaN
+  return !['closed', 'expired', 'result', 'admit_card', 'answer_key', 'syllabus'].includes(stored) && due >= today && due <= today + 7 * 86400000
+ }
  if (target === 'active') return ['active', 'open'].includes(normalizeStatus(job.status || ''))
  return normalizeStatus(job.status || '') === target
 }
@@ -126,8 +133,10 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  useEffect(()=>{ const load=async()=>{const profileLoadGeneration=profileMutationGeneration.current; const loadGeneration=syncCommitted.current; const bookmarksLoadGeneration=bookmarksSyncCommitted.current; const bookmarkStart=bookmarkSequence.current;
   const loadSnapshots=async()=>{try { const snapshots=await api.savedJobs(); if(isCurrentLoad(loadGeneration,syncCommitted.current)) setSavedJobs(old=>reconcileSavedJobs(snapshots,old,bookmarkMutations.current.slice(),bookmarkStart)) } catch {} finally { setSavedJobsLoaded(true) }};
   void loadSnapshots();
-  void api.bookmarks().then(b=>{if(isCurrentLoad(bookmarksLoadGeneration,bookmarksSyncCommitted.current)) setBookmarks(reconcileBookmarks(Array.isArray(b)?b:b.bookmarks,bookmarkMutations.current,bookmarkStart))}).catch(()=>{});
-  try { const [j,m,p]=await Promise.allSettled([api.jobs(),api.meta(),api.profile()]); let mergedJobs=j.status==='fulfilled'?j.value:null; if(mergedJobs) try { mergedJobs=await api.mergeSavedJobs(mergedJobs); void loadSnapshots() } catch {} if(isCurrentLoad(loadGeneration,syncCommitted.current)) { if(mergedJobs) setJobs(uniqueJobs(mergedJobs)); else setError('Could not load opportunities. Check that the API is running, then refresh.'); if(m.status==='fulfilled') setMeta(m.value); } if(p.status==='fulfilled' && p.value && profileLoadGeneration===profileMutationGeneration.current) setProfile({...emptyProfile,...p.value}) } catch { if(isCurrentLoad(loadGeneration,syncCommitted.current)) setError('Could not load opportunities. Check that the API is running, then refresh.') } finally { setLoading(false) } }; void load() },[])
+  const jobsPromise=api.jobs(); const bookmarksPromise=api.bookmarks();
+  void bookmarksPromise.then(b=>{if(isCurrentLoad(bookmarksLoadGeneration,bookmarksSyncCommitted.current)) setBookmarks(reconcileBookmarks(Array.isArray(b)?b:b.bookmarks,bookmarkMutations.current,bookmarkStart))}).catch(()=>{});
+  void Promise.allSettled([jobsPromise,bookmarksPromise]).then(async ([j])=>{ if(j.status==='fulfilled' && isCurrentLoad(loadGeneration,syncCommitted.current)) try { await api.mergeSavedJobs(j.value); await loadSnapshots() } catch {} });
+  try { const [j,m,p]=await Promise.allSettled([jobsPromise,api.meta(),api.profile()]); const mergedJobs=j.status==='fulfilled'?j.value:null; if(isCurrentLoad(loadGeneration,syncCommitted.current)) { if(mergedJobs) setJobs(uniqueJobs(mergedJobs)); else setError('Could not load opportunities. Check that the API is running, then refresh.'); if(m.status==='fulfilled') setMeta(m.value); } if(p.status==='fulfilled' && p.value && profileLoadGeneration===profileMutationGeneration.current) setProfile({...emptyProfile,...p.value}) } catch { if(isCurrentLoad(loadGeneration,syncCommitted.current)) setError('Could not load opportunities. Check that the API is running, then refresh.') } finally { setLoading(false) } }; void load() },[])
  useEffect(()=>{const q=new URLSearchParams(); if(filters.search)q.set('search',filters.search); if(filters.level!=='All')q.set('level',filters.level); if(filters.state)q.set('state',filters.state); filters.categories.forEach(category=>q.append('category',category)); if(!filters.includeNational)q.set('includeNational','false'); filters.centers.forEach(center=>q.append('center',center)); if(filters.qualification)q.set('qualification',filters.qualification); if(filters.age)q.set('age',filters.age); if(filters.status)q.set('status',filters.status); if(filters.sort!=='Latest')q.set('sort',filters.sort); if(filters.bookmarked)q.set('bookmarked','true'); if(!filters.hideExpired)q.set('hideExpired','false'); const query=q.toString(); window.history.replaceState(null,'',`${window.location.pathname}${query?'?'+query:''}${window.location.hash}`) },[filters]);
  useEffect(()=>{const onPop=()=>setFilters(readFilters()); window.addEventListener('popstate',onPop); return ()=>window.removeEventListener('popstate',onPop)},[])
  useEffect(()=>{if(!selected&&!profileOpen&&!drawer)return; const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setSelected(null);setProfileOpen(false);setDrawer(false)}}; window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[selected,profileOpen,drawer]);
