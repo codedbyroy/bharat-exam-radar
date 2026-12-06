@@ -995,6 +995,20 @@ it.each([
   expect(parseLatestTableRows(html)[0]).toMatchObject({ title, vacancies });
 });
 
+it.each(['No. of Vacancies', 'Vacancy Details', 'Total Vacancies', 'Vacancies', 'No. of Posts', 'Total Posts', 'Posts'])('extracts vacancy header %s after excluding board and title columns', header => {
+  const html = `<table><tr><th>Recruitment Board Posts</th><th>Post Name</th><th>${header}</th><th>Other</th><th>Links</th></tr><tr><td>123 Board</td><td><a href="/articles/job">Assistant Recruitment</a></td><td>456</td><td>-</td><td>Links</td></tr></table>`;
+  expect(parseLatestTableRows(html)[0]).toMatchObject({organization: '123 Board', title: 'Assistant Recruitment', vacancies: 456});
+});
+
+it.each(['<h2>Application Fee</h2>', ''])('preserves application fee section for bold list labels %s', async heading => {
+  const [job] = parseHtmlToJobs('<a href="/articles/test">Assistant Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `${heading}<table>${heading ? '' : '<tr><th colspan="2">Application Fee</th></tr>'}<tr><td><ul><li><strong>General:</strong> Rs. 100</li></ul></td><td><ul><li><b>SC/ST:</b> Rs. 50</li></ul></td></tr></table>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    expect((await enrichJobDetail(job)).fees).toEqual([{label: 'General', value: 'Rs. 100'}, {label: 'SC/ST', value: 'Rs. 50'}]);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it.each([
   ['BPSC', 'FreeJobAlert', 'Bihar', ['Patna', 'Gaya', 'Muzaffarpur']],
   ['UPSC', 'FreeJobAlert Bihar', 'All India', ['Delhi NCR', 'Patna', 'Lucknow', 'Jaipur', 'Mumbai', 'Bengaluru', 'Chennai', 'Kolkata', 'Hyderabad', 'Bhopal', 'Chandigarh', 'Guwahati']],
