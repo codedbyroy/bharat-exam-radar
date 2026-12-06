@@ -413,6 +413,30 @@ it('updates a bookmarked job from a matching job at another URL', () => {
   ]);
 });
 
+it('retains bookmarked duplicate URLs across consecutive syncs and shared stored URLs', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const first = {...base, id: 'one', sourceUrl: 'https://example.com/one'};
+  const second = {...base, id: 'two', sourceUrl: 'https://example.com/two'};
+  const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/fresh'};
+  const bookmarks = ['one', 'two'];
+  const once = mergeSyncedJobs([first, second], [fresh], 0, bookmarks);
+  const twice = mergeSyncedJobs(once, [fresh], 0, bookmarks);
+  expect(twice.map(job => [job.id, job.sourceUrl]).sort()).toEqual([['one', first.sourceUrl], ['two', second.sourceUrl]]);
+  const shared = mergeSyncedJobs([first, {...second, sourceUrl: first.sourceUrl}], [first], 0, bookmarks);
+  expect(shared.map(job => job.id).sort()).toEqual(bookmarks);
+});
+
+it('protects enriched and concurrently changed bookmarks from cross-URL stage one', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, id: 'saved', enrichedAt: '2026-01-01T00:00:00Z', summary: 'Detailed', vacancies: 42};
+  const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/fresh', dateModified: 'new', summary: 'Stage one', vacancies: 3};
+  for (const job of [old, {...old, enrichedAt: undefined}]) {
+    const changed = job.enrichedAt ? undefined : new Set(['saved']);
+    expect(mergeSyncedJobs([job], [fresh], 0, ['saved'], undefined, undefined, changed)[0])
+      .toMatchObject({id: 'saved', sourceUrl: old.sourceUrl, summary: 'Detailed', vacancies: 42});
+  }
+});
+
 it('retains partial-feed jobs through 14 days or an open deadline', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
