@@ -149,6 +149,15 @@ it('merges changes made while migration is in flight', async () => {
   expect(await migration).toEqual(['server', 'added'])
 })
 
+it('migrates object-shaped bookmarks and merges pending changes', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ bookmarks: ['server', 'removed'] }) }))
+  await api.saveBookmark('added')
+  await api.removeBookmark('removed')
+  expect(await api.bookmarks()).toEqual(['server', 'added'])
+  expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['server', 'added'])
+  expect(values.has('bharat-exam-radar:bookmarks:pending')).toBe(false)
+})
+
 it('retains pruned bookmarked jobs and prefers fresh server versions', async () => {
   const old = { id: 1, title: 'Old title', organization: 'Board', category: 'SSC' }
   const fresh = { ...old, id: '1', title: 'Fresh title' }

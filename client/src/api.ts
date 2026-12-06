@@ -53,7 +53,7 @@ const migrateBookmarks = async (): Promise<(string | number)[]> => {
   if (!pending) {
     pending = (async () => {
       let server: (string | number)[]
-      try { server = await request('/bookmarks', undefined, true) } catch (error) {
+      try { const response = await request<(string | number)[] | { bookmarks: (string | number)[] }>('/bookmarks', undefined, true); server = Array.isArray(response) ? response : response.bookmarks } catch (error) {
         if (!(error instanceof UnsupportedEndpointError)) return readLocal(bookmarksKey, [])
         server = []
       }
