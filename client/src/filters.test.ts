@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { fuzzySearchMatch, istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs } from './App'
+import { fuzzySearchMatch, istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -180,4 +180,13 @@ it('preserves matching enriched jobs when merging a sync snapshot', () => {
  expect(mergeSyncJobs([{ ...incoming, enrichedAt: '2026-12-09' }], [enriched], started)).toEqual([{ ...incoming, enrichedAt: '2026-12-09' }])
  expect(mergeSyncJobs([{ ...incoming, id: 2 }], [enriched], started)).toEqual([{ ...incoming, id: 2 }])
  expect(mergeSyncJobs([], [enriched], started)).toEqual([])
+})
+
+it('includes pruned snapshots only for saved or bookmarked views', () => {
+ const live: Job = { id: '1', title: 'Live', organization: 'Board', category: 'SSC' }
+ const pruned: Job = { ...live, id: '2', title: 'Pruned' }
+ for (const view of ['all', 'state', 'forYou', 'saved']) {
+  expect(jobsForView([live], [{ ...live, title: 'Old' }, pruned], view === 'saved').map(job => job.title)).toEqual(view === 'saved' ? ['Live', 'Pruned'] : ['Live'])
+ }
+ expect(jobsForView([live], [pruned], true).map(job => job.id)).toEqual(['1', '2'])
 })

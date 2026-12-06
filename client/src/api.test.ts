@@ -222,9 +222,9 @@ it('hydrates snapshots from job listings without adding saved jobs to filtered r
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => [{ ...old, id: '1', title: 'Fresh', level: 'national' }] }))
   const jobs = await api.jobs({ categories: ['SSC'] })
   expect(jobs).toHaveLength(1)
-  expect(await api.mergeSavedJobs([])).toEqual([old, missing])
+  expect(await api.savedJobs()).toEqual([old, missing])
   await api.mergeSavedJobs(jobs)
-  expect(await api.mergeSavedJobs([])).toEqual([jobs[0], missing])
+  expect(await api.savedJobs()).toEqual([jobs[0], missing])
 })
 
 it.each([null, emptyProfile, { ...emptyProfile, name: '' }])('returns null for empty locally saved profiles', async profile => {
@@ -304,9 +304,10 @@ it('retains pruned bookmarked jobs and prefers fresh server versions', async () 
   const fresh = { ...old, id: '1', title: 'Fresh title' }
   const other = { id: 2, title: 'Other', organization: 'Board', category: 'SSC' }
   await api.saveBookmark(old.id, old)
-  expect(await api.mergeSavedJobs([other])).toEqual([other, old])
+  expect(await api.mergeSavedJobs([other])).toEqual([other])
+  expect(await api.savedJobs()).toEqual([old])
   expect(await api.mergeSavedJobs([fresh, other])).toEqual([fresh, other])
-  expect(await api.mergeSavedJobs([])).toEqual([fresh])
+  expect(await api.savedJobs()).toEqual([fresh])
   await api.removeBookmark(1)
   expect(await api.mergeSavedJobs([])).toEqual([])
 })
@@ -322,7 +323,7 @@ it('hydrates migrated bookmarks when jobs resolve before migration', async () =>
   releaseBookmarks({ ok: true, json: async () => ['migrated'] })
   await bookmarks
   await api.mergeSavedJobs(jobs)
-  expect(await api.mergeSavedJobs([])).toEqual(jobs)
+  expect(await api.savedJobs()).toEqual(jobs)
 })
 
 it('does not refresh bookmarked snapshots when fetching job details', async () => {
@@ -331,7 +332,7 @@ it('does not refresh bookmarked snapshots when fetching job details', async () =
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ...job, title: 'Updated', level: 'national', summary: 'Details' }) }))
   const detail = await api.jobDetail(job.id)
   expect(detail.title).toBe('Updated')
-  expect(await api.mergeSavedJobs([])).toEqual([job])
+  expect(await api.savedJobs()).toEqual([job])
 })
 
 it('serializes fallback mutations inside IndexedDB readwrite transactions', async () => {

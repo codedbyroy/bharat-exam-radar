@@ -14,7 +14,6 @@ const mergeSavedJobs = (jobs: Job[], strict = false): Job[] => {
   if (typeof localStorage === 'undefined') return jobs
   const ids = new Set(readLocal<(string | number)[]>(bookmarksKey, []).map(String))
   const snapshots = readLocal<Record<string, Job>>(snapshotsKey, {})
-  const present = new Set(jobs.map(job => String(job.id)))
   for (const job of jobs) if (ids.has(String(job.id))) snapshots[String(job.id)] = job
   for (const id of Object.keys(snapshots)) if (!ids.has(id)) delete snapshots[id]
   if (Object.keys(snapshots).length) {
@@ -22,7 +21,7 @@ const mergeSavedJobs = (jobs: Job[], strict = false): Job[] => {
     else writeLocal(snapshotsKey, snapshots)
   }
   else removeLocal(snapshotsKey)
-  return [...jobs, ...Object.values(snapshots).filter(job => ids.has(String(job.id)) && !present.has(String(job.id)))]
+  return jobs
 }
 const migrations = new Map<string, Promise<unknown>>()
 const migrate = async <T>(key: string, fallback: T, fetchValue: () => Promise<T>): Promise<T> => {
@@ -161,6 +160,7 @@ export const api = {
   jobs: (filters?: { includeNational?: boolean; categories?: string[] }) => { const query = new URLSearchParams(); if (filters?.includeNational !== undefined) query.set('includeNational', String(filters.includeNational)); filters?.categories?.forEach(category => query.append('category', category)); const suffix = query.toString(); return request<ApiJob[]>(`/jobs${suffix ? `?${suffix}` : ''}`, { cache: 'no-store' }).then(jobs => jobs.map(mapJob)) },
   jobDetail: (id: string | number): Promise<Job> => request<ApiJob>(`/jobs/${encodeURIComponent(id)}`).then(mapJob),
   mergeSavedJobs: (jobs: Job[]): Promise<Job[]> => withBookmarkLock(() => mergeSavedJobs(jobs)),
+  savedJobs: (): Promise<Job[]> => withBookmarkLock(() => { const ids = new Set(readLocal<(string | number)[]>(bookmarksKey, []).map(String)); return Object.values(readLocal<Record<string, Job>>(snapshotsKey, {})).filter(job => ids.has(String(job.id))) }),
   meta: () => request<ApiMeta>('/meta').then(mapMeta),
   bookmarks: async (): Promise<(string | number)[] | { bookmarks: (string | number)[] }> => migrateBookmarks(),
   saveBookmark: (id: string | number, job?: Job) => mutateBookmark(id, true, job),
