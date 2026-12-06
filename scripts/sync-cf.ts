@@ -1,18 +1,30 @@
 import { enrichPendingJobs, syncAllPortals, updateStatus } from '../server/services/aggregator.js';
-import { readStore } from '../server/services/store.js';
+import { readStore, updateStore } from '../server/services/store.js';
 import type { JobPosting, PortalStatus, TrendingItem } from '../server/types.js';
 
 const endpoint = process.env.WORKER_URL;
 const secret = process.env.SYNC_SECRET;
 if (!endpoint || !secret) throw new Error('WORKER_URL and SYNC_SECRET are required');
-const result = await syncAllPortals();
-await enrichPendingJobs();
-const store = await readStore();
 const jobsResponse = await fetch(new URL('/api/jobs', endpoint), { signal: AbortSignal.timeout(10000), cache: 'no-store' });
 if (!jobsResponse.ok) throw new Error(`Worker jobs fetch failed: ${jobsResponse.status}`);
 const existing: unknown = await jobsResponse.json();
 if (!Array.isArray(existing)) throw new Error('Worker jobs response is invalid');
 const existingById = new Map((existing as JobPosting[]).map(job => [job.id, job]));
+let previous: { portalStatuses?: PortalStatus[]; trending?: TrendingItem[] } = {};
+try {
+  const meta = await fetch(new URL('/api/meta', endpoint), { signal: AbortSignal.timeout(10000) });
+  if (!meta.ok) throw new Error(`HTTP ${meta.status}`);
+  previous = await meta.json();
+  if (!previous || typeof previous !== 'object') previous = {};
+} catch (error) {
+  console.warn('Could not fetch Worker metadata:', error);
+}
+await updateStore(store => {
+  store.jobs = [...existing as JobPosting[], ...store.jobs.filter(job => !existingById.has(job.id))];
+});
+const result = await syncAllPortals();
+await enrichPendingJobs();
+const store = await readStore();
 const jobs = store.jobs.filter(job => !job.isSample).map(job => {
   const old = existingById.get(job.id);
   if (!old?.enrichedAt ||
@@ -27,15 +39,6 @@ const jobs = store.jobs.filter(job => !job.isSample).map(job => {
   updateStatus(merged);
   return merged;
 });
-let previous: { portalStatuses?: PortalStatus[]; trending?: TrendingItem[] } = {};
-try {
-  const meta = await fetch(new URL('/api/meta', endpoint), { signal: AbortSignal.timeout(10000) });
-  if (!meta.ok) throw new Error(`HTTP ${meta.status}`);
-  previous = await meta.json();
-  if (!previous || typeof previous !== 'object') previous = {};
-} catch (error) {
-  console.warn('Could not fetch Worker metadata:', error);
-}
 const oldStatuses = Array.isArray(previous.portalStatuses) ? previous.portalStatuses : [];
 const portalStatuses = result.portals.map(status => {
   const old = oldStatuses.find(item => item?.id === status.id);
