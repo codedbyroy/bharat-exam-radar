@@ -515,9 +515,9 @@ it('prefers newer cross-URL source updates over older enriched candidates in eit
 it('preserves only concurrently changed fields during portal sync', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/concurrent-fields">Concurrent Fields Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
-  const saved = {jobs: [{...base, dateModified: 'same', enrichedAt: '2026-12-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 5, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const saved = {jobs: [{...base, dateModified: 'old', enrichedAt: '2026-12-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 5, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
   const latest = {...saved, jobs: saved.jobs.map(job => ({...job}))};
-  const fresh = {...base, lastDate: '2099-02-01', vacancies: 20, dateModified: 'same'};
+  const fresh = {...base, lastDate: '2099-02-01', vacancies: 20, dateModified: 'changed'};
   const read = vi.spyOn(store, 'readStore').mockResolvedValue({...saved, portalCache: {upsc: [fresh]}});
   let calls = 0;
   const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => {
@@ -527,7 +527,7 @@ it('preserves only concurrently changed fields during portal sync', async () => 
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   try {
     const result = await syncAllPortals();
-    expect(result.jobs.find(job => job.id === base.id)).toMatchObject({title: 'Concurrent title', summary: 'Concurrent detail', enrichedAt: expect.any(String), lastDate: '2099-01-01', vacancies: 5, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]});
+    expect(result.jobs.find(job => job.id === base.id)).toMatchObject({title: 'Concurrent title', summary: 'Concurrent detail', enrichedAt: latest.jobs[0].enrichedAt, lastDate: fresh.lastDate, vacancies: 20, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]});
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
