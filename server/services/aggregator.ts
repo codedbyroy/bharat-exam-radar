@@ -231,7 +231,8 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     if (!old) return job;
     const merged = {...job, id: old.id};
     const newerEnrichment = Boolean(old.enrichedAt && ((syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt) || (Boolean(job.dateModified) && job.dateModified === old.dateModified && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0))));
-    if (newerEnrichment || (old.dateModified ?? '') === (job.dateModified ?? '') || !job.dateModified) {
+    const freshEnrichmentIsNewer = Date.parse(job.enrichedAt ?? '') > Date.parse(old.enrichedAt ?? '');
+    if (!freshEnrichmentIsNewer && (newerEnrichment || (old.dateModified ?? '') === (job.dateModified ?? '') || !job.dateModified)) {
       if (old.enrichedAt) {
         if (old.organization?.trim()) merged.organization = old.organization;
         if (old.postedAt?.trim()) merged.postedAt = old.postedAt;
@@ -243,7 +244,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (old.enrichedAt || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
       if (!job.dateModified && old.enrichedAt && !newerEnrichment) {
-        const stageOneKeys = ['lastDate', 'vacancies', 'qualification', 'advtNo', 'postedAt', 'title', 'organization'] as const;
+        const stageOneKeys = ['lastDate', 'vacancies', 'qualification', 'advtNo', 'title', 'organization'] as const;
         const populated = (value: unknown) => Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : typeof value === 'number' && value > 0;
         const changed = stageOneKeys.some(key => populated(job[key]) && JSON.stringify(job[key]) !== JSON.stringify(old[key]));
         const stale = Date.now() - Date.parse(old.enrichedAt) > 86_400_000;
@@ -251,6 +252,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
           for (const key of stageOneKeys) {
             if (populated(job[key])) Object.assign(merged, { [key]: job[key] });
           }
+          if (populated(job.postedAt)) merged.postedAt = job.postedAt;
           merged.enrichedAt = undefined;
         }
       }
