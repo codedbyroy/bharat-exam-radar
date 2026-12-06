@@ -564,7 +564,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       if (/selection process|how.*select|mode of selection/i.test(label) && !/view appendix/i.test(value)) enriched.selectionProcess = value.split(/\s*(?:,|;|→)\s*/).filter(Boolean);
       const date = /last|closing|end|deadline/i.test(label) ? extractDeadlineFromCell(value) : parseDate(value);
       if (/important dates/i.test(context) && !/advertisement|panel year|vacanc|salary/i.test(label) && date) dateRows.push({label, date});
-      if ((/vacancy details/i.test(context) || /total vacanc/i.test(label)) && /^\s*[\d,]+\s*$/.test(value) && !/date|fee|category.wise vacancy details|page|advertisement|panel year|salary/i.test(label)) vacancyRows.push(pair);
+      if ((/vacancy details/i.test(context) || /total vacanc/i.test(label)) && /^\s*[\d,]+\s*$/.test(value) && !/date|fee|category.wise vacancy details|page|advertisement|panel year|salary/i.test(label) && !salaryLabel.test(label)) vacancyRows.push(pair);
       if (/application fee/i.test(context) && /\d|nil|free|exempt/i.test(value) && !/^\s*\d+\s*[-–]\s*\d+\s*$/.test(value) && !salaryLabel.test(label) && !/date|advertisement|advt|panel year|total vacanc|ctc|allowance|page/i.test(label)) feeRows.push(pair);
     };
     const sectionKeywords = /important dates|vacancy details|application fee|selection process|how.*select|mode of selection|age limit|qualification|important links/i;
@@ -603,7 +603,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
             const explicitRowContext = inferRowContext(rowLabel) || (/selection process|vacancy details/i.test(rowLabel) ? rowLabel : '');
             $(cell).find('ul li, ol li').each((_, li) => {
               const item = text(li);
-              if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${rowLabel} ${cellHeading}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
+              if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${rowLabel} ${effectiveCellHeading || section}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
               const [label, ...value] = item.split(/\s*:\s*/);
               if (value.length && value.join(': ').trim()) {
                 const itemValue = value.join(': ');
