@@ -59,10 +59,10 @@ it('includes national jobs and filters multiple categories', () => {
 });
 
 it('hides closed and expired statuses while retaining result and admit card', () => {
-  const statuses = ['closed', 'expired', 'result', 'admit_card'] as const;
+  const statuses = ['closed', 'expired', 'result', 'admit_card', 'answer_key'] as const;
   const entries = statuses.map(status => ({...base, id: status, status: status as JobPosting['status'], lastDate: '2000-01-01'}));
-  expect(filterJobs(entries, {hideExpired: true}).map(job => job.id).sort()).toEqual(['admit_card', 'result']);
-  expect(filterJobs(entries.map(job => ({...job, lastDate: ''})), {hideExpired: true}).map(job => job.id).sort()).toEqual(['admit_card', 'result']);
+  expect(filterJobs(entries, {hideExpired: true}).map(job => job.id).sort()).toEqual(['admit_card', 'answer_key', 'result']);
+  expect(filterJobs(entries.map(job => ({...job, lastDate: ''})), {hideExpired: true}).map(job => job.id).sort()).toEqual(['admit_card', 'answer_key', 'result']);
 });
 
 it('matches both levels for all, case-insensitively', () => {
