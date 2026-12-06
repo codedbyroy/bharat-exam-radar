@@ -15,6 +15,17 @@ vi.mock('express', () => {
 vi.mock('../services/store.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../services/store.js')>()), readStore: async () => structuredClone(state), updateStore: vi.fn(async (update: (store: typeof state) => void) => { update(state); return state }) }))
 import '../index.js'
 
+it('prefers newer source revisions or enrichment timestamps among enriched duplicates', async () => {
+ const { normalizeJobs } = await import('../services/store.js')
+ const old = {id:'same', title:'old', enrichedAt:'2026-01-01', dateModified:'2026-01-01'}
+ const revised = {...old, title:'revised', enrichedAt:'2025-01-01', dateModified:'2026-02-01'}
+ expect(normalizeJobs([old, revised] as any)[0].title).toBe('revised')
+ expect(normalizeJobs([revised, old] as any)[0].title).toBe('revised')
+ const enriched = {...old, title:'enriched', enrichedAt:'2026-03-01', dateModified:undefined}
+ expect(normalizeJobs([old, enriched] as any)[0].title).toBe('enriched')
+ expect(normalizeJobs([enriched, old] as any)[0].title).toBe('enriched')
+})
+
 it('returns no seed records from empty store endpoints', async () => {
  const json = vi.fn()
  const status = vi.fn(() => ({ json }))
