@@ -241,6 +241,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (newerEnrichment || (key === 'summary' && old.enrichedAt) || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
     }
+    updateStatus(merged);
     return merged;
   }));
   const currentUrls = new Set(jobs.map(job => job.sourceUrl));
@@ -350,6 +351,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     if (!response.ok) return job;
     const $ = cheerio.load(await response.text());
     const enriched: JobPosting = { ...job, applyUrl: job.applyUrl === job.sourceUrl ? '' : job.applyUrl, notificationUrl: job.notificationUrl === job.sourceUrl ? '' : job.notificationUrl };
+    let hadDeterministicSummary = false;
     const jobStructured: string[] = [];
     $('script[type="application/ld+json"]').each((_, el) => {
       try {
@@ -363,7 +365,10 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
             if (typeof item.validThrough === 'string' && !enriched.lastDate && parseDate(item.validThrough)) enriched.lastDate = parseDate(item.validThrough);
             if (item.datePublished && !isNaN(Date.parse(item.datePublished))) enriched.postedAt = new Date(item.datePublished).toISOString();
             const summary = item.description ?? item.summary;
-            if (typeof summary === 'string') enriched.summary = cheerio.load(summary).text().trim();
+            if (typeof summary === 'string' && cheerio.load(summary).text().trim()) {
+              enriched.summary = cheerio.load(summary).text().trim();
+              hadDeterministicSummary = true;
+            }
             const org = typeof item.hiringOrganization === 'string' ? item.hiringOrganization : item.hiringOrganization?.name;
             if (typeof org === 'string' && org.trim()) enriched.organization = org.trim();
           }
@@ -465,7 +470,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         } catch { /* Ignore invalid links. */ }
     });
     let extractionCompleted = true;
-    if (!enriched.summary || !enriched.lastDate || !enriched.qualification.length || (!enriched.applyUrl && !enriched.notificationUrl)) {
+    if (!hadDeterministicSummary || !enriched.lastDate || !enriched.qualification.length || (!enriched.applyUrl && !enriched.notificationUrl)) {
       const externalLinks = $('a[href]').toArray().flatMap(el => { try { const u = new URL($(el).attr('href')!, url); return /^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com|whatsapp\.com|t\.me)$/i.test(u.hostname) ? [`${text(el)}: ${u.href}`] : []; } catch { return []; } }).slice(0,20).join(' ');
       const sections = $('table').toArray().filter(el => /overview|important dates|vacancy|eligibility|age limit|application fee|selection process/i.test(text(el))).map(el => text(el)).join(' ');
       const paragraphs = $('article p, main p').not('table p').toArray().filter(el => /eligib|qualif|age|last date|closing date|deadline|vacanc|posts?|overview|recruitment|application/i.test(`${text(el)} ${text($(el).prevAll('h1, h2, h3, h4').first())}`)).map(el => text(el)).join(' ');
@@ -473,7 +478,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined}, signal);
       extractionCompleted = extracted !== null;
       if (extracted?.isNewJob) {
-        enriched.summary ||= extracted.summary;
+        if (extracted.summary.trim()) enriched.summary = extracted.summary;
         enriched.lastDate ||= extracted.lastDate;
         if (!enriched.qualification.length) enriched.qualification = extracted.qualification;
         enriched.minAge ||= extracted.minAge;

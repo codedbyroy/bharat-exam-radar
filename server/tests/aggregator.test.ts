@@ -305,6 +305,29 @@ it('preserves fresh populated fields when newer enrichment is empty', () => {
   expect(mergeSyncedJobs([old], [fresh])[0]).toMatchObject({lastDate: fresh.lastDate, vacancies: 12, qualification: ['Graduate'], summary: 'Enriched'});
 });
 
+it('recomputes status after restoring an enriched deadline', () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
+  try {
+    const [base] = parseHtmlToJobs('<a href="https://example.com/status">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+    const fresh = {...base, lastDate: '', status: 'unverified' as const};
+    for (const [lastDate, status] of [['2026-12-10', 'closing_soon'], ['2026-12-25', 'active']] as const) {
+      expect(mergeSyncedJobs([{...base, enrichedAt: '2026-12-01', lastDate}], [fresh])[0]).toMatchObject({lastDate, status});
+    }
+  } finally { vi.useRealTimers(); }
+});
+
+it('replaces stage-one placeholder summaries with bridge summaries', async () => {
+  const bridge = await import('../services/llmBridge.js');
+  const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValue({isNewJob: true, title: '', organization: '', level: 'national', state: '', category: 'SSC', summary: 'Detailed recruitment summary', lastDate: '', qualification: [], minAge: 0, maxAge: 0, vacancies: 0, importantDates: [], vacancyBreakdown: [], fees: [], selectionProcess: []});
+  const [job] = parseHtmlToJobs('<a href="/articles/summary">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<article>Recruitment details</article>')));
+  try {
+    expect(job.summary).toBeTruthy();
+    expect((await enrichJobDetail(job)).summary).toBe('Detailed recruitment summary');
+  } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
+});
+
 it('uses the Indian calendar date when computing deadline status', () => {
   vi.useFakeTimers();
   try {
