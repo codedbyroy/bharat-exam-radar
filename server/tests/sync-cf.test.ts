@@ -38,7 +38,7 @@ it('uploads without replacing trending when metadata is unavailable', async () =
   expect(JSON.parse(fetchMock.mock.calls[2][1].body)).not.toHaveProperty('trending');
 });
 
- it('preserves enrichment only for unchanged unenriched jobs', async () => {
+ it('fills missing enrichment for unchanged jobs without overwriting fresh fields', async () => {
   vi.stubEnv('WORKER_URL', 'https://worker.example');
   vi.stubEnv('SYNC_SECRET', 'secret');
   const raw = { id: 'one', stageOneHash: 'same', dateModified: '2026-01-01', summary: '', qualification: [], lastDate: '' };
@@ -51,6 +51,7 @@ it('uploads without replacing trending when metadata is unavailable', async () =
   expect(jobs[0]).toMatchObject(old);
   expect(jobs[1].summary).toBe('');
   expect(jobs[2].summary).toBe('new');
+  expect(jobs[2]).toMatchObject({ enrichedAt: 'new', qualification: ['Graduate'], lastDate: '2099-01-01', officialSiteUrl: 'https://official.example', fees: old.fees });
   expect(jobs[3].summary).toBe('');
 });
 
