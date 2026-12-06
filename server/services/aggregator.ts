@@ -1,3 +1,4 @@
+import { deduplicateDates, parseFallbackDate } from './dateUtils.js';
 import { createHash } from 'node:crypto';
 import * as cheerio from 'cheerio';
 import { readStore, updateStore } from './store.js';
@@ -66,7 +67,7 @@ const datePattern = /\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}[/-]\d{4}|\d{1
 
 function parseDate(value: string): string {
   const match = value.match(datePattern)?.[0];
-  if (!match) return '';
+  if (!match) return parseFallbackDate(value);
   let year: number, month: number, dayOfMonth: number;
   const numeric = match.match(/^(\d{1,4})[/-](\d{1,2})[/-](\d{1,4})$/);
   if (numeric) {
@@ -89,7 +90,7 @@ function extractDeadlineFromCell(raw: string): string {
   const matches = [...raw.matchAll(new RegExp(datePattern.source, 'gi'))]
     .map(match => ({ date: parseDate(match[0]), index: match.index, text: match[0] }))
     .filter(match => match.date);
-  if (matches.length <= 1) return matches[0]?.date || '';
+  if (matches.length <= 1) return matches[0]?.date || parseFallbackDate(raw);
   const revised = matches.filter(match => {
     const prefix = raw.slice(0, match.index);
     return /\b(?:extended|revised|postponed|reopened)\s+(?:to|till|until|upto|up\s+to)\s*[:(-]?\s*$/i.test(prefix)
@@ -767,7 +768,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       });
     });
     if (dateRows.length) {
-      enriched.importantDates = dateRows;
+      enriched.importantDates = deduplicateDates(dateRows);
       enriched.lastDate = dateRows.find(row => !/\b(?:exam(?:ination)?|admit\s*card|result|fee|correction|objection)\b/i.test(row.label) && /last|closing|end|deadline|due/i.test(row.label))?.date || enriched.lastDate;
       enriched.startDate = dateRows.find(row => /start|begin|opening/i.test(row.label))?.date || enriched.startDate;
     }
