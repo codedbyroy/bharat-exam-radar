@@ -473,19 +473,54 @@ it('selects the highest-priority cross-URL update independent of input order', (
 it('preserves only concurrently changed fields during portal sync', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/concurrent-fields">Concurrent Fields Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
-  const saved = {jobs: [{...base, dateModified: 'same', enrichedAt: '2026-12-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 5}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const saved = {jobs: [{...base, dateModified: 'same', enrichedAt: '2026-12-01T00:00:00Z', lastDate: '2099-01-01', vacancies: 5, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
   const latest = {...saved, jobs: saved.jobs.map(job => ({...job}))};
   const fresh = {...base, lastDate: '2099-02-01', vacancies: 20, dateModified: 'same'};
   const read = vi.spyOn(store, 'readStore').mockResolvedValue({...saved, portalCache: {upsc: [fresh]}});
   let calls = 0;
   const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => {
-    if (++calls === 2) Object.assign(latest.jobs[0], {summary: 'Concurrent detail', enrichedAt: new Date().toISOString()});
+    if (++calls === 2) Object.assign(latest.jobs[0], {title: 'Concurrent title', summary: 'Concurrent detail', enrichedAt: new Date().toISOString()});
     fn(latest); return latest;
   });
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   try {
     const result = await syncAllPortals();
-    expect(result.jobs.find(job => job.id === base.id)).toMatchObject({summary: 'Concurrent detail', enrichedAt: expect.any(String), lastDate: fresh.lastDate, vacancies: 20});
+    expect(result.jobs.find(job => job.id === base.id)).toMatchObject({title: 'Concurrent title', summary: 'Concurrent detail', enrichedAt: expect.any(String), lastDate: '2099-01-01', vacancies: 5, applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]});
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('preserves saved enrichment when only the title changes concurrently', () => {
+  const [base] = parseHtmlToJobs('<a href="/saved">Saved Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const old = {...base, title: 'Edited title', dateModified: 'same', enrichedAt: '2026-12-01T00:00:00Z', summary: 'Saved summary', applyUrl: 'https://official.gov.in/apply', importantDates: [{label: 'Last Date', date: '2099-01-01'}]};
+  const fresh = {...base, dateModified: 'same', summary: 'Stage one'};
+  expect(mergeSyncedJobs([old], [fresh], 0, [], undefined, undefined, new Set([old.id]), new Map([[old.id, new Set(['title'])]]))[0])
+    .toMatchObject({title: old.title, summary: old.summary, applyUrl: old.applyUrl, importantDates: old.importantDates, enrichedAt: old.enrichedAt});
+});
+
+it.each([
+  [{title: 'Edited title'}, '2099-03-01', 48],
+  [{lastDate: '2099-04-01'}, '2099-04-01', 48],
+  [{vacancies: 75}, '2099-03-01', 75],
+])('keeps Stage-2 facts unless concurrently edited: %o', async (edit, expectedDate, expectedVacancies) => {
+  const store = await import('../services/store.js');
+  const [base] = parseHtmlToJobs('<a href="/articles/concurrent-stage-two">Stage Two Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const stageOne = {...base, lastDate: '2099-02-01', vacancies: 20};
+  const saved = {jobs: [stageOne], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const latest = {...saved, jobs: saved.jobs.map(job => ({...job}))};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue({...saved, portalCache: {upsc: [stageOne]}});
+  let calls = 0;
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => {
+    if (++calls === 2) Object.assign(latest.jobs[0], edit);
+    fn(latest); return latest;
+  });
+  const page = `<script type="application/ld+json">{"@type":"JobPosting","description":"Apply today"}</script><p>Qualification: 12th, Diploma</p><a href="https://official.gov.in/apply">Apply Online</a><table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01-03-2099</td></tr></table><table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>48</td></tr></table>`;
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input) === base.sourceUrl) return new Response(page);
+    throw new Error('offline');
+  }));
+  try {
+    const result = await syncAllPortals();
+    expect(result.jobs.find(job => job.id === base.id)).toMatchObject({...edit, lastDate: expectedDate, vacancies: expectedVacancies, enrichedAt: expect.any(String)});
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
