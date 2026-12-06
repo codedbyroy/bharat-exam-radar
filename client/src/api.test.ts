@@ -23,9 +23,9 @@ it.each([404, 405, 501])('persists defaults for unsupported endpoints (%s)', asy
   const fetchMock = vi.fn().mockResolvedValue({ ok: false, status, statusText: 'Unsupported' })
   vi.stubGlobal('fetch', fetchMock)
   expect(await api.bookmarks()).toEqual([])
-  expect(await api.profile()).toEqual(emptyProfile)
+  expect(await api.profile()).toBeNull()
   expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual([])
-  expect(JSON.parse(values.get('bharat-exam-radar:profile')!)).toEqual(emptyProfile)
+  expect(JSON.parse(values.get('bharat-exam-radar:profile')!)).toBeNull()
   await api.bookmarks(); await api.profile()
   expect(fetchMock).toHaveBeenCalledTimes(2)
 })
@@ -40,7 +40,7 @@ it.each(['network', 'server', 'timeout'])('retries both migrations after %s fail
   })
   vi.stubGlobal('fetch', fetchMock)
   expect(await api.bookmarks()).toEqual([])
-  expect(await api.profile()).toEqual(emptyProfile)
+  expect(await api.profile()).toBeNull()
   expect(values.size).toBe(0)
   expect(await api.bookmarks()).toEqual(['job-1'])
   expect(await api.profile()).toMatchObject({ homeState: 'Bihar' })
@@ -51,10 +51,36 @@ it.each([{ status: 200, headers: new Headers({ 'content-type': 'text/html; chars
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, ...response })
   vi.stubGlobal('fetch', fetchMock)
   expect(await api.bookmarks()).toEqual([])
-  expect(await api.profile()).toEqual(emptyProfile)
+  expect(await api.profile()).toBeNull()
   expect(values.size).toBe(2)
-  await api.bookmarks(); await api.profile()
+  await api.bookmarks(); expect(await api.profile()).toBeNull()
   expect(fetchMock).toHaveBeenCalledTimes(2)
+})
+
+it('bypasses the HTTP cache for repeated listings requests', async () => {
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => [] })
+  vi.stubGlobal('fetch', fetchMock)
+  await api.jobs({ categories: ['SSC'] }); await api.jobs({ categories: ['SSC'] })
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  for (const [url, options] of fetchMock.mock.calls) {
+    expect(url).toBe('/api/jobs?category=SSC')
+    expect(options.cache).toBe('no-store')
+  }
+})
+
+it.each([null, emptyProfile, { ...emptyProfile, name: '' }])('returns null for empty locally saved profiles', async profile => {
+  values.set('bharat-exam-radar:profile', JSON.stringify(profile))
+  expect(await api.profile()).toBeNull()
+})
+
+it('preserves a profile with only a name', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ name: 'Aspirant', homeState: '', preferredCenters: [], targetCategories: [] }) }))
+  expect(await api.profile()).toMatchObject({ name: 'Aspirant' })
+})
+
+it('returns null for a null server profile', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => null }))
+  expect(await api.profile()).toBeNull()
 })
 
 it('persists valid empty JSON responses', async () => {
