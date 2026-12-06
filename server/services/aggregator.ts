@@ -450,6 +450,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         }
       }
     }
+    if (!merged.enrichedAt && old.enrichAttemptedAt && !merged.enrichAttemptedAt) merged.enrichAttemptedAt = old.enrichAttemptedAt;
     if (job.level === 'national' || job.state === 'All India' || nationalPattern.test(`${job.organization} ${job.title}`)) { merged.level = 'national'; merged.state = 'All India'; merged.examCenters = examCentersForState('All India'); }
     updateStatus(merged);
     return merged;
@@ -623,7 +624,7 @@ export function enrichPendingJobs(options: { maxJobs?: number; maxDurationMs?: n
     const store = await readStore();
     const now = Date.now();
     const needsDetails = (job: JobPosting) => !job.lastDate || !job.qualification.length || (!job.applyUrl && !job.notificationUrl);
-    const candidates = store.jobs.filter(job => !job.enrichedAt && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= now).sort((a, b) => Number(needsDetails(b)) - Number(needsDetails(a)));
+    const candidates = store.jobs.filter(job => !job.enrichedAt && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= now).sort((a, b) => (a.enrichAttemptedAt ? Date.parse(a.enrichAttemptedAt) : 0) - (b.enrichAttemptedAt ? Date.parse(b.enrichAttemptedAt) : 0) || Number(needsDetails(b)) - Number(needsDetails(a)));
     for (let i = 0; i < candidates.length && backgroundEnrichRemaining > 0 && Date.now() < deadline;) {
       if (i) await new Promise(resolve => setTimeout(resolve, 350));
       if (Date.now() >= deadline || controller.signal.aborted) break;
@@ -636,6 +637,7 @@ export function enrichPendingJobs(options: { maxJobs?: number; maxDurationMs?: n
         for (let j = 0; j < batch.length; j++) {
           const index = current.jobs.findIndex(job => job.id === batch[j].id);
           if (index >= 0 && JSON.stringify(current.jobs[index]) === JSON.stringify(batch[j])) current.jobs[index] = enriched[j];
+          if (index >= 0 && !enriched[j].enrichedAt && !controller.signal.aborted && !current.jobs[index].enrichedAt) current.jobs[index].enrichAttemptedAt = new Date().toISOString();
           if (enriched[j].enrichedAt) enrichmentRetryAt.delete(batch[j].id);
           else enrichmentRetryAt.set(batch[j].id, Date.now() + enrichmentCooldown);
         }
