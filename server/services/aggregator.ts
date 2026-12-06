@@ -131,6 +131,8 @@ export function updateStatus(job: JobPosting): void {
   if (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key') return;
   if (/\bsyllabus\b/i.test(job.title)) { job.status = 'unverified'; return; }
   const days = daysLeft(job.lastDate);
+  if (days !== undefined && days < 0) { job.status = 'unverified'; return; }
+  if (job.startDate && job.startDate.slice(0, 10) > new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())) { job.status = 'upcoming'; return; }
   if (days !== undefined) job.status = days < 0 ? 'unverified' : days <= 7 ? 'closing_soon' : 'active';
 }
 

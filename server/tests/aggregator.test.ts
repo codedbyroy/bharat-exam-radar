@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanTitle, deduplicateJobs, enrichJobDetail, enrichPendingJobs, getInitialPortalStatuses, getTrendingItems, mergeSyncedJobs, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
+import { updateStatus, cleanTitle, deduplicateJobs, enrichJobDetail, enrichPendingJobs, getInitialPortalStatuses, getTrendingItems, mergeSyncedJobs, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
 import * as store from '../services/store.js';
 
 let readStoreSpy: ReturnType<typeof vi.spyOn<typeof store, 'readStore'>>;
@@ -22,6 +22,17 @@ const html = `<ul><li><a href="/jobs/bpsc">BPSC Bihar Teacher Recruitment 2025 -
 
 describe('portal aggregation', () => {
   afterEach(() => vi.unstubAllGlobals());
+  it('marks future applications upcoming even when the deadline is within seven days', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-15T12:00:00Z'));
+    try {
+      const [job] = parseHtmlToJobs('<a href="/job">SSC Recruitment 2026</a>', 'Sarkari Result', 'https://example.com');
+      job.startDate = '2026-06-17';
+      job.lastDate = '2026-06-20';
+      updateStatus(job);
+      expect(job.status).toBe('upcoming');
+    } finally { vi.useRealTimers(); }
+  });
   it('enriches all eligible jobs, prioritizing missing details', async () => {
     const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
     const complete = { ...base, id: 'background-complete', sourceUrl: 'https://www.freejobalert.com/articles/complete', lastDate: '2020-01-01', qualification: ['Graduate'], applyUrl: 'https://official.gov.in/apply' };
@@ -106,8 +117,9 @@ describe('portal aggregation', () => {
       salary: '10000', advtNo: 'ADV 1', applyMode: 'Online', dateModified: '2026-12-05', status: 'active' as const,
     };
     const enriched = { ...job, ...details };
-    expect(deduplicateJobs([job, enriched])[0]).toMatchObject(details);
-    expect(deduplicateJobs([enriched, job])[0]).toMatchObject(details);
+    const { status: _status, ...retainedDetails } = details;
+    expect(deduplicateJobs([job, enriched])[0]).toMatchObject(retainedDetails);
+    expect(deduplicateJobs([enriched, job])[0]).toMatchObject(retainedDetails);
   });
   it.each(['dateModified', 'stageOneHash'] as const)('uses revised source fields when %s changes', revision => {
     const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
