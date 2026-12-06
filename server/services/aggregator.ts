@@ -254,6 +254,8 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
       for (const key of keys) {
         const value = old[key];
         const fresh = job[key];
+        const changedFields = changedFieldsById?.get(old.id);
+        if (changedDuringSync?.has(old.id) && changedFields && (key === 'lastDate' || key === 'vacancies') && !changedFields.has(key) && fresh && (typeof fresh !== 'string' || fresh.trim())) continue;
         if (value && (typeof value !== 'string' || value.trim()) && (!Array.isArray(value) || value.length) && (old.enrichedAt || !fresh || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
       if (!job.dateModified && old.enrichedAt && !newerEnrichment) {
