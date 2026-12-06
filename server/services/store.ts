@@ -28,7 +28,7 @@ function mergeJobs(a:JobPosting,b:JobPosting):JobPosting {
  }
  return result;
 }
-export function normalizeJobs(jobs:JobPosting[]):JobPosting[] {
+function normalizeJobGroups(jobs:JobPosting[]) {
  const groups:{job:JobPosting;ids:Set<string>;urls:Set<string>}[]=[];
  for (const job of jobs) {
   if (leaked(job.title,job.sourceUrl)) continue;
@@ -38,9 +38,15 @@ export function normalizeJobs(jobs:JobPosting[]):JobPosting[] {
   const target=matches[0]; target.job=mergeJobs(target.job,job); if(id) target.ids.add(id); if(url) target.urls.add(url);
   for (const group of matches.slice(1)) { target.job=mergeJobs(target.job,group.job); group.ids.forEach(value=>target.ids.add(value)); group.urls.forEach(value=>target.urls.add(value)); groups.splice(groups.indexOf(group),1); }
  }
- return groups.map(group=>group.job);
+ return groups;
 }
-const normalize=(store:Store):Store=>({...store,jobs:normalizeJobs(store.jobs),trending:store.trending?.filter(item=>!leaked(item.title,item.url))});
+export function normalizeJobs(jobs:JobPosting[]):JobPosting[] { return normalizeJobGroups(jobs).map(group=>group.job); }
+const normalize=(store:Store):Store=>{
+ const groups=normalizeJobGroups(store.jobs);
+ const retainedIds=new Map<string,string>();
+ for (const group of groups) for (const id of group.ids) retainedIds.set(id,group.job.id);
+ return {...store,jobs:groups.map(group=>group.job),bookmarks:[...new Set(store.bookmarks.map(id=>retainedIds.get(id) ?? id))],trending:store.trending?.filter(item=>!leaked(item.title,item.url))};
+};
 async function readStoreAt(file:string):Promise<Store> { try { return normalize({...defaults(),...JSON.parse(await fs.readFile(file,'utf8'))}); } catch(e) { if((e as NodeJS.ErrnoException).code==='ENOENT') return normalize(defaults()); throw e; } }
 export async function readStore():Promise<Store> { return readStoreAt(storePath()); }
 let queue=Promise.resolve();

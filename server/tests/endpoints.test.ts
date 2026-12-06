@@ -158,14 +158,19 @@ it('collapses duplicate IDs and canonical URLs and removes leaked fixtures on re
   {id:'leak2',sourceUrl:'https://example.com/fixture',title:'Recruitment 2099'},
  ]
  try {
-  await fs.writeFile(file, JSON.stringify({jobs,trending:[{title:'Unique Trending Recruitment',url:'https://example.com'},{title:'Real',url:'https://example.com'}]}))
+  await fs.writeFile(file, JSON.stringify({jobs,bookmarks:['a','b','a','unrelated'],trending:[{title:'Unique Trending Recruitment',url:'https://example.com'},{title:'Real',url:'https://example.com'}]}))
+  expect(store.normalizeJobs(jobs as any)).toHaveLength(1)
   const read = await store.readStore()
   expect(read.jobs).toHaveLength(1)
   expect(read.jobs[0]).toMatchObject({id:'b',enrichedAt:'2026-01-01',lastDate:'2027-01-01',organization:'Real organization'})
+  expect(read.bookmarks).toEqual(['b','unrelated'])
   expect(read.trending).toEqual([{title:'Real',url:'https://example.com'}])
-  const updated = await store.updateStore(s => { s.jobs.push(...jobs as any) })
+  const updated = await store.updateStore(s => { s.jobs.push(...jobs as any); s.bookmarks.push('a','b') })
   expect(updated.jobs).toHaveLength(1)
-  expect(JSON.parse(await fs.readFile(file,'utf8')).jobs).toHaveLength(1)
+  expect(updated.bookmarks).toEqual(['b','unrelated'])
+  const persisted = JSON.parse(await fs.readFile(file,'utf8'))
+  expect(persisted.jobs).toHaveLength(1)
+  expect(persisted.bookmarks).toEqual(['b','unrelated'])
  } finally { await fs.rm(dir,{recursive:true,force:true}) }
 })
 
