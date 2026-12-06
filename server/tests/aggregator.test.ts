@@ -692,14 +692,16 @@ it('retains missing stored jobs and prunes only expired jobs', async () => {
     {...base, id: 'kept', lastDate: '2099-12-31'},
     {...base, id: 'expired', title: 'Expired Recruitment', sourceUrl: 'https://example.com/expired', lastDate: '2000-01-01'},
     {...base, id: 'bookmarked', title: 'Bookmarked Recruitment', sourceUrl: 'https://example.com/bookmarked', lastDate: '2000-01-01'},
+    {...base, id: 'local', title: 'Local Recruitment', sourceUrl: 'https://example.com/local', lastDate: '2000-01-01'},
+    {...base, id: 'answer', title: 'Answer Recruitment', sourceUrl: 'https://example.com/answer', lastDate: '2000-01-01', status: 'answer_key' as const},
     {...base, id: 'result', title: 'Result Recruitment', sourceUrl: 'https://example.com/result', lastDate: '2000-01-01', status: 'result' as const},
   ], bookmarks: ['kept', 'bookmarked'], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
   const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
   const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
   try {
-    const result = await syncAllPortals();
-    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result', 'bookmarked']));
+    const result = await syncAllPortals(['local']);
+    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result', 'bookmarked', 'local', 'answer']));
     expect(result.jobs.map(job => job.id)).not.toContain('expired');
     expect(saved.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['kept', 'result']));
     expect(saved.jobs.map(job => job.id)).not.toContain('expired');

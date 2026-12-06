@@ -18,6 +18,7 @@ export function getTrendingItems(): TrendingItem[] { return trendingItems; }
 const cache = new Map<string, JobPosting[]>();
 const enrichmentRetryAt = new Map<string, number>();
 const enrichmentCooldown = 5 * 60 * 1000;
+const syncProtectedIds = new Set<string>();
 let syncInFlight: Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> | undefined;
 
 export function isAggregatorHost(hostname: string): boolean {
@@ -125,7 +126,7 @@ function staleUndated(job: JobPosting): boolean {
 
 function expired(job: JobPosting): boolean {
   const days = daysLeft(job.lastDate);
-  return job.status !== 'result' && job.status !== 'admit_card' && days !== undefined && days < -30;
+  return job.status !== 'result' && job.status !== 'admit_card' && job.status !== 'answer_key' && days !== undefined && days < -30;
 }
 
 export function cleanTitle(value: string): string {
@@ -442,7 +443,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   const matchedIds = new Set(jobs.map(job => job.id));
   const preserve = (job: JobPosting) => bookmarks.includes(job.id) || changedDuringSync?.has(job.id) || (initialJobIds && !initialJobIds.has(job.id)) || (syncStartedAt > 0 && Date.parse(job.postedAt) >= syncStartedAt);
   const preserved = currentStoreJobs.filter(job => preserve(job) && !matchedIds.has(job.id));
-  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && (freshByUrl.has(canonicalSourceUrl(job.sourceUrl)) || freshJobs.some(fresh => jobKey(fresh) === jobKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || !job.lastDate || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' ? 45 : 14) * day))];
+  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && (freshByUrl.has(canonicalSourceUrl(job.sourceUrl)) || freshJobs.some(fresh => jobKey(fresh) === jobKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || !job.lastDate || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key' ? 45 : 14) * day))];
   const priority = (job: JobPosting) => [Date.parse(job.dateModified ?? '') || 0, Number(Boolean(job.enrichedAt)), Date.parse(job.postedAt) || 0];
   const rankedFresh = [...freshJobs].sort((a, b) => {
     const left = priority(a), right = priority(b);
@@ -464,9 +465,10 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   return [...unique, ...bookmarked.filter(job => !retainedIds.has(job.id) && retainedIds.add(job.id))];
 }
 
-export function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
+export function syncAllPortals(protectedBookmarkIds: (string | number)[] = []): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
+  for (const id of protectedBookmarkIds) syncProtectedIds.add(String(id));
   if (!syncInFlight) {
-    syncInFlight = runPortalSync().finally(() => { syncInFlight = undefined; });
+    syncInFlight = runPortalSync().finally(() => { syncInFlight = undefined; syncProtectedIds.clear(); });
   }
   return syncInFlight;
 }
@@ -528,7 +530,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
   await updateStore(store => { store.portalCache = { ...store.portalCache, ...Object.fromEntries(results.map((result,i) => [portals[i].id,result.jobs])) }; if (results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok') store.trending = trendingItems; });
   const okPortalNames = new Set(results.filter(result => result.status.status === 'ok').map(result => result.status.name));
   const freshUrls = new Set(results.filter(result => result.status.status === 'ok').flatMap(result => result.jobs.map(job => canonicalSourceUrl(job.sourceUrl))));
-  const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), syncStartedAt, saved.bookmarks, okPortalNames);
+  const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), syncStartedAt, [...saved.bookmarks, ...syncProtectedIds], okPortalNames);
   const retained = jobs;
   const now = Date.now();
   const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card' && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= now).sort((a,b) => (enrichmentRetryAt.get(a.id) ?? 0) - (enrichmentRetryAt.get(b.id) ?? 0) || Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
@@ -567,7 +569,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       const keys = new Set([...Object.keys(initial), ...Object.keys(job)]);
       changedFieldsById.set(job.id, new Set([...keys].filter(key => JSON.stringify(initial[key as keyof JobPosting]) !== JSON.stringify(job[key as keyof JobPosting]))));
     }
-    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks, okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => store.bookmarks.includes(job.id) || (!expired(job) && (!initialJobs.has(job.id) || changedDuringSync.has(job.id) || !okPortalNames.has(job.sourcePortal) || freshUrls.has(canonicalSourceUrl(job.sourceUrl)) || !staleUndated(job))));
+    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, [...store.bookmarks, ...syncProtectedIds], okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => (store.bookmarks.includes(job.id) || syncProtectedIds.has(job.id)) || (!expired(job) && (!initialJobs.has(job.id) || changedDuringSync.has(job.id) || !okPortalNames.has(job.sourcePortal) || freshUrls.has(canonicalSourceUrl(job.sourceUrl)) || !staleUndated(job))));
     for (const job of store.jobs) { const item = trending.find(t => t.url === job.sourceUrl); job.isTrending = !!item; job.trendingScore = item?.views; }
   });
   if (!process.env.VITEST) setTimeout(() => { void enrichPendingJobs().catch(error => console.error('Background enrichment failed:', error)); }, 0);
