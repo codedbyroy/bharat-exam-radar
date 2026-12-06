@@ -1,4 +1,4 @@
-import { enrichPendingJobs, syncAllPortals } from '../server/services/aggregator.js';
+import { enrichPendingJobs, syncAllPortals, updateStatus } from '../server/services/aggregator.js';
 import { readStore } from '../server/services/store.js';
 import type { JobPosting, PortalStatus, TrendingItem } from '../server/types.js';
 
@@ -22,6 +22,7 @@ const jobs = store.jobs.filter(job => !job.isSample).map(job => {
   const merged = { ...job };
   const keys = ['enrichedAt', 'summary', 'qualification', 'minAge', 'maxAge', 'startDate', 'lastDate', 'examDate', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode'] as const;
   for (const key of keys) if (old[key] !== undefined) Object.assign(merged, { [key]: old[key] });
+  updateStatus(merged);
   return merged;
 });
 let previous: { portalStatuses?: PortalStatus[]; trending?: TrendingItem[] } = {};
