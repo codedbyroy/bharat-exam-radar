@@ -237,7 +237,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       const titleHasVacancies = job.vacancies > 0;
       const vacancy = remaining.find(({ value, i }) => {
         if (/^[\d,]+\s*(?:posts?|vacancies)$/i.test(value)) return true;
-        if (/^20[23]\d$/.test(value)) {
+        if (/^(?:19|20)\d{2}$/.test(value)) {
           const siblings = table.find('tr').toArray().filter(other => other !== row && $(other).closest('table')[0] === table[0]).map(other => {
             const siblingCells = $(other).children('td').toArray();
             return { value: $(siblingCells[i]).text().replace(/\s+/g, ' ').trim(), title: $(siblingCells[titleIndex]).text() };
@@ -525,16 +525,21 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     const dateRows: {label:string; date:string}[] = [];
     const vacancyRows: {label:string; value:string}[] = [];
     const feeRows: {label:string; value:string}[] = [];
+    const inferRowContext = (label: string) => {
+      if (/^(?:last|closing|end|start|begin|opening|exam(?:ination)?|admit\s*card|result|advertisement|release|apply|application)\b.*\bdate\b|\bdate\b.*\b(?:exam|apply|start|close|end)\b|\b(?:last|closing|end|start|exam)\s*date\b/i.test(label)) return 'Important Dates';
+      if (!/pay|salary|stipend|emolument|ctc|allowance/i.test(label) && /^(?:application\s*)?fees?$|\b(?:gen(?:eral)?|ur|obc|ews|sc(?:\/st)?|st|pwbd?|ph|female|ex[- ]servicemen|all\s*categor(?:y|ies))\b|fee/i.test(label)) return 'Application Fee';
+      return '';
+    };
     const addPair = (pair: {label:string; value:string}, context: string) => {
       const {label, value} = pair;
       if (!value || /^(?:view appendix|page(?: no| number)?|contents?)\b/i.test(label) || /^(?:view appendix|page\s*\d)/i.test(value)) return;
       if (/^(?:advertisement|advt)\s*(?:no|number)/i.test(label)) enriched.advtNo = value;
-      if (/salary|pay scale/i.test(label)) enriched.salary = value;
+      if (/salary|\bpay\b/i.test(label)) enriched.salary = value;
       if (/apply mode|mode of application/i.test(label)) enriched.applyMode = value;
       if (/selection process|how.*select|mode of selection/i.test(label) && !/view appendix/i.test(value)) enriched.selectionProcess = value.split(/\s*(?:,|;|→)\s*/).filter(Boolean);
       if (/important dates/i.test(context) && !/advertisement|panel year|vacanc|salary/i.test(label) && parseDate(value)) dateRows.push({label, date: parseDate(value)});
       if ((/vacancy details/i.test(context) || /total vacanc/i.test(label)) && /^\s*[\d,]+\s*$/.test(value) && !/date|fee|category.wise vacancy details|page|advertisement|panel year|salary/i.test(label)) vacancyRows.push(pair);
-      if (/application fee/i.test(context) && /\d|nil|free|exempt/i.test(value) && !/^\s*\d+\s*[-–]\s*\d+\s*$/.test(value) && !/date|advertisement|advt|panel year|total vacanc|salary|page/i.test(label)) feeRows.push(pair);
+      if (/application fee/i.test(context) && /\d|nil|free|exempt/i.test(value) && !/^\s*\d+\s*[-–]\s*\d+\s*$/.test(value) && !/date|advertisement|advt|panel year|total vacanc|pay|salary|stipend|emolument|ctc|allowance|page/i.test(label)) feeRows.push(pair);
     };
     $('table').each((_, table) => {
       let section = text($(table).prevAll('h2, h3, h4, strong').first()) || text($(table).closest('figure').prevAll('h2, h3, h4, strong').first());
@@ -554,20 +559,22 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
           const nonListCells = $(row).children('th,td').toArray().filter(cell => !$(cell).find('ul li, ol li').length);
           const candidate = nonListCells.length === 1 ? text(nonListCells[0]) : '';
           const labelText = listCells.length === 1 && candidate && !/[:\d₹]/.test(candidate) ? candidate : '';
-          const remainingCells = labelText ? [] : nonListCells.map(text).filter(Boolean);
+          const associatedLabels = listCells.length > 1 ? listCells.toArray().map(cell => $(cell).prev('td,th')[0]).filter(cell => cell && !$(cell).find('ul li, ol li').length) : [];
+          const remainingCells = labelText ? [] : nonListCells.filter(cell => !associatedLabels.includes(cell)).map(text).filter(Boolean);
           const selectionItems: string[] = [];
           listCells.each((_, cell) => {
             const cellHeading = text($(cell).find('strong, b, h2, h3, h4').not('li, li *').first());
+            const rowLabel = labelText || (associatedLabels.includes($(cell).prev('td,th')[0]) ? text($(cell).prev('td,th')) : '');
             $(cell).find('ul li, ol li').each((_, li) => {
               const item = text(li);
-              if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${labelText} ${cellHeading}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
+              if (/\bselection\s*process\b|how.*select|mode of selection/i.test(`${rowLabel} ${cellHeading}`) && item && !/^(?:view appendix|page\s*\d|contents?)\b/i.test(item)) selectionItems.push(item);
               const [label, ...value] = item.split(/\s*:\s*/);
               if (value.length && value.join(': ').trim()) {
-                addPair({ label, value: value.join(': ') }, [cellHeading || section, labelText, /(?:rs\.?|₹)/i.test(value.join(': ')) ? 'Application Fee' : ''].filter(Boolean).join(' '));
+                addPair({ label, value: value.join(': ') }, [cellHeading || section, inferRowContext(rowLabel), inferRowContext(label)].filter(Boolean).join(' '));
                 extracted = true;
-              } else if (!value.length && labelText && item) {
+              } else if (!value.length && rowLabel && item) {
                 const context = cellHeading || section;
-                addPair({ label: labelText, value: item }, `${context} ${/^(?:last|closing|end) date/i.test(labelText) ? 'Important Dates' : labelText}`);
+                addPair({ label: rowLabel, value: item }, `${context} ${inferRowContext(rowLabel)}`);
                 extracted = true;
               }
             });
@@ -578,7 +585,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
               const parts = remainingCells[i].split(/\s*:\s*/);
               const label = parts.shift() || '';
               const value = parts.length ? parts.join(': ') : remainingCells[++i] || '';
-              const inferred = /(?:last|closing|end|start|exam)\s*date/i.test(label) ? 'Important Dates' : /fee/i.test(label) ? 'Application Fee' : '';
+              const inferred = inferRowContext(label);
               addPair({ label, value }, `${section} ${inferred}`);
             }
             return;
