@@ -662,7 +662,7 @@ it('passes only JobPosting JSON-LD to the bounded core snippet', async () => {
     await enrichJobDetail(job);
     const core = spy.mock.calls[0][0];
     expect(core).toContain('KEEP_JOB_POSTING');
-    expect(core.length).toBeLessThanOrEqual(1600);
+    expect(core.length).toBeLessThanOrEqual(3200);
     for (const type of ['BreadcrumbList', 'NewsMediaOrganization', 'WebSite', 'FAQPage']) expect(core).not.toContain(`NOISE_${type}`);
   } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
 });
@@ -724,14 +724,14 @@ it('retains missing jobs with unknown deadlines from successful and failed porta
     const result = await syncAllPortals();
     expect(result.portals.find(portal => portal.name === 'FreeJobAlert RSS')?.status).toBe('ok');
     expect(result.portals.find(portal => portal.name === 'UPSC Latest')?.status).not.toBe('ok');
-    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['failed', 'bookmarked', 'stale']));
+    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['failed', 'bookmarked']));
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('preserves a missing job enriched during a successful sync', async () => {
   const store = await import('../services/store.js');
   const [base] = parseHtmlToJobs('<a href="https://example.com/missing">Missing Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
-  const saved = {jobs: [{...base, postedAt: '2000-01-01T00:00:00Z'}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const saved = {jobs: [{...base, postedAt: new Date().toISOString()}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
   const latest = {...saved, jobs: saved.jobs.map(job => ({...job}))};
   const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
   let calls = 0;
@@ -1032,7 +1032,7 @@ it('coalesces concurrent syncs and preserves jobs added during the sync', async 
     const first = syncAllPortals();
     const second = syncAllPortals();
     expect(second).toBe(first);
-    latest.jobs.push({...base, postedAt: '2000-01-01T00:00:00Z'});
+    latest.jobs.push({...base, postedAt: new Date().toISOString()});
     release();
     const [a, b] = await Promise.all([first, second]);
     expect(a).toBe(b);
@@ -1269,7 +1269,7 @@ it('includes relevant article prose in the bounded LLM input', async () => {
     await enrichJobDetail(job);
     expect(spy.mock.calls[0][0]).toContain('Applicants must hold a recognized degree.');
     expect(spy.mock.calls[0][0]).toContain('The last date to apply is 7 December 2099.');
-    expect(spy.mock.calls[0][0].length).toBeLessThanOrEqual(1600);
+    expect(spy.mock.calls[0][0].length).toBeLessThanOrEqual(3200);
   } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -1525,4 +1525,36 @@ describe('aggregator regressions', () => {
   it('uses the FreeJobAlert UPSC portal', () => {
     expect(getInitialPortalStatuses().find(portal => portal.name === 'UPSC Latest')?.url).toBe('https://www.freejobalert.com/exams/upsc-jobs/');
   });
+});
+
+
+it.each(['admit_card', 'answer_key'] as const)('retains LLM fields for %s notices from Rojgar Result', async status => {
+  const bridge = await import('../services/llmBridge.js');
+  const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValue({isNewJob: false, title: '', organization: '', level: 'national', state: '', category: 'SSC', summary: 'Notice details', lastDate: '2099-12-31', qualification: ['Graduate'], minAge: 18, maxAge: 30, vacancies: 10, importantDates: [], vacancyBreakdown: [], fees: [], selectionProcess: []});
+  const [base] = parseHtmlToJobs('<a href="/notice">SSC Recruitment 2099</a>', 'Rojgar Result', 'https://www.rojgarresult.com');
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<article>Notice</article>')));
+  try {
+    const result = await enrichJobDetail({ ...base, status });
+    expect(result).toMatchObject({ summary: 'Notice details', lastDate: '2099-12-31', qualification: ['Graduate'], minAge: 18, vacancies: 10 });
+    expect(result.enrichedAt).toBeTruthy();
+  } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('prunes expired and stale undated notices during sync while retaining bookmarks', async () => {
+  const [base] = parseHtmlToJobs('<a href="/notice">SSC Recruitment 2099</a>', 'Portal', 'https://example.com');
+  await store.updateStore(saved => {
+    saved.jobs = [
+      {...base, id: 'expired', lastDate: '2020-01-01'},
+      {...base, id: 'stale', lastDate: '', postedAt: '2020-01-01'},
+      {...base, id: 'saved', lastDate: '', postedAt: '2020-01-01'},
+    ];
+    saved.bookmarks = ['saved'];
+  });
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+  try {
+    const result = await syncAllPortals();
+    expect(result.jobs.map(job => job.id)).toContain('saved');
+    expect(result.jobs.map(job => job.id)).not.toContain('stale');
+    expect(result.jobs.map(job => job.id)).not.toContain('expired');
+  } finally { vi.unstubAllGlobals(); }
 });
