@@ -7,6 +7,17 @@ const storage = { get length() { return values.size }, key: (index: number) => [
 beforeEach(() => { values.clear(); vi.stubGlobal('localStorage', storage) })
 afterEach(() => vi.unstubAllGlobals())
 
+it('allows 75 seconds for job detail enrichment', async () => {
+  const timeout = vi.spyOn(AbortSignal, 'timeout')
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: 'job-1' }) }))
+  try {
+    await api.jobDetail('job-1')
+    expect(timeout).toHaveBeenCalledWith(75000)
+  } finally {
+    timeout.mockRestore()
+  }
+})
+
 it('reads existing bookmarks when locks and IndexedDB are unavailable', async () => {
   vi.stubGlobal('navigator', {})
   vi.stubGlobal('indexedDB', undefined)
