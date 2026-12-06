@@ -6,6 +6,15 @@ interface Database { prepare(sql: string): Statement; batch(statements: Statemen
 interface Env { DB: Database; SYNC_SECRET?: string; ASSETS: { fetch(request: Request): Promise<Response> } }
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(data, { status, headers });
 const parse = <T>(row: { data: string }): T => JSON.parse(row.data) as T;
+const defaultPortalStatuses = (): PortalStatus[] => [
+ {id:'free-job-alert-rss',name:'FreeJobAlert RSS',url:'https://www.freejobalert.com/feed/'},
+ {id:'free-job-alert',name:'FreeJobAlert',url:'https://www.freejobalert.com/latest-notifications/'},
+ ...['bihar','up','maharashtra','delhi','rajasthan','mp'].map(state => ({id:`free-job-alert-${state}`,name:`FreeJobAlert ${state.toUpperCase()}`,url:`https://www.freejobalert.com/${state}-government-jobs/`})),
+ {id:'free-job-alert-trending',name:'FreeJobAlert Trending',url:'https://user.freejobalert.com/assets/trending.json'},
+ {id:'upsc',name:'UPSC Latest',url:'https://www.freejobalert.com/exams/upsc-jobs/'},
+ {id:'sarkari-result',name:'Sarkari Result',url:'https://www.sarkariresult.com/latestjob.php'},
+ {id:'rojgar-result',name:'Rojgar Result',url:'https://www.rojgarresult.com/'},
+].map(portal => ({...portal, status:'cached', fetchedCount:0, lastSyncedAt:''}));
 
 export default {
  async fetch(request: Request, env: Env): Promise<Response> {
@@ -36,7 +45,7 @@ export default {
   if (request.method === 'GET' && path === '/api/meta') {
    const [jobRows, statusRows, trendingRow] = await Promise.all([env.DB.prepare('SELECT data FROM jobs').all<{data:string}>(), env.DB.prepare('SELECT data FROM portal_statuses').all<{data:string}>(), env.DB.prepare("SELECT value FROM meta WHERE key = 'trending'").first<{value:string}>()]);
    const jobs = jobRows.results.map(parse<JobPosting>), portalStatuses = statusRows.results.map(parse<PortalStatus>), facets = getFacets(jobs);
-   return json({ facets, states: Object.keys(facets.state).sort(), examCenters: Object.keys(facets.examCenter).sort(), portalStatuses, trending: trendingRow ? JSON.parse(trendingRow.value) : [], kpis: { activeJobs: jobs.filter(j => j.status === 'active' || j.status === 'closing_soon').length, closingThisWeek: jobs.filter(j => j.status === 'closing_soon').length, totalVacancies: jobs.reduce((sum, j) => sum + j.vacancies, 0), portalsLive: portalStatuses.filter(p => p.status === 'ok').length } });
+   return json({ facets, states: Object.keys(facets.state).sort(), examCenters: Object.keys(facets.examCenter).sort(), portalStatuses: portalStatuses.length ? portalStatuses : defaultPortalStatuses(), trending: trendingRow ? JSON.parse(trendingRow.value) : [], kpis: { activeJobs: jobs.filter(j => j.status === 'active' || j.status === 'closing_soon').length, closingThisWeek: jobs.filter(j => j.status === 'closing_soon').length, totalVacancies: jobs.reduce((sum, j) => sum + j.vacancies, 0), portalsLive: portalStatuses.filter(p => p.status === 'ok').length } });
   }
   if (request.method === 'POST' && path === '/api/sync') {
    if (!env.SYNC_SECRET || request.headers.get('Authorization') !== `Bearer ${env.SYNC_SECRET}`) return json({ error: 'Unauthorized' }, 401);

@@ -3,6 +3,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 afterEach(() => vi.useRealTimers());
 import worker from '../../worker/index';
+import { getInitialPortalStatuses } from '../services/aggregator.js';
+
+it.each([[[]], [[{ id: 'saved', status: 'ok' }]]])('returns default or stored portal statuses for meta', async statuses => {
+ const db = { prepare: (sql: string) => ({ all: async () => ({ results: sql.includes('portal_statuses') ? statuses.map(status => ({data: JSON.stringify(status)})) : [] }), first: async () => null }), batch: vi.fn() };
+ const response = await worker.fetch(new Request('https://example.com/api/meta'), { DB: db as never, ASSETS: { fetch: vi.fn() } });
+ const body = await response.json() as { portalStatuses: unknown[]; kpis: { portalsLive: number } };
+ expect(body.portalStatuses).toEqual(statuses.length ? statuses : getInitialPortalStatuses());
+ expect(body.kpis.portalsLive).toBe(statuses.length);
+});
 
 it('preserves failed portal metadata and empty trending, while accepting successful updates', async () => {
  const statements: { sql: string; values: unknown[] }[] = [];
