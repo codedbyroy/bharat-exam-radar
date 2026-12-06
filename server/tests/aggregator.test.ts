@@ -386,6 +386,24 @@ it('deduplicates a concurrently updated job against a matching fresh job', () =>
     .toMatchObject([{id: 'changed', summary: 'Concurrent update'}]);
 });
 
+it('filters expired preserved duplicates before choosing a fresh job', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const expired = {...base, id: 'expired', lastDate: '2000-01-01'};
+  const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/fresh', lastDate: '2099-01-01'};
+  expect(mergeSyncedJobs([expired], [fresh], 0, [], undefined, undefined, new Set(['expired'])))
+    .toMatchObject([{id: 'fresh'}]);
+});
+
+it('retains bookmarked IDs when matching jobs are deduplicated', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
+  const changed = {...base, id: 'changed'};
+  const bookmarked = {...base, id: 'bookmarked', sourceUrl: 'https://example.com/bookmarked'};
+  const alsoBookmarked = {...base, id: 'also-bookmarked', sourceUrl: 'https://example.com/also-bookmarked'};
+  const fresh = {...base, id: 'fresh', sourceUrl: 'https://example.com/fresh'};
+  const result = mergeSyncedJobs([changed, bookmarked, alsoBookmarked], [fresh], 0, ['bookmarked', 'also-bookmarked'], undefined, undefined, new Set(['changed']));
+  expect(result.map(job => job.id)).toEqual(['bookmarked', 'also-bookmarked']);
+});
+
 it('retains partial-feed jobs through 14 days or an open deadline', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
