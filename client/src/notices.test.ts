@@ -25,6 +25,8 @@ describe('notice presentation', () => {
   expect(render(badgeEligibilityMatches(eligible, 'Graduate', 35))).not.toContain('Eligibility match')
   expect(render(badgeEligibilityMatches(eligible, 'Graduate', ''))).not.toContain('Eligibility match')
   expect(render(badgeEligibilityMatches(eligible, '', 25))).not.toContain('Eligibility match')
+  expect(render(badgeEligibilityMatches({ ...eligible, qualification: [] }, 'Graduate', 25))).not.toContain('Eligibility match')
+  expect(render(badgeEligibilityMatches({ ...eligible, maxAge: 0 }, 'Graduate', 25))).not.toContain('Eligibility match')
   expect(badgeEligibilityMatches(job, 'Graduate', '')).toBe(false)
  })
  it('hides missing details and displays distinct link actions', () => {
