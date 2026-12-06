@@ -365,7 +365,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
         if (key !== 'enrichedAt' && (fresh == null || fresh === '' || (Array.isArray(fresh) && !fresh.length))) Object.assign(merged, { [key]: value });
       }
     }
-    const newerEnrichment = Boolean(old.enrichedAt && ((syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt) || (Boolean(job.dateModified) && job.dateModified === old.dateModified && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0))));
+    const newerEnrichment = Boolean((old.dateModified ?? '') === (job.dateModified ?? '') && (!job.stageOneHash || !old.stageOneHash || old.stageOneHash === job.stageOneHash) && old.enrichedAt && ((syncStartedAt > 0 && Date.parse(old.enrichedAt) >= syncStartedAt) || (Boolean(job.dateModified) && job.dateModified === old.dateModified && Date.parse(old.enrichedAt) > (Date.parse(job.enrichedAt ?? '') || 0))));
     const freshTime = Date.parse(job.enrichedAt ?? '');
     const oldTime = Date.parse(old.enrichedAt ?? '');
     const freshEnrichmentIsNewer = Number.isFinite(freshTime) && (!Number.isFinite(oldTime) || freshTime > oldTime);
@@ -775,7 +775,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       const extracted = await extractWithFreeLlmBridge(core, {title:job.title,url:job.sourceUrl,pdfUrl:enriched.notificationUrl || undefined}, signal);
       extractionCompleted = extracted !== null;
       if (extracted?.isNewJob) {
-        if (extracted.summary.trim()) enriched.summary = extracted.summary;
+        if (!hadDeterministicSummary && extracted.summary.trim()) enriched.summary = extracted.summary;
         enriched.lastDate ||= extracted.lastDate;
         if (!enriched.qualification.length) enriched.qualification = extracted.qualification;
         enriched.minAge ||= extracted.minAge;
