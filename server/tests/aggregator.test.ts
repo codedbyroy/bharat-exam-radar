@@ -323,6 +323,29 @@ it('retains missing stored jobs and prunes only expired jobs', async () => {
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
+it('prunes missing jobs from successful portals while retaining failed and bookmarked jobs', async () => {
+  const store = await import('../services/store.js');
+  const [base] = parseHtmlToJobs('<a href="https://example.com/stale">Stale Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
+  const saved = {jobs: [
+    {...base, id: 'stale'},
+    {...base, id: 'bookmarked', title: 'Bookmarked Recruitment 2099', sourceUrl: 'https://example.com/bookmarked'},
+    {...base, id: 'failed', title: 'Failed Portal Recruitment 2099', sourceUrl: 'https://example.com/failed', sourcePortal: 'UPSC Latest'},
+  ], bookmarks: ['bookmarked'], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => { fn(saved); return saved; });
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/feed/')) return new Response('<rss><channel><item><title>Fresh Recruitment 2099</title><link>https://example.com/fresh</link></item></channel></rss>');
+    throw new Error('offline');
+  }));
+  try {
+    const result = await syncAllPortals();
+    expect(result.portals.find(portal => portal.name === 'FreeJobAlert RSS')?.status).toBe('ok');
+    expect(result.portals.find(portal => portal.name === 'UPSC Latest')?.status).not.toBe('ok');
+    expect(result.jobs.map(job => job.id)).toEqual(expect.arrayContaining(['failed', 'bookmarked']));
+    expect(result.jobs.map(job => job.id)).not.toContain('stale');
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+});
+
 it('deduplicates retained jobs and preserves newer concurrent enrichment', () => {
   const [base] = parseHtmlToJobs('<a href="https://example.com/a">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
   const old = {...base, id: 'stable', dateModified: 'same', enrichedAt: '2026-12-06T12:00:00Z', vacancies: 42};

@@ -224,7 +224,7 @@ export function getInitialPortalStatuses(): PortalStatus[] {
   return portals.map(portal => ({ ...portal, status: 'cached', fetchedCount: 0, lastSyncedAt: '' }));
 }
 
-export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[], syncStartedAt = 0, bookmarks: string[] = []): JobPosting[] {
+export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[], syncStartedAt = 0, bookmarks: string[] = [], okPortalNames?: Set<string>): JobPosting[] {
   const previous = new Map(currentStoreJobs.map(job => [job.sourceUrl, job]));
   const jobs = deduplicateJobs(freshJobs.map(job => {
     const old = previous.get(job.sourceUrl);
@@ -261,7 +261,7 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     return merged;
   }));
   const currentUrls = new Set(jobs.map(job => job.sourceUrl));
-  const merged = deduplicateJobs([...jobs, ...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl))]);
+  const merged = deduplicateJobs([...jobs, ...currentStoreJobs.filter(job => !currentUrls.has(job.sourceUrl) && (bookmarks.includes(job.id) || !okPortalNames || !okPortalNames.has(job.sourcePortal)))]);
   const ids = new Set(merged.map(job => job.id));
   return [...merged, ...currentStoreJobs.filter(job => bookmarks.includes(job.id) && !ids.has(job.id))].map(job => { const updated = {...job}; updateStatus(updated); return updated; });
 }
@@ -320,7 +320,8 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
     } finally { clearTimeout(timeout); }
   }));
   await updateStore(store => { store.portalCache = { ...store.portalCache, ...Object.fromEntries(results.map((result,i) => [portals[i].id,result.jobs])) }; if (results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok') store.trending = trendingItems; });
-  const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), syncStartedAt, saved.bookmarks);
+  const okPortalNames = new Set(results.filter(result => result.status.status === 'ok').map(result => result.status.name));
+  const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), syncStartedAt, saved.bookmarks, okPortalNames);
   const retained = jobs.filter(job => saved.bookmarks.includes(job.id) || !expired(job));
   const now = Date.now();
   const candidates = retained.filter(job => !job.enrichedAt && job.status !== 'result' && job.status !== 'admit_card' && supportsEnrichment(job.sourceUrl) && (enrichmentRetryAt.get(job.id) ?? 0) <= now).sort((a,b) => (enrichmentRetryAt.get(a.id) ?? 0) - (enrichmentRetryAt.get(b.id) ?? 0) || Date.parse(b.postedAt) - Date.parse(a.postedAt)).slice(0,15);
@@ -351,7 +352,7 @@ export async function syncAllPortals(): Promise<{ jobs: JobPosting[]; portals: P
   const trending = results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
   trendingItems = trending;
   const updated = await updateStore(store => {
-    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks).filter(job => store.bookmarks.includes(job.id) || !expired(job));
+    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, store.bookmarks, okPortalNames).filter(job => store.bookmarks.includes(job.id) || !expired(job));
     for (const job of store.jobs) { const item = trending.find(t => t.url === job.sourceUrl); job.isTrending = !!item; job.trendingScore = item?.views; }
   });
   return { jobs: updated.jobs, portals: results.map(result => result.status), trending };
