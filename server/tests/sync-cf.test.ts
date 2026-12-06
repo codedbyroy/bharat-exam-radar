@@ -25,6 +25,7 @@ it('fetches Worker state and seeds jobs before syncing and enriching', async () 
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify([existing]))).mockResolvedValueOnce(new Response('{}')).mockResolvedValueOnce(new Response('ok'));
   vi.stubGlobal('fetch', fetchMock);
   await import('../../scripts/sync-cf.js');
+  expect(fetchMock.mock.calls[2][1].signal).toBeInstanceOf(AbortSignal);
   expect(seeded.jobs).toEqual([existing, local]);
   expect(fetchMock.mock.invocationCallOrder[1]).toBeLessThan(vi.mocked(updateStore).mock.invocationCallOrder.at(-1)!);
   expect(vi.mocked(updateStore).mock.invocationCallOrder.at(-1)!).toBeLessThan(vi.mocked(syncAllPortals).mock.invocationCallOrder.at(-1)!);

@@ -51,6 +51,7 @@ const trending = trendingFailed
   : result.trending;
 const response = await fetch(new URL('/api/sync', endpoint), {
   method: 'POST',
+  signal: AbortSignal.timeout(30000),
   headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
   body: JSON.stringify({ jobs, portalStatuses, trending }),
 });
