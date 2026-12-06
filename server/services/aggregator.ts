@@ -196,7 +196,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     const index = (pattern: RegExp, fallback: number) => { const found = headers.findIndex(header => pattern.test(header)); return found >= 0 ? found : fallback; };
     const boardIndex = index(/recruitment board|organization|department/i, offset);
     const titleIndex = index(/post name|job title/i, offset + 1);
-    const advtIndex = index(/advt|advertisement/i, headers.length ? -1 : offset + 3);
+    const advtIndex = index(/advt|advertisement/i, -1);
     const title = values[titleIndex] || anchor.text().trim();
     const markup = cheerio.load('<a></a>'); markup('a').attr('href',href).text(title.length < 12 ? `${values[boardIndex]} ${title} Recruitment` : title);
     const job = parseHtmlToJobs(markup.html(),portalName,baseUrl)[0];
@@ -205,22 +205,40 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     if (hasLeadingDate) job.postedAt = new Date(`${parseDate(values[0])}T00:00:00Z`).toISOString();
     job.organization = values[boardIndex] || job.organization;
     const classification = `${job.organization} ${title}`;
-    job.category = categories.find(([pattern]) => pattern.test(classification))?.[1] ?? 'State Govt';
+    job.category = categories.find(([pattern]) => pattern.test(classification))?.[1] ?? job.category;
     if (nationalPattern.test(classification)) { job.level = 'national'; job.state = 'All India'; }
     else { const state = states.find(([pattern]) => pattern.test(classification))?.[1]; if (state) { job.level = 'state'; job.state = state; } }
     job.shortName = job.organization;
-    const rest = values.slice(offset + 2).filter(value => !/^(?:get details|click here|view)$/i.test(value));
     const dateIndex = index(/last date|closing date/i, -1);
-    job.lastDate = (dateIndex >= 0 ? parseDate(values[dateIndex] || '') : rest.map(parseDate).find(Boolean)) || '';
     const qualificationIndex = index(/qualification|eligibility/i, -1);
-    const qualification = (qualificationIndex >= 0 ? values[qualificationIndex] : rest.find(value => qualificationsFromText(value).length > 0)) || '';
+    const vacancyIndex = index(/vacanc|(?:no\.?\s*of\s*)?posts/i, -1);
+    let qualification = '';
+    if (headers.length) {
+      job.lastDate = dateIndex >= 0 ? parseDate(values[dateIndex] || '') : '';
+      qualification = qualificationIndex >= 0 ? values[qualificationIndex] || '' : '';
+      const vacancy = vacancyIndex >= 0 ? values[vacancyIndex]?.match(/^[\d,]+/)?.[0] : undefined;
+      if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.replace(/,/g, ''));
+      const advt = values[advtIndex];
+      if (advt && !parseDate(advt) && !/^(?:get details|click here|view|apply(?: online)?|links?|[-–—])$/i.test(advt)) job.advtNo = advt;
+    } else {
+      const rest = values.map((value, i) => ({ value, i })).filter(({ value, i }) => i >= offset + 2 && value && !/^(?:get details|click here|view|apply(?: online)?|links?|[-–—])$/i.test(value));
+      const date = rest.find(({ value }) => parseDate(value));
+      job.lastDate = date ? parseDate(date.value) : '';
+      const qualifications = rest.filter(({ value }) => qualificationsFromText(value).length > 0);
+      qualification = qualifications.map(({ value }) => value).join(' ');
+      const remaining = rest.filter(cell => cell !== date && !qualifications.includes(cell));
+      const titleHasVacancies = job.vacancies > 0;
+      const vacancy = remaining.find(({ value }) => {
+        if (/^[\d,]+\s*(?:posts?|vacancies)$/i.test(value)) return true;
+        const number = Number(value.replace(/,/g, ''));
+        return !titleHasVacancies && /^[\d,]{1,6}$/.test(value) && !/^0/.test(value) && number <= 250000 && !(number >= 2020 && number <= 2035 && /^\d{4}$/.test(value));
+      });
+      if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.value.match(/[\d,]+/)![0].replace(/,/g, ''));
+      const advertisements = remaining.filter(cell => cell !== vacancy);
+      advertisements.sort((a, b) => Math.abs(a.i - (offset + 3)) - Math.abs(b.i - (offset + 3)));
+      if (advertisements[0]) job.advtNo = advertisements[0].value;
+    }
     job.qualification = qualificationsFromText(qualification);
-    const vacancyIndex = index(/vacanc|(?:no\.? of )?posts/i, -1);
-    const candidates = vacancyIndex >= 0 ? [values[vacancyIndex]] : values.filter((_, i) => i >= offset + 2 && i !== advtIndex);
-    const vacancy = candidates.find(value => value && /^(?:[\d,]+)(?:\s*(?:posts?|vacancies))?$/i.test(value) && !/^\d{8}$/.test(value) && Number(value.match(/[\d,]+/)?.[0].replace(/,/g, '')) <= 250000);
-    if (vacancy && !job.vacancies) job.vacancies = Number(vacancy.match(/[\d,]+/)![0].replace(/,/g, ''));
-    const advt = values[advtIndex];
-    if (advt && !parseDate(advt) && !/^(?:get details|click here|view|[-–—])$/i.test(advt)) job.advtNo = advt;
     const facts = [job.vacancies ? `${job.vacancies} vacancies` : '', qualification ? `qualification: ${qualification}` : ''].filter(Boolean);
     job.summary = `${job.organization} published ${job.title}.${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).length ? ` ${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).join('; ')}.` : ''}`;
     updateStatus(job); if (!expired(job)) jobs.push(job);
