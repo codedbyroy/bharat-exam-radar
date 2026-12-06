@@ -138,12 +138,12 @@ export function updateStatus(job: JobPosting): void {
 
 function staleUndated(job: JobPosting): boolean {
   const posted = Date.parse(job.postedAt);
-  return !['result', 'admit_card', 'answer_key'].includes(job.status) && !job.lastDate && Number.isFinite(posted) && posted < Date.now() - 45 * day;
+  return !['result', 'admit_card', 'answer_key', 'syllabus'].includes(job.status) && !job.lastDate && Number.isFinite(posted) && posted < Date.now() - 45 * day;
 }
 
 function expired(job: JobPosting): boolean {
   const days = daysLeft(job.lastDate);
-  return job.status !== 'result' && job.status !== 'admit_card' && job.status !== 'answer_key' && days !== undefined && days < -30;
+  return job.status !== 'result' && job.status !== 'admit_card' && job.status !== 'answer_key' && job.status !== 'syllabus' && days !== undefined && days < -30;
 }
 
 export function cleanTitle(value: string): string {
