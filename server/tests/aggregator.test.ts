@@ -789,6 +789,15 @@ it('retains bookmarked duplicate URLs across consecutive syncs and shared stored
   expect(shared.map(job => job.id).sort()).toEqual(bookmarks);
 });
 
+it('invalidates enrichment when stage-one facts change with the same dateModified', () => {
+  const [base] = parseHtmlToJobs('<a href="/base">Example Recruitment 2099</a>', 'Generic', 'https://example.com');
+  const source = {...base, dateModified: '2026-12-01', vacancies: 5};
+  const old = {...mergeSyncedJobs([], [source])[0], enrichedAt: new Date().toISOString(), summary: 'Detailed'};
+  const merged = mergeSyncedJobs([old], [{...source, vacancies: 10}])[0];
+  expect(merged.vacancies).toBe(10);
+  expect(merged.enrichedAt).toBeUndefined();
+});
+
 it('applies stage-one freshness rules to cross-URL bookmarks', () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T12:00:00Z'));
