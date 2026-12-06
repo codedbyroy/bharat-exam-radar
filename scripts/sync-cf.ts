@@ -14,8 +14,8 @@ let previous: { portalStatuses?: PortalStatus[]; trending?: TrendingItem[] } = {
 try {
   const meta = await fetch(new URL('/api/meta', endpoint), { signal: AbortSignal.timeout(10000) });
   if (!meta.ok) throw new Error(`HTTP ${meta.status}`);
-  previous = await meta.json();
-  if (!previous || typeof previous !== 'object') previous = {};
+  const metadata: unknown = await meta.json();
+  if (metadata && typeof metadata === 'object') previous = metadata as typeof previous;
 } catch (error) {
   console.warn('Could not fetch Worker metadata:', error);
 }
