@@ -346,6 +346,28 @@ it('prunes missing jobs from successful portals while retaining failed and bookm
   } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
+it('preserves a missing job enriched during a successful sync', async () => {
+  const store = await import('../services/store.js');
+  const [base] = parseHtmlToJobs('<a href="https://example.com/missing">Missing Recruitment 2099</a>', 'FreeJobAlert RSS', 'https://example.com');
+  const saved = {jobs: [{...base, postedAt: '2000-01-01T00:00:00Z'}], bookmarks: [], profile: {name: '', homeState: '', preferredCenters: [], targetCategories: []}, portalStatuses: []};
+  const latest = {...saved, jobs: saved.jobs.map(job => ({...job}))};
+  const read = vi.spyOn(store, 'readStore').mockResolvedValue(saved);
+  let calls = 0;
+  const update = vi.spyOn(store, 'updateStore').mockImplementation(async fn => {
+    if (++calls === 2) Object.assign(latest.jobs[0], {enrichedAt: '2001-01-01T00:00:00Z', summary: 'Concurrent detail'});
+    fn(latest); return latest;
+  });
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/feed/')) return new Response('<rss><channel><item><title>Fresh Recruitment 2099</title><link>https://example.com/fresh-missing</link></item></channel></rss>');
+    throw new Error('offline');
+  }));
+  try {
+    const result = await syncAllPortals();
+    expect(result.portals.find(portal => portal.name === 'FreeJobAlert RSS')?.status).toBe('ok');
+    expect(result.jobs.find(job => job.id === base.id)).toMatchObject({enrichedAt: '2001-01-01T00:00:00Z', summary: 'Concurrent detail'});
+  } finally { read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
+});
+
 it('deduplicates retained jobs and preserves newer concurrent enrichment', () => {
   const [base] = parseHtmlToJobs('<a href="https://example.com/a">Example Recruitment 2099</a>', 'UPSC Latest', 'https://example.com');
   const old = {...base, id: 'stable', dateModified: 'same', enrichedAt: '2026-12-06T12:00:00Z', vacancies: 42};
