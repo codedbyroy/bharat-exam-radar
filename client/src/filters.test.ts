@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs } from './App'
+import { istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -122,3 +122,11 @@ it('excludes result and admit card notices from closing soon', () => {
   const jobs = [{ id: 1, title: 'First' }, { id: '1', title: 'Duplicate' }, { id: '2', title: 'Second' }] as Job[]
   expect(uniqueJobs(jobs).filter(job => job.title !== 'Second').map(job => job.title)).toEqual(['First'])
  })
+
+it('rejects initial load results after a newer sync', () => {
+ const generation = { current: 0 }
+ const initial = generation.current
+ expect(isCurrentLoad(initial, generation.current)).toBe(true)
+ generation.current++
+ expect(isCurrentLoad(initial, generation.current)).toBe(false)
+})
