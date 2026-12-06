@@ -1,4 +1,3 @@
-import { formatStatus } from './components/format'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Menu, Radar, SlidersHorizontal, UserRound, X } from 'lucide-react'
