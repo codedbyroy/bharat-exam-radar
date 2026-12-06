@@ -252,7 +252,8 @@ it('parses five, six and seven cell tables with generic links', () => {
     ['01/01/2099','SSC','Clerk Recruitment 2099','12th','100','December 7, 2099','View'],
   ];
   for (const cells of rows) {
-    const html = `<table><tr>${cells.map((cell, i) => `<td>${i === cells.length - 1 ? `<a href="/articles/clerk">${cell}</a>` : cell}</td>`).join('')}</tr></table>`;
+    const headers = cells.length === 5 ? ["Recruitment Board", "Post Name", "Vacancies", "Last Date", "Links"] : cells.length === 6 ? ["Recruitment Board", "Post Name", "Qualification", "Vacancies", "Last Date", "Links"] : ["Post Date", "Recruitment Board", "Post Name", "Qualification", "Vacancies", "Last Date", "Links"];
+    const html = `<table><thead><tr>${headers.map(header => `<th>${header}</th>`).join('')}</tr></thead><tr>${cells.map((cell, i) => `<td>${i === cells.length - 1 ? `<a href="/articles/clerk">${cell}</a>` : cell}</td>`).join('')}</tr></table>`;
     expect(parseLatestTableRows(html)[0]).toMatchObject({organization:'SSC', title:'Clerk Recruitment 2099', vacancies:100, lastDate:'2099-12-07', summary:expect.stringContaining('100 vacancies')});
   }
 });
@@ -919,3 +920,42 @@ it('refreshes status of retained jobs missing from feeds', () => {
   expect(jobs[0].status).toBe('closing_soon')
  } finally { vi.useRealTimers() }
 })
+
+it('keeps advertisement numbers out of vacancy counts in real listing rows', () => {
+  for (const [board, title, advt, count] of [['RCF', 'Technician Trainee - 56 Posts', '15072026', 56], ['DLSA Panipat', 'General Counsellor - 2 Posts', '8535', 2]] as const) {
+    const row = `<table><thead><tr><th>Recruitment Board</th><th>Post Name</th><th>Qualification</th><th>Advt No</th><th>Last Date</th></tr></thead><tbody><tr><td>${board}</td><td><a href="/articles/test">${title}</a></td><td>Graduate</td><td>${advt}</td><td>31-12-2099</td></tr></tbody></table>`;
+    expect(parseLatestTableRows(row)[0]).toMatchObject({vacancies: count, advtNo: advt});
+    expect(parseLatestTableRows(row.replace(/<thead>.*?<\/thead>/, ''))[0]).toMatchObject({vacancies: count, advtNo: advt});
+  }
+});
+
+it.each([
+  ['RBI', 'Grade A Officer', 'Banking', 'national', 'All India'],
+  ['IBPS', 'Clerk', 'Banking', 'national', 'All India'],
+  ['IOCL', 'Apprentice', 'PSU', 'national', 'All India'],
+  ['CSIR CEERI', 'Technician', 'PSU', 'national', 'All India'],
+  ['IIIT Lucknow', 'Assistant', 'Teaching', 'national', 'All India'],
+  ['CURAJ', 'Assistant', 'Teaching', 'national', 'All India'],
+  ['UPTET', 'Teacher', 'Teaching', 'state', 'Uttar Pradesh'],
+  ['DM Khagaria', 'Assistant', 'State Govt', 'state', 'Bihar'],
+])('classifies board %s with its post', (board, title, category, level, state) => {
+  const row = `<table><tr><td>${board}</td><td><a href="/articles/job">${title} Recruitment 2099</a></td><td>Graduate</td><td>ADV 1</td><td>31-12-2099</td></tr></table>`;
+  expect(parseLatestTableRows(row)[0]).toMatchObject({organization: board, category, level, state});
+});
+
+it('extracts figure sections without TOC or metadata noise', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/fig">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = `<article><script type="application/ld+json">{"@type":"JobPosting","description":"Applications are open. Apply online. Check the vacancy details and read more."}</script>
+  <h2>Overview</h2><figure><table><tr><td>Advertisement Number</td><td>8535</td></tr><tr><td>Panel Year</td><td>2099</td></tr><tr><td>Application Fee</td><td>12-13</td></tr><tr><td>Category-wise Vacancy Details</td><td>1</td></tr></table></figure>
+  <h2>Application Fee</h2><figure><table><tr><td>General</td><td>Rs. 500</td></tr><tr><td>Salary</td><td>1000</td></tr></table></figure>
+  <h2>Vacancy Details</h2><figure><table><tr><td>Assistant</td><td>56</td></tr></table></figure>
+  <h2>Mode of Selection</h2><figure><table><tr><td><ul><li>Written exam</li><li>View Appendix 2</li></ul></td></tr></table></figure></article>`;
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
+  try {
+    const result = await enrichJobDetail(job);
+    expect(result.summary).toBe('Applications are open. Apply online.');
+    expect(result.fees).toEqual([{label:'General', value:'Rs. 500'}]);
+    expect(result.vacancyBreakdown).toEqual([{label:'Assistant', value:'56'}]);
+    expect(result.selectionProcess).toEqual(['Written exam']);
+  } finally { vi.unstubAllGlobals(); }
+});
