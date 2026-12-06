@@ -15,13 +15,16 @@ if (!Array.isArray(existing)) throw new Error('Worker jobs response is invalid')
 const existingById = new Map((existing as JobPosting[]).map(job => [job.id, job]));
 const jobs = store.jobs.filter(job => !job.isSample).map(job => {
   const old = existingById.get(job.id);
-  if (!old?.enrichedAt || job.enrichedAt ||
+  if (!old?.enrichedAt ||
       (old.dateModified ?? '') !== (job.dateModified ?? '') ||
       (old.stageOneHash && job.stageOneHash && old.stageOneHash !== job.stageOneHash) ||
       (!old.stageOneHash && !job.dateModified) || (!job.stageOneHash && !job.dateModified)) return job;
   const merged = { ...job };
   const keys = ['enrichedAt', 'summary', 'qualification', 'minAge', 'maxAge', 'startDate', 'lastDate', 'examDate', 'feeGeneral', 'feeReserved', 'importantDates', 'vacancyBreakdown', 'fees', 'selectionProcess', 'applyUrl', 'notificationUrl', 'officialSiteUrl', 'salary', 'advtNo', 'applyMode'] as const;
-  for (const key of keys) if (old[key] !== undefined) Object.assign(merged, { [key]: old[key] });
+  for (const key of keys) {
+    const value = merged[key];
+    if ((value == null || value === '' || (Array.isArray(value) && !value.length)) && old[key] !== undefined) Object.assign(merged, { [key]: old[key] });
+  }
   updateStatus(merged);
   return merged;
 });
