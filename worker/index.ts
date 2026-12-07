@@ -14,6 +14,7 @@ const defaultPortalStatuses = (): PortalStatus[] => [
  {id:'upsc',name:'UPSC Latest',url:'https://www.freejobalert.com/exams/upsc-jobs/'},
  {id:'sarkari-result',name:'Sarkari Result',url:'https://www.sarkariresult.com/latestjob.php'},
  {id:'rojgar-result',name:'Rojgar Result',url:'https://www.rojgarresult.com/'},
+ {id:'indgovtjobs',name:'IndGovtJobs',url:'https://www.indgovtjobs.in/'},
 ].map(portal => ({...portal, status:'cached', fetchedCount:0, lastSyncedAt:''}));
 
 export default {
