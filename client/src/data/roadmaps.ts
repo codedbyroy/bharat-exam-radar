@@ -10,12 +10,41 @@ export interface RoadmapSubject { name: string; topics: RoadmapTopic[] }
 export interface RoadmapStage { name: string; subjects: RoadmapSubject[] }
 export interface ExamRoadmap { name: string; noticeQuery: string; stages: RoadmapStage[] }
 
+export function safeResourceUrl(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    if (url.protocol === 'http:' || url.protocol === 'https:') return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+const resources = [
+  { prefix: 'SSC CGL', papers: 'https://testbook.com/ssc-cgl/previous-year-papers', channel: 'SSC Adda247', youtube: 'https://www.youtube.com/@SSCAdda247' },
+  { prefix: 'UPSC', papers: 'https://upsc.gov.in/examinations/previous-question-papers', channel: 'Sansad TV', youtube: 'https://www.youtube.com/@SansadTV' },
+  { prefix: 'IBPS PO', papers: 'https://testbook.com/ibps-po/previous-year-papers', channel: 'BankersAdda', youtube: 'https://www.youtube.com/@BankersAdda' },
+  { prefix: 'BPSC', papers: 'https://testbook.com/bpsc-exam/previous-year-papers', channel: 'Drishti PCS', youtube: 'https://www.youtube.com/@DrishtiPCS' },
+  { prefix: 'RRB NTPC', papers: 'https://testbook.com/rrb-ntpc/previous-year-papers', channel: 'Railway Adda247', youtube: 'https://www.youtube.com/@RailwayAdda247' },
+];
+
 // Search links remain useful across exam cycles and let learners choose a suitable source.
-const topic = (exam: string, name: string, syllabusItems: string[]): RoadmapTopic => ({
-  name, syllabusItems,
-  pyqLinks: [{ label: `Find ${exam} ${name} previous papers`, url: `https://www.google.com/search?q=${encodeURIComponent(`${exam} ${name} previous year questions`)}` }],
-  youtubePlaylists: [{ label: `${name} lectures`, channel: 'YouTube search', url: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${exam} ${name} playlist`)}` }],
-});
+const topic = (exam: string, name: string, syllabusItems: string[]): RoadmapTopic => {
+  const resource = resources.find(item => exam.startsWith(item.prefix));
+  const papers = resource && safeResourceUrl(resource.papers);
+  const youtube = resource && safeResourceUrl(resource.youtube);
+  if (resource && papers && youtube) {
+    return {
+      name, syllabusItems,
+      pyqLinks: [{ label: `${resource.prefix} previous papers`, url: papers }],
+      youtubePlaylists: [{ label: 'YouTube channel', channel: resource.channel, url: youtube }],
+    };
+  }
+  return {
+    name, syllabusItems,
+    pyqLinks: [{ label: `Find ${exam} ${name} previous papers`, url: `https://www.google.com/search?q=${encodeURIComponent(`${exam} ${name} previous year questions`)}` }],
+    youtubePlaylists: [{ label: `${name} lectures`, channel: 'YouTube search', url: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${exam} ${name} playlist`)}` }],
+  };
+};
 const subject = (name: string, topics: RoadmapTopic[]): RoadmapSubject => ({ name, topics });
 const stage = (name: string, subjects: RoadmapSubject[]): RoadmapStage => ({ name, subjects });
 
@@ -44,6 +73,14 @@ export const roadmaps: ExamRoadmap[] = [
     stage('Main examination', [subject('Written papers', [topic('BPSC mains', 'General Hindi', ['Grammar and comprehension', 'Precis and essay']), topic('BPSC mains', 'General Studies I and II', ['History, culture and current affairs', 'Polity, economy, geography and science']), topic('BPSC mains', 'Essay and optional', ['Essay writing', 'Optional subject preparation'])])]),
     stage('Interview', [subject('Personality test', [topic('BPSC', 'Interview', ['Bihar and national current affairs', 'Personal background', 'Communication and judgement'])])]),
   ] },
+  { name: 'RRB NTPC', noticeQuery: 'RRB NTPC', stages: [
+    stage('CBT 1 and CBT 2', [
+      subject('Mathematics', [topic('RRB NTPC', 'Arithmetic and mathematics', ['Number systems, fractions and decimals', 'Percentages, ratio and interest', 'Time and work, speed and distance', 'Algebra, geometry and mensuration'])]),
+      subject('Reasoning', [topic('RRB NTPC', 'General intelligence', ['Analogies and number series', 'Coding, decoding and syllogisms', 'Puzzles, directions and data sufficiency'])]),
+      subject('General awareness', [topic('RRB NTPC', 'General knowledge', ['Current affairs and Indian history', 'Geography, polity and economy', 'General science and computer basics'])]),
+    ]),
+    stage('Post-specific tests', [subject('Skills', [topic('RRB NTPC', 'Typing or aptitude', ['Practise typing for clerical posts that require it', 'Practise aptitude batteries for Station Master'])])]),
+  ] },
 ];
 
 
@@ -67,7 +104,8 @@ export function buildRoadmapForJob(job: Job): ExamRoadmap {
   const curated = /\bssc\b|staff selection commission/i.test(identity) ? roadmaps[0]
     : /\bupsc\b|union public service commission/i.test(identity) ? roadmaps[1]
     : /\bibps\b|institute of banking personnel selection/i.test(identity) ? roadmaps[2]
-    : /\bbpsc\b|bihar public service commission/i.test(identity) ? roadmaps[3] : undefined;
+    : /\bbpsc\b|bihar public service commission/i.test(identity) ? roadmaps[3]
+    : /\bntpc\b/i.test(identity) && /\brrb\b|railway/i.test(identity) ? roadmaps[4] : undefined;
   if (curated) return curated;
   const query = `${job.title} ${job.organization} ${job.category}`;
   const syllabus = categorySyllabus[job.category] ?? ['General awareness and current affairs', 'Reasoning and numerical ability', 'Post-specific knowledge'];

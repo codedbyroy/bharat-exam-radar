@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build --configLoader runner",
-    "typecheck": "tsc -b --pretty false"
+    "typecheck": "tsc -b --pretty false",
+    "test": "npm --prefix .. test -- client/src"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.0",
