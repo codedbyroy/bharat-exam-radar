@@ -242,7 +242,7 @@ describe('portal aggregation', () => {
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
     try {
-      expect(getInitialPortalStatuses()).toHaveLength(13);
+      expect(getInitialPortalStatuses()).toHaveLength(11);
       vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<rss><channel><item><title>SSC Recruitment 2027</title><link>https://example.com/job</link></item></channel></rss>')).mockRejectedValue(new Error('offline')));
       const first = await syncAllPortals();
       expect(first.portals[0].status).toBe('ok');
@@ -1231,8 +1231,10 @@ it('coalesces concurrent syncs and preserves jobs added during the sync', async 
     expect(read).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledTimes(11);
     const initial = getInitialPortalStatuses();
-    expect(initial.map(portal => portal.id)).toEqual(expect.arrayContaining(['sarkari-result', 'rojgar-result']));
-    expect(a.portals.map(portal => portal.id)).toEqual(initial.filter(portal => !['sarkari-result', 'rojgar-result'].includes(portal.id)).map(portal => portal.id));
+    const initialIds = initial.map(portal => portal.id);
+    expect(initialIds).not.toContain('sarkari-result');
+    expect(initialIds).not.toContain('rojgar-result');
+    expect(a.portals.map(portal => portal.id)).toEqual(initialIds);
     expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toEqual(expect.arrayContaining([
       expect.stringMatching(/(?:sarkariresult|rojgarresult)\.com/i),
     ]));

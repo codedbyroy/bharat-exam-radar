@@ -66,6 +66,29 @@ it('returns no seed records from empty store endpoints', async () => {
  expect(next).not.toHaveBeenCalled()
 })
 
+it('returns an exam summary or a JSON 404 from the store', async () => {
+ const previousJobs = state.jobs
+ state.jobs = [
+  { canonicalExamKey: 'ssc cgl', status: 'active' },
+  { canonicalExamKey: 'ssc cgl', status: 'result' },
+  { canonicalExamKey: 'other' },
+  {},
+ ]
+ try {
+  const next = vi.fn()
+  const handler = handlers.get('/api/exams/:key')!
+  const found = mockResponse()
+  await handler({ params: { key: 'ssc cgl' } }, found, next)
+  expect(found.status).not.toHaveBeenCalled()
+  expect(found.json).toHaveBeenCalledWith({ canonicalExamKey: 'ssc cgl', phaseCount: 2 })
+  const missing = mockResponse()
+  await handler({ params: { key: 'missing' } }, missing, next)
+  expect(missing.status).toHaveBeenCalledWith(404)
+  expect(missing.json).toHaveBeenCalledWith({ error: 'Exam group not found' })
+  expect(next).not.toHaveBeenCalled()
+ } finally { state.jobs = previousJobs }
+})
+
 it('accepts repeated and comma-separated category parameters in requests', async () => {
  const filter = await import('../services/filterEngine.js')
  const spy = vi.spyOn(filter, 'filterJobs')
