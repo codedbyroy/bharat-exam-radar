@@ -119,6 +119,16 @@ describe('portal aggregation', () => {
     expect(finished).toBe(true);
     expect((await store.readStore()).jobs[0].enrichedAt).toBeUndefined();
   });
+  it('rejects generic rows and keeps rows with real signals', () => {
+    const row = (title: string, vacancies = '', date = '') => `<tr><td>Teaching</td><td><a href="/articles/job">${title}</a></td><td>${vacancies}</td><td></td><td>${date}</td></tr>`;
+    const headers = '<tr><th>Recruitment Board</th><th>Post Name</th><th>Vacancies</th><th>Qualification</th><th>Last Date</th></tr>';
+    for (const title of ['Upcoming Notifications', 'Any Post Graduate', 'Click Here', 'Read More', 'View All']) {
+      expect(parseLatestTableRows(`<table>${headers}${row(title, '100')}</table>`)).toEqual([]);
+      expect(parseHtmlToJobs(`<a href="/articles/job">${title}</a>`, 'FreeJobAlert', 'https://example.com/')).toEqual([]);
+    }
+    expect(parseLatestTableRows(`<table>${headers}${row('AIIMS Staff Nurse', '20')}</table>`)).toMatchObject([{ organization: 'AIIMS', vacancies: 20 }]);
+    expect(parseLatestTableRows(`<table>${headers}${row('AIIMS Recruitment')}</table>`)).toHaveLength(1);
+  });
   it('preserves a row when its deadline extends an expired title date', () => {
     const row = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Vacancies</th><th>Qualification</th><th>Last Date</th></tr><tr><td>SSC</td><td><a href="/articles/ssc">SSC Recruitment Last Date: 01/01/2020</a></td><td>100</td><td>Graduate</td><td>31/12/2099</td></tr></table>`;
     expect(parseLatestTableRows(row)).toMatchObject([{ lastDate: '2099-12-31', status: 'active' }]);

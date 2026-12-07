@@ -182,6 +182,12 @@ function titleVacancies(title: string): number {
   return leading && /\b(?:posts?|vacanc(?:y|ies))\b/i.test(title) ? Number(leading.replace(/,/g, '')) : 0;
 }
 
+const genericLabel = /^(?:upcoming notifications?|any post[ -]?graduate|click here|read more|view all|teaching|banking|police|recruitment|medical)$/i;
+const jobKeyword = /\b(?:recruitment|examinations?|exams?|posts?|vacanc(?:y|ies)|total\s*:\s*\d+|syllabus|score[\s_-]*cards?|results?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?|(?:bpsc|ssc|upsc|bssc|bpssc|aiims)\b.*\b(?:notices?|notifications?))\b/i;
+function hasJobSignal(title: string, vacancies: number, lastDate: string): boolean {
+  return !genericLabel.test(title.trim()) && (vacancies > 0 || Boolean(lastDate) || jobKeyword.test(title));
+}
+
 export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string, deferExpiry = false): JobPosting[] {
   const $ = cheerio.load(html);
   const jobs: JobPosting[] = [];
@@ -193,6 +199,8 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const lastDate = deadline(rawTitle);
     const title = cleanTitle(rawTitle);
     const href = $(element).attr('href')?.trim();
+    if (genericLabel.test(title)) return;
+    if (!deferExpiry && !hasJobSignal(title, titleVacancies(title), lastDate)) return;
     if (!href || title.length < 12 || /^(?:#|javascript:|mailto:|tel:)/i.test(href)) return;
     let url: URL;
     try { url = new URL(href, baseUrl); } catch { return; }
@@ -216,7 +224,8 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const level: JobLevel = state === 'All India' ? 'national' : 'state';
     const vacancies = titleVacancies(title);
     const prefix = title.match(/^(.+?)(?:\s+(?:recruitment|vacanc(?:y|ies)|notification|exam|posts?|clerk)\b|\s*[-–—|])/i)?.[1]?.trim();
-    const organization = match[1] === 'State Govt' ? (prefix || (level === 'national' ? 'Central Govt' : 'State Govt')) : match[2];
+    const inferredOrg = prefix && !genericLabel.test(prefix) ? prefix : title.match(/^[A-Z]{2,}\b/)?.[0] || '';
+    const organization = match[1] === 'State Govt' || genericLabel.test(match[2]) ? (inferredOrg || (level === 'national' ? 'Central Govt' : 'State Govt')) : match[2];
     const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
@@ -268,7 +277,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     if (!job) return;
     job.title = title;
     if (hasLeadingDate) job.postedAt = new Date(`${parseDate(values[0])}T00:00:00Z`).toISOString();
-    job.organization = values[boardIndex] || job.organization;
+    job.organization = values[boardIndex] && !genericLabel.test(values[boardIndex]) ? values[boardIndex] : job.organization;
     const classification = `${job.organization} ${title}`;
     job.category = categories.find(([pattern]) => pattern.test(classification))?.[1] ?? job.category;
     if (nationalPattern.test(classification)) { job.level = 'national'; job.state = 'All India'; }
@@ -307,6 +316,7 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       advertisements.sort((a, b) => Math.abs(a.i - (offset + 3)) - Math.abs(b.i - (offset + 3)));
       if (advertisements[0]) job.advtNo = advertisements[0].value;
     }
+    if (!hasJobSignal(title, job.vacancies, job.lastDate)) return;
     job.qualification = qualificationsFromText(qualification);
     const facts = [job.vacancies ? `${job.vacancies} vacancies` : '', qualification ? `qualification: ${qualification}` : ''].filter(Boolean);
     job.summary = `${job.organization} published ${job.title}.${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).length ? ` ${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).join('; ')}.` : ''}`;
