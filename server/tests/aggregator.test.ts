@@ -223,7 +223,7 @@ describe('portal aggregation', () => {
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
     try {
-      expect(getInitialPortalStatuses()).toHaveLength(12);
+      expect(getInitialPortalStatuses()).toHaveLength(13);
       vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<rss><channel><item><title>SSC Recruitment 2027</title><link>https://example.com/job</link></item></channel></rss>')).mockRejectedValue(new Error('offline')));
       const first = await syncAllPortals();
       expect(first.portals[0].status).toBe('ok');
@@ -1210,7 +1210,7 @@ it('coalesces concurrent syncs and preserves jobs added during the sync', async 
     expect(a).toBe(b);
     expect(a.jobs.map(job => job.id)).toContain(base.id);
     expect(read).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledTimes(12);
+    expect(fetchMock).toHaveBeenCalledTimes(13);
   } finally { release(); read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -1854,4 +1854,16 @@ it.each(['Information is available in the notification', 'Salary and pay scale a
   const [job] = parseHtmlToJobs('<a href="/articles/salary">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(`<table><tr><td>Salary</td><td>${salary}</td></tr></table>`)));
   try { expect((await enrichJobDetail(job)).salary).toBeUndefined(); } finally { vi.unstubAllGlobals(); }
+});
+
+
+it('extracts clean IndGovtJobs table rows', () => {
+  const html = `<nav><a href="/jobs">Latest Recruitment Jobs</a></nav><table>
+    <tr><th>Post Name</th><th>Vacancies</th><th>Last Date</th></tr>
+    <tr><td><a href="/2026/ssc-recruitment.html">SSC Recruitment 2099</a></td><td>50</td><td>31-12-2099</td></tr>
+  </table>`;
+  const jobs = parseHtmlToJobs(html, 'IndGovtJobs', 'https://www.indgovtjobs.in/');
+  expect(jobs).toHaveLength(1);
+  expect(jobs[0]).toMatchObject({ title: 'SSC Recruitment 2099', sourcePortal: 'IndGovtJobs', sourceUrl: 'https://www.indgovtjobs.in/2026/ssc-recruitment.html', lastDate: '2099-12-31' });
+  expect(getInitialPortalStatuses()).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'IndGovtJobs', url: 'https://www.indgovtjobs.in/' })]));
 });

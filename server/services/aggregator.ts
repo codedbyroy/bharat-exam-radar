@@ -14,6 +14,7 @@ const portals = [
   {id:'upsc',name:'UPSC Latest',url:'https://www.freejobalert.com/exams/upsc-jobs/'},
   {id:'sarkari-result',name:'Sarkari Result',url:'https://www.sarkariresult.com/latestjob.php'},
   {id:'rojgar-result',name:'Rojgar Result',url:'https://www.rojgarresult.com/'},
+  {id:'indgovtjobs',name:'IndGovtJobs',url:'https://www.indgovtjobs.in/'},
 ];
 let trendingItems: TrendingItem[] = [];
 export function getTrendingItems(): TrendingItem[] { return trendingItems; }
@@ -191,6 +192,25 @@ function hasJobSignal(title: string, vacancies: number, lastDate: string): boole
 export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string, deferExpiry = false): JobPosting[] {
   const $ = cheerio.load(html);
   const jobs: JobPosting[] = [];
+  if (portalName === 'IndGovtJobs') {
+    const rows = cheerio.load(html);
+    const jobs: JobPosting[] = [];
+    rows('table tr').each((_, row) => {
+      const cells = rows(row).children('td');
+      const anchor = cells.first().find('a[href]').first();
+      if (cells.length < 2 || !anchor.length) return;
+      const markup = cheerio.load('<a></a>');
+      markup('a').attr('href', anchor.attr('href') || '').text(anchor.text().trim());
+      const job = parseHtmlToJobs(markup.html(), 'IndGovtJobs row', baseUrl, true)[0];
+      if (!job) return;
+      const lastDate = extractDeadlineFromCell(cells.last().text());
+      if (lastDate) job.lastDate = lastDate;
+      updateStatus(job);
+      if (deferExpiry || !expired(job)) jobs.push(job);
+      job.sourcePortal = portalName;
+    });
+    return deduplicateJobs(jobs);
+  }
   const bihar = /^(?:FreeJobAlert Bihar|BPSC|BSSC|CSBC|BPSSC|BTSC|SHSB|BELTRON)$/i.test(portalName);
   const newJobsOnly = /^FreeJobAlert RSS$/i.test(portalName) || (/^FreeJobAlert$/i.test(portalName) && /^\/(?:latest-notifications|feed)\/?$/i.test(new URL(baseUrl).pathname));
   const selector = /freejobalert/i.test(portalName) ? 'table a[href], article a[href], main a[href], a[href]' : /^(?:BPSC|BSSC|CSBC|BPSSC|BTSC|SHSB|BELTRON)$/i.test(portalName) ? 'table a[href], li a[href], p a[href], a[href]' : 'a[href]';
