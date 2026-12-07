@@ -15,11 +15,8 @@ const portals = [
   ...['bihar','up','maharashtra','delhi','rajasthan','mp'].map(state => ({id:`free-job-alert-${state}`,name:`FreeJobAlert ${state.toUpperCase()}`,url:`https://www.freejobalert.com/${state}-government-jobs/`})),
   {id:'free-job-alert-trending',name:'FreeJobAlert Trending',url:'https://user.freejobalert.com/assets/trending.json'},
   {id:'upsc',name:'UPSC Latest',url:'https://www.freejobalert.com/exams/upsc-jobs/'},
-  {id:'sarkari-result',name:'Sarkari Result',url:'https://www.sarkariresult.com/latestjob.php'},
-  {id:'rojgar-result',name:'Rojgar Result',url:'https://www.rojgarresult.com/'},
   {id:'indgovtjobs',name:'IndGovtJobs',url:'https://www.indgovtjobs.in/'},
 ];
-const disabledPortalIds = new Set(['sarkari-result', 'rojgar-result']);
 const disabledPortalHost = /(?:^|\.)(?:sarkariresult|rojgarresult)\.com\.?$/i;
 
 let trendingItems: TrendingItem[] = [];
@@ -565,8 +562,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
   const syncStartedAt = Date.now();
   const saved = await readStore();
   const initialJobs = new Map(saved.jobs.map(job => [job.id, JSON.stringify(job)]));
-  const activePortals = portals.filter(portal => !disabledPortalIds.has(portal.id));
-  const results = await Promise.all(activePortals.map(async portal => {
+  const results = await Promise.all(portals.map(async portal => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
@@ -635,7 +631,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       return { jobs, status: { ...portal, status: jobs.length ? 'cached' as const : 'error' as const, fetchedCount: jobs.length, lastSyncedAt: '', error: error instanceof Error ? error.message : String(error) } };
     } finally { clearTimeout(timeout); }
   }));
-  await updateStore(store => { store.portalCache = { ...store.portalCache, ...Object.fromEntries(results.map((result,i) => [activePortals[i].id,result.jobs])) }; if (results.find((r,i) => activePortals[i].id === 'free-job-alert-trending')?.status.status === 'ok') store.trending = trendingItems; });
+  await updateStore(store => { store.portalCache = { ...store.portalCache, ...Object.fromEntries(results.map((result,i) => [portals[i].id,result.jobs])) }; if (results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok') store.trending = trendingItems; });
   const okPortalNames = new Set(results.filter(result => result.status.status === 'ok').map(result => result.status.name));
   const freshUrls = new Set(results.filter(result => result.status.status === 'ok').flatMap(result => result.jobs.map(job => canonicalSourceUrl(job.sourceUrl))));
   const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), syncStartedAt, [...saved.bookmarks, ...syncProtectedIds], okPortalNames);
@@ -666,7 +662,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       else enrichmentRetryAt.set(candidate.id, Date.now() + enrichmentCooldown);
     }
   }
-  const trending = results.find((r,i) => activePortals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
+  const trending = results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
   trendingItems = trending;
   let prunedJobs = new Map<string, JobPosting>();
   const updated = await updateStore(store => {
