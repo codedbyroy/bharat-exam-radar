@@ -2,7 +2,10 @@ import { noticeSummary } from './components/summary'
 import { formatStatus } from './components/format'
 import { describe, expect, it, vi } from 'vitest'
 import { api } from './api'
-import { createElement } from 'react'
+import { parseHTML } from 'linkedom'
+import { act, createElement, StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { ProfileModal } from './components/ProfileModal'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { eligibilityMatches, badgeEligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs } from './App'
 import { JobCard } from './components/JobCard'
@@ -244,4 +247,31 @@ it.each(['http://172.32.0.1/', 'http://128.0.0.1/'])('allows public IPv4 URLs (%
 
 it('normalizes the hostname to lowercase', () => {
  expect(isSafeHttpUrl('https://SSC.gov.in/x')?.hostname).toBe('ssc.gov.in')
+})
+
+it('locks background scroll while ProfileModal is mounted and restores it on unmount', () => {
+  const { window, document } = parseHTML('<html><body><main></main></body></html>')
+  vi.stubGlobal('window', window)
+  vi.stubGlobal('document', document)
+  vi.stubGlobal('HTMLElement', window.HTMLElement)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+
+  document.body.style.overflow = 'scroll'
+  const previousOverflow = document.body.style.overflow
+  const root = createRoot(document.querySelector('main')!)
+  try {
+    act(() => root.render(createElement(StrictMode, null, createElement(ProfileModal, {
+      profile: emptyProfile,
+      close: vi.fn(),
+      save: vi.fn(),
+    }))))
+    expect(document.body.style.overflow).toBe('hidden')
+  } finally {
+    try {
+      act(() => root.unmount())
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+  expect(document.body.style.overflow).toBe(previousOverflow)
 })
