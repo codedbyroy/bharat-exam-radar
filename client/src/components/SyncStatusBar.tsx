@@ -6,16 +6,63 @@ export function portalStatusText(portal: Portal): string {
  if (portal.status === 'error') return 'Sync failed; no cached results'
  return 'Not synced yet'
 }
+const minute = 60_000
+const hour = 60 * minute
+const day = 24 * hour
+
+function relativeSyncTime(timestamp: Date): string {
+ const age = Date.now() - timestamp.getTime()
+ if (age < minute) return 'just now'
+ if (age < hour) return `${Math.floor(age / minute)}m ago`
+ if (age < day) return `${Math.floor(age / hour)}h ago`
+ if (age < 7 * day) return `${Math.floor(age / day)}d ago`
+ return timestamp.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+}
+
 export function SyncStatusBar({ meta, sync, syncing }: { meta: Meta; sync: ()=>void; syncing: boolean }) {
- const failed = meta.portals?.filter(portal => portal.status === 'error' || (portal.status === 'cached' && portal.error)) || []
- const latestSync = (meta.portals ?? []).reduce((latest, portal) => {
-  const timestamp = Date.parse(portal.lastSynced ?? '')
-  return timestamp > latest ? timestamp : latest
- }, -Infinity)
- const freshness = Number.isFinite(latestSync)
-  ? `Last sync: ${new Date(latestSync).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`
-  : 'Not synced yet'
- return <div className="sync-wrap"><div className="sync-bar wrap"><div className="sync-title">PORTAL NETWORK</div>
- <small className="muted" aria-live="polite">{syncing ? 'Syncing...' : freshness}</small>
- <details className="portals"><summary>Portal sync status</summary>{failed.length > 0 && <div className="wrap notice" role="status"><strong>Sync failed for these portals. Retained listings may be stale.</strong>{failed.map(portal=><div key={portal.name}>{portal.name} · Last successful sync: {portal.lastSynced ? new Date(portal.lastSynced).toLocaleString() : 'Never'}</div>)}</div>}{meta.portals?.map(portal=><span key={portal.name}>{portal.name}: {portalStatusText(portal)}{portal.lastSynced && ` · Last successful sync: ${new Date(portal.lastSynced).toLocaleString()}`}</span>)}</details><button onClick={sync} disabled={syncing}><RefreshCw size={14} className={syncing?'spin':''}/>{syncing?'Syncing...':import.meta.env.VITE_CF_DEPLOY?'Refresh listings':'Sync all portals'}</button></div></div>
+ const portals = meta.portals ?? []
+ const portalUpdates = portals.map(portal => ({
+  portal,
+  timestamp: Date.parse(portal.lastSynced ?? ''),
+  failed: portal.status === 'error' || (portal.status === 'cached' && !!portal.error),
+ }))
+ const latestSync = portalUpdates.reduce((latest, { timestamp }) => (
+  timestamp > latest ? timestamp : latest
+ ), -Infinity)
+ const failed = portalUpdates.filter(update => update.failed).map(update => update.portal)
+ const stale = portalUpdates.filter(({ portal, timestamp, failed }) => (
+  !failed && (portal.status !== 'ok' || !Number.isFinite(timestamp) || latestSync - timestamp >= hour)
+ )).length
+ const hasIssues = failed.length > 0 || stale > 0
+ const latestUpdate = Number.isFinite(latestSync) ? new Date(latestSync) : null
+ const refreshText = syncing ? 'Syncing...' : import.meta.env.VITE_CF_DEPLOY ? 'Refresh listings' : 'Sync all portals'
+
+ return (
+  <div className="sync-wrap">
+   <div className="sync-bar wrap">
+    <div className="sync-title">PORTAL NETWORK</div>
+    <small className={hasIssues ? 'muted sync-warning' : 'muted'} aria-live="polite">
+     {latestUpdate ? <>Most recent portal update: <time dateTime={latestUpdate.toISOString()}>{relativeSyncTime(latestUpdate)}</time></> : 'Not synced yet'}
+     {failed.length > 0 && ` · ${failed.length} failed`}
+     {stale > 0 && ` · ${stale} stale`}
+    </small>
+    <details className="portals">
+     <summary>Portal sync status</summary>
+     {failed.length > 0 && (
+      <div className="wrap notice" role="status">
+       <strong>Sync failed for these portals. Retained listings may be stale.</strong>
+       {failed.map(portal => <div key={portal.name}>{portal.name} · Last successful sync: {portal.lastSynced ? new Date(portal.lastSynced).toLocaleString() : 'Never'}</div>)}
+      </div>
+     )}
+     {portals.map(portal => (
+      <span key={portal.name}>{portal.name}: {portalStatusText(portal)}{portal.lastSynced && ` · Last successful sync: ${new Date(portal.lastSynced).toLocaleString()}`}</span>
+     ))}
+    </details>
+    <button onClick={sync} disabled={syncing} aria-label={refreshText} title={refreshText}>
+     <RefreshCw size={14} className={syncing ? 'spin' : ''} />
+     <span className="sync-btn-label">{refreshText}</span>
+    </button>
+   </div>
+  </div>
+ )
 }
