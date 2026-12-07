@@ -274,3 +274,147 @@ it('locks background scroll while ProfileModal is mounted and restores it on unm
   }
   expect(document.body.style.overflow).toBe(previousOverflow)
 })
+
+import {
+  applyProgressToggle, examCatalog, examIdFor, itemIdFor, loadProgress,
+  planForJob, readiness, roadmapForExamId, roadmaps, saveProgress, STUDY_PROGRESS_KEY,
+} from './data/roadmaps'
+
+describe('W1 study planning', () => {
+ const now = Date.parse('2026-01-01T00:00:00Z')
+ const flagshipJob = { ...job, title: 'SSC CHSL 2026 Recruitment' }
+ const plan = (dates: Partial<Job> = {}) => planForJob({ ...flagshipJob, ...dates }, now)
+
+ it('a. keeps the five legacy roadmaps at the start of the thirteen-exam catalog', () => {
+  expect(roadmaps.map(roadmap => roadmap.name)).toEqual(['SSC CGL', 'UPSC CSE', 'IBPS PO', 'BPSC', 'RRB NTPC'])
+  expect(examCatalog.slice(0, 5)).toEqual(roadmaps)
+  expect(examCatalog).toHaveLength(13)
+ })
+
+ it('b. gives flagship topics concrete syllabus, weights, difficulty and safe search links', () => {
+  const flagships = examCatalog.slice(5)
+  expect(new Set(flagships.map(roadmap => roadmap.id)).size).toBe(8)
+  for (const roadmap of flagships) {
+   expect(roadmap.aliases!.length).toBeGreaterThanOrEqual(2)
+   expect(roadmap.stages.length).toBeGreaterThanOrEqual(2)
+   for (const stage of roadmap.stages) for (const subject of stage.subjects) for (const topic of subject.topics) {
+    expect(topic.syllabusItems).toHaveLength(4)
+    expect(topic.weightage).toBeGreaterThanOrEqual(1)
+    expect(topic.weightage).toBeLessThanOrEqual(100)
+    expect(['foundation', 'moderate', 'advanced']).toContain(topic.difficulty)
+    expect(topic.pyqYears?.[0].url).toMatch(/^https:\/\/www\.google\.com\/search\?q=/)
+    expect(topic.youtubePlaylists[0].url).toMatch(/^https:\/\/www\.youtube\.com\/results\?search_query=/)
+    for (const { url } of [...topic.pyqYears!, ...topic.pyqLinks, ...topic.youtubePlaylists]) expect(isSafeHttpUrl(url)).toBeDefined()
+   }
+  }
+ })
+
+ it('c. resolves aliases and legacy IDs', () => {
+  expect(examIdFor({ ...job, title: 'Central Teacher Eligibility Test, December' })).toBe('ctet')
+  expect(roadmapForExamId('ssc-cgl')).toBe(roadmaps[0])
+  expect(roadmapForExamId('missing')).toBeUndefined()
+ })
+
+ it('d. uses the longest title match', () => {
+  expect(examIdFor({ ...job, title: 'CTET and Combined Higher Secondary Level' })).toBe('ssc-chsl')
+ })
+
+ it('e. requires title word boundaries and ignores organization', () => {
+  expect(examIdFor({ ...job, title: 'XCTET', organization: 'CTET' })).toBe('custom:ssc:xctet')
+ })
+
+ it('f. cleans custom IDs and falls back to general', () => {
+  expect(examIdFor({ ...job, title: 'Lab Assistant Recruitment 2026', category: 'State Govt' })).toBe('custom:state-govt:lab-assistant')
+  expect(examIdFor({ ...job, title: '2026', category: '' })).toBe('custom:general:general')
+ })
+
+ it('g. prefers the exam date and falls back to the application deadline', () => {
+  expect(plan({ examDate: '2026-02-01', lastDate: '2026-01-03' }).targetSource).toBe('exam')
+  expect(plan({ examDate: 'unknown', lastDate: '2026-01-03' }).targetSource).toBe('deadline')
+ })
+
+ it('h. uses a 56-day standard fallback', () => {
+  expect(plan()).toMatchObject({ mode: 'standard', targetSource: 'default', totalWeeks: 8, targetDate: '2026-02-26' })
+ })
+
+ it('i. handles a past exam before the future deadline', () => {
+  const result = plan({ examDate: '2025-12-31', lastDate: '2026-02-01' })
+  expect(result).toMatchObject({ mode: 'past', targetSource: 'nextCycle', totalWeeks: 4 })
+  expect(result.phases.map(phase => phase.name)).toEqual(['Revision', 'Mocks'])
+ })
+
+ it('j. uses IST midnight for date comparisons', () => {
+  const result = planForJob({ ...flagshipJob, examDate: '2026-01-02' }, Date.parse('2026-01-01T18:30:00Z'))
+  expect(result).toMatchObject({ mode: 'sprint', daysLeftRaw: 0 })
+  expect(result.phases[0].startDate).toBe('2026-01-02')
+ })
+
+ it('k. uses the sprint template at four weeks', () => {
+  expect(plan({ examDate: '2026-01-29' }).phases.map(({ name, weeks }) => [name, weeks]))
+   .toEqual([['PYQ', 1], ['Mocks', 1], ['Revision', 2]])
+ })
+
+ it('l. switches from standard to long after twelve weeks', () => {
+  expect(plan({ examDate: '2026-03-26' }).mode).toBe('standard')
+  const result = plan({ examDate: '2026-03-27' })
+  expect(result.mode).toBe('long')
+  expect(result.phases.map(phase => phase.weeks)).toEqual([5, 3, 2, 3])
+ })
+
+ it('m. reconciles phase weeks and the final date even for near targets', () => {
+  for (const examDate of ['2026-01-01', '2026-01-08', '2026-02-01', '2026-06-01']) {
+   const result = plan({ examDate })
+   expect(result.phases.reduce((sum, phase) => sum + phase.weeks, 0)).toBe(result.totalWeeks)
+   expect(result.phases[result.phases.length - 1].endDate).toBe(result.targetDate)
+   expect(result.phases.every(phase => phase.weeks >= 1)).toBe(true)
+  }
+ })
+
+ it('n. allocates topics by weight and uses supplied or fallback stage names', () => {
+  const result = plan({ selectionProcess: ['Written', 'Typing'] })
+  expect(result.phases[0].topicIds).toEqual([itemIdFor('Tier I', 'Quantitative Aptitude', 'Arithmetic')])
+  expect(result.phases[1].topicIds).toEqual([itemIdFor('Tier II', 'Computer and Skills', 'Computer literacy and typing')])
+  expect(result.phases.flatMap(phase => phase.stageNames)).toEqual(['Written', 'Typing'])
+  expect(plan().phases.flatMap(phase => phase.stageNames)).toEqual(['Tier I', 'Tier II'])
+ })
+
+ it('o. generates collision-free path IDs and toggles progress immutably', () => {
+  const id = itemIdFor('a:b', 'c')
+  expect(id).not.toBe(itemIdFor('a', 'b:c'))
+  const original = { exam: { [id]: true }, other: { item: true } }
+  expect(applyProgressToggle(original, 'exam', id, false)).toEqual({ exam: { [id]: false }, other: { item: true } })
+  expect(original.exam[id]).toBe(true)
+ })
+
+ it('p. round-trips progress and tolerates broken or unavailable storage', () => {
+  const progress = { exam: { item: true } }
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+   getItem: (key: string) => storage.get(key),
+   setItem: (key: string, value: string) => storage.set(key, value),
+  })
+  try {
+   saveProgress(progress)
+   expect(loadProgress()).toEqual(progress)
+   storage.set(STUDY_PROGRESS_KEY, '{')
+   expect(loadProgress()).toEqual({})
+   vi.stubGlobal('localStorage', undefined)
+   expect(loadProgress()).toEqual({})
+   expect(() => saveProgress(progress)).not.toThrow()
+  } finally {
+   vi.unstubAllGlobals()
+  }
+ })
+
+ it('q. counts completed syllabus items only in their assigned phase and exam', () => {
+  const result = plan()
+  const item = itemIdFor('Tier I', 'Quantitative Aptitude', 'Arithmetic', 'Percentages')
+  const progress = { [result.examId]: { [item]: true }, other: { [item]: true } }
+  expect(readiness(result, roadmapForExamId(result.examId)!, progress)).toEqual([
+   { phaseId: 'foundation', done: 1, total: 4 },
+   { phaseId: 'mastery', done: 0, total: 4 },
+   { phaseId: 'pyq', done: 0, total: 0 },
+   { phaseId: 'mocks', done: 0, total: 0 },
+  ])
+ })
+})
