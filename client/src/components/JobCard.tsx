@@ -1,7 +1,94 @@
-import { formatStatus } from './format'
-import { noticeSummary } from './summary'
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowUpRight, Bookmark, CalendarDays, Users } from 'lucide-react'
 import type { Job } from '../types'
 import { SpotlightCard } from './reactbits/SpotlightCard'
-export function JobCard({ job, bookmarked, onBookmark, onOpen, eligibilityMatch = false, matchScore }: { job: Job; eligibilityMatch?: boolean; matchScore?: number; bookmarked: boolean; onBookmark: ()=>void; onOpen: ()=>void }) { const reduced = useReducedMotion(); const today = new Date(); today.setHours(0,0,0,0); const days = job.lastDate ? Math.round((new Date(job.lastDate.slice(0,10)+'T00:00:00').getTime()-today.getTime())/86400000) : null; return <SpotlightCard className="job-card"><div className="job-top"><div className="org-mark">{(job.organization || 'GO').slice(0,2).toUpperCase()}</div><div className="job-org"><span>{job.organization || 'Government organisation'}</span>{job.state && <small>Location: {job.state}</small>}</div><motion.button whileTap={reduced ? undefined : { scale: 0.8 }} transition={{ type: "spring", stiffness: 320, damping: 28 }} className={`bookmark ${bookmarked?'saved':''}`} aria-label={`${bookmarked?'Remove bookmark for':'Add bookmark for'} ${job.title}`} aria-pressed={bookmarked} onClick={onBookmark}><Bookmark size={19} fill={bookmarked?'currentColor':'none'}/></motion.button></div><div className="job-tags">{job.isSample && <span>Sample</span>}{job.status && <span>{formatStatus(job.status)}</span>}<span>{job.category || 'Government job'}</span>{matchScore !== undefined && <span className="match">{matchScore}% match</span>}</div><h3>{job.title}</h3>{job.description && <p className="job-summary">{noticeSummary(job.description)}</p>}<div className="job-details">{job.qualification?.length ? <span>{job.qualification.join(', ')}</span> : null}{eligibilityMatch && <span>Eligibility match</span>}{job.vacancies != null && job.vacancies > 0 && <span><Users size={15}/>{job.vacancies.toLocaleString('en-IN')} vacancies</span>}</div><div className="job-footer"><motion.div animate={!reduced && days !== null && days >= 0 && days <= 7 ? {opacity:[1,.65,1]} : {opacity:1}} transition={{duration:2,repeat:Infinity}} className={`deadline ${days !== null && days >= 0 && days <= 7 ? 'urgent':''}`}><CalendarDays size={15}/>{days === null || Number.isNaN(days) ? 'Check notice' : days < 0 ? 'Closed' : days === 0 ? 'Closes today' : `${days} days left`}</motion.div><button className="job-link" aria-label={`View notice for ${job.title}`} onClick={onOpen}>View notice <ArrowUpRight size={16}/></button></div></SpotlightCard> }
+
+const istCalendar = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+const deadlineFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata',
+  day: 'numeric',
+  month: 'short',
+})
+
+function deadlineFor(lastDate: Job['lastDate'], now = new Date()) {
+  // Stored deadlines are calendar dates. Compare both dates at UTC midnight.
+  const date = lastDate?.slice(0, 10)
+  const due = Date.parse(date + 'T00:00:00Z')
+  if (!Number.isFinite(due) || new Date(due).toISOString().slice(0, 10) !== date) return null
+
+  const parts = istCalendar.formatToParts(now)
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(value => value.type === type)?.value
+  const today = Date.parse(`${part('year')}-${part('month')}-${part('day')}T00:00:00Z`)
+  const days = (due - today) / 86_400_000
+  const urgency = days < 0 ? 'closed'
+    : days === 0 ? 'closes today'
+    : `closes in ${days} ${days === 1 ? 'day' : 'days'}`
+  return { date, label: deadlineFormat.format(due), urgency, soon: days >= 0 && days <= 7 }
+}
+
+type JobCardProps = {
+  job: Job
+  bookmarked: boolean
+  onBookmark: () => void
+  onOpen: () => void
+  eligibilityMatch?: boolean
+  matchScore?: number
+}
+
+export function JobCard({ job, bookmarked, onBookmark, onOpen, eligibilityMatch, matchScore }: JobCardProps) {
+  const reduced = useReducedMotion()
+  const deadline = deadlineFor(job.lastDate)
+  const vacancies = job.vacancies ?? 0
+  let eligibility = job.qualification?.join(', ') || 'Check notice'
+  if (eligibilityMatch) eligibility = 'Matches your preferences'
+  if (matchScore !== undefined) eligibility = `${matchScore}% match`
+
+  return (
+    <SpotlightCard className="job-card">
+      <div>
+        <small>{job.category || 'Government job'}</small>
+        {job.isSample && <div className="job-tags"><span>Sample</span></div>}
+        <h3>{job.title}</h3>
+      </div>
+      <div className="job-org">
+        <span>{job.organization || 'Government organisation'}</span>
+        {job.state && <small>Location: {job.state}</small>}
+      </div>
+      <p className={`deadline${deadline?.soon ? ' urgent' : ''}`}>
+        <CalendarDays size={15} aria-hidden="true" />
+        <span>
+          Last date: {deadline
+            ? <><time dateTime={deadline.date}>{deadline.label}</time> · {deadline.urgency}</>
+            : 'Check notice'}
+        </span>
+      </p>
+      <div className="job-details">
+        {vacancies > 0
+          ? <div><Users size={15} aria-hidden="true" /> {vacancies.toLocaleString('en-IN')} {vacancies === 1 ? 'vacancy' : 'vacancies'}</div>
+          : <div>Eligibility: {eligibility}</div>}
+      </div>
+      <div className="job-footer">
+        <button type="button" className="job-link" aria-label={`View notice for ${job.title}`} onClick={onOpen}>
+          View notice <ArrowUpRight size={16} aria-hidden="true" />
+        </button>
+        <motion.button
+          type="button"
+          whileTap={reduced ? undefined : { scale: 0.8 }}
+          transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+          className={`bookmark${bookmarked ? ' saved' : ''} job-link`}
+          aria-label={`Save ${job.title}`}
+          aria-pressed={bookmarked}
+          onClick={onBookmark}
+        >
+          <Bookmark size={19} fill={bookmarked ? 'currentColor' : 'none'} aria-hidden="true" />
+          Save
+        </motion.button>
+      </div>
+    </SpotlightCard>
+  )
+}
