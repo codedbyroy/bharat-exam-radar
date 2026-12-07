@@ -26,7 +26,7 @@
 @media (max-width: 760px) { .compact-hero { flex-direction: column; align-items: stretch; } .compact-hero .search-box { width: 100%; } .preference-strip { flex-wrap: wrap; } }
 
 .modal-backdrop, .drawer-backdrop { z-index: 50; }
-.detail-modal, .profile-modal { z-index: 50; }
+.detail-modal, .profile-modal { z-index: 50; overscroll-behavior: contain; }
 
 .profile-fields > label > input, .profile-fields > label > select { display: block; margin-top: 10px; }
 @media (max-width: 760px) {
@@ -226,6 +226,13 @@
 }
 
 @media (max-width: 540px) {
+  .search-box input,
+  .profile-fields input,
+  .profile-fields select,
+  .filter-panel input,
+  .filter-panel input:not([type=checkbox]),
+  .filter-panel select { font-size: 16px; }
+
   .sync-bar .sync-btn-label,
   .sync-bar > button { font-size: 0; }
   .sync-bar > button { justify-content: center; gap: 0; }
