@@ -45,6 +45,31 @@ it('groups phases and strips recruitment noise while retaining bare years', () =
   expect(buildCanonicalExamKey({ organization, title: 'SSC CGL 2027 Result' })).toBe(['staff selection commission', '2027', 'ssc cgl 2027'].join('\0'));
 });
 
+it.each([
+  'Prelims',
+  'MAINS',
+  'Tier-I',
+  'tier II',
+  'Phase_1',
+  'phase (2)',
+  'Stage.V',
+  'Provisional',
+  'FINAL',
+])('groups %s with the base exam', (stage) => {
+  const organization = 'SSC';
+  const baseKey = buildCanonicalExamKey({ organization, title: 'CGL 2026 Recruitment', advtNo: '07/2026' });
+
+  expect(buildCanonicalExamKey({ organization, title: `CGL 2026 ${stage} Result`, advtNo: '09/2026' })).toBe(baseKey);
+});
+
+it('keeps distinct organizations and base exams separate after stripping stages', () => {
+  const cglKey = buildCanonicalExamKey({ organization: 'SSC', title: 'CGL 2026 Tier-I Result' });
+
+  expect(buildCanonicalExamKey({ organization: 'State SSC', title: 'CGL 2026 Tier-II Result' })).not.toBe(cglKey);
+  expect(buildCanonicalExamKey({ organization: 'SSC', title: 'CHSL 2026 Tier-II Result' })).not.toBe(cglKey);
+  expect(buildCanonicalExamKey({ organization: 'SSC', title: 'CGL 2026 Tier III Result' })).not.toBe(cglKey);
+});
+
 it('normalizes Unicode and groups phases when only the notification has an advertisement number', () => {
   const notification = { organization: '  ＳＳＣ — 東京 ', advtNo: ' ＡＤＶ/０７–２０２６ ', title: 'ＣＧＬ ２０２６ Recruitment' };
   const result = { organization: 'SSC 東京', title: 'CGL 2026 Result' };
