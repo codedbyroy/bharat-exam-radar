@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { updateStatus, cleanTitle, deduplicateJobs, enrichJobDetail, enrichPendingJobs, getInitialPortalStatuses, getTrendingItems, mergeSyncedJobs, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
 import * as store from '../services/store.js';
@@ -126,7 +127,7 @@ describe('portal aggregation', () => {
       expect(parseLatestTableRows(`<table>${headers}${row(title, '100')}</table>`)).toEqual([]);
       expect(parseHtmlToJobs(`<a href="/articles/job">${title}</a>`, 'FreeJobAlert', 'https://example.com/')).toEqual([]);
     }
-    expect(parseLatestTableRows(`<table>${headers}${row('AIIMS Staff Nurse', '20')}</table>`)).toMatchObject([{ organization: 'AIIMS', vacancies: 20 }]);
+    expect(parseLatestTableRows(`<table>${headers}${row('AIIMS Staff Nurse', '20')}</table>`)).toMatchObject([{ organization: 'Teaching', vacancies: 20 }]);
     expect(parseLatestTableRows(`<table>${headers}${row('AIIMS Recruitment')}</table>`)).toHaveLength(1);
   });
   it('preserves a row when its deadline extends an expired title date', () => {
@@ -134,8 +135,12 @@ describe('portal aggregation', () => {
     expect(parseLatestTableRows(row)).toMatchObject([{ lastDate: '2099-12-31', status: 'active' }]);
   });
   it('parses seven-cell dates, advertisement and qualifications', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-07T12:00:00Z'));
     const row = `<table><tr><td>01/12/2026</td><td>IPPB</td><td><a href="/articles/ippb">IPPB Recruitment 2026</a></td><td>Any Graduate, Post Graduate, M.Sc, B.Sc, B.E, ITI, CA, MBA, LLB, MBBS</td><td>ADV 42</td><td>31/12/2026</td><td>Get Details</td></tr></table>`;
-    expect(parseLatestTableRows(row)[0]).toMatchObject({ postedAt: '2026-12-01T00:00:00.000Z', advtNo: 'ADV 42', qualification: ['Graduate', 'Post-Graduate', 'B.Tech', 'Diploma'] });
+    try {
+      expect(parseLatestTableRows(row)[0]).toMatchObject({ postedAt: '2026-12-01T00:00:00.000Z', advtNo: 'ADV 42', qualification: ['Graduate', 'Post-Graduate', 'B.Tech', 'Diploma'], examPhase: 'notification', canonicalExamKey: ['ippb', 'adv 42', 'ippb 2026'].join('\0') });
+    } finally { vi.useRealTimers(); }
   });
   it.each([['b.e', ['B.Tech']], ['BE', ['B.Tech']], ['must be eligible', []]])('recognizes engineering qualification in %s', (qualification, expected) => {
     const row = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Vacancies</th><th>Qualification</th><th>Last Date</th></tr><tr><td>SSC</td><td><a href="/articles/ssc">SSC Recruitment</a></td><td>100</td><td>${qualification}</td><td>31/12/2099</td></tr></table>`;
@@ -149,7 +154,7 @@ describe('portal aggregation', () => {
     for (const role of ['Administrative Officer', 'Technical Assistant', 'Engineer', 'Non-Teaching']) {
       const [job] = parseHtmlToJobs(`<a href="/articles/job">${org} Delhi ${role} Recruitment 2026</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
       expect(job).toMatchObject({ category: 'State Govt', level: 'national', state: 'All India' });
-      expect(job.organization).toContain(org);
+      expect(job.shortName).toBe(org);
     }
     for (const role of ['Assistant Professor', 'Faculty', 'Lecturer']) {
       const [job] = parseHtmlToJobs(`<a href="/articles/job">${org} Delhi ${role} Recruitment 2026</a>`, 'FreeJobAlert', 'https://www.freejobalert.com/');
@@ -362,17 +367,17 @@ it('recomputes status when enrichment adds a future start date', async () => {
 
 it('enriches article structured data, tables and official links', async () => {
   const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
-  const page = `<script type="application/ld+json">{"@type":"JobPosting","title":"SSC Recruitment 2026","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission"}}</script>
-  <table><tr><th colspan="2">Important Dates</th></tr><tr><td>Start Date</td><td>01/06/2026</td></tr><tr><td>Last Date</td><td>30-06-2026</td></tr></table>
+  const page = `<script type="application/ld+json">{"@type":"JobPosting","title":"SSC Recruitment 2026","description":"<p>Apply today</p>","datePublished":"2026-01-01","hiringOrganization":{"name":"Commission","sameAs":"http://gov.in/commission"}}</script>
+  <table><tr><th colspan="2">Important Dates</th></tr><tr><td>Advertisement No</td><td>ADV 07/2026</td></tr><tr><td>Start Date</td><td>01/06/2026</td></tr><tr><td>Last Date</td><td>30-06-2026</td></tr></table>
   <table><tr><th>Vacancy Details</th></tr><tr><td>Total</td><td>48</td></tr></table>
   <table><tr><th>Application Fee</th></tr><tr><td>General</td><td>500</td></tr><tr><td>SC/ST</td><td>250</td></tr></table>
   <table><tr><th>Selection Process</th></tr><tr><td><ul><li>Written exam</li><li>Interview</li></ul></td></tr></table>
   <p>Age Limit: 18 - 37 Years. Qualification: 12th, Diploma</p>
-  <table><tr><th>Important Links</th></tr><tr><td>Apply Online</td><td><a href="https://official.gov.in/apply">Click Here</a></td></tr><tr><td>Notification</td><td><a href="https://official.gov.in/notice.pdf">Download</a></td></tr></table>`;
+  <table><tr><th>Important Links</th></tr><tr><td>Apply Online</td><td><a href="http://official.gov.in/apply">Click Here</a></td></tr><tr><td>Notification</td><td><a href="http://nic.in/notice.pdf">Download</a></td></tr></table>`;
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
   try {
     const result = await enrichJobDetail(job);
-    expect(result).toMatchObject({organization:'Commission', summary:'Apply today', postedAt:'2026-01-01T00:00:00.000Z', startDate:'2026-06-01', lastDate:'2026-06-30', vacancies:48, feeGeneral:'500', feeReserved:'250', minAge:18, maxAge:37, qualification:['12th','Diploma'], selectionProcess:['Written exam','Interview'], applyUrl:'https://official.gov.in/apply', notificationUrl:'https://official.gov.in/notice.pdf'});
+    expect(result).toMatchObject({organization:'Commission', summary:'Apply today', postedAt:'2026-01-01T00:00:00.000Z', startDate:'2026-06-01', lastDate:'2026-06-30', vacancies:48, feeGeneral:'500', feeReserved:'250', minAge:18, maxAge:37, qualification:['12th','Diploma'], selectionProcess:['Written exam','Interview'], applyUrl:'https://official.gov.in/apply', notificationUrl:'https://nic.in/notice.pdf', officialSiteUrl:'https://gov.in/commission', advtNo:'ADV 07/2026', examPhase:'notification', canonicalExamKey:['commission', 'adv 07 2026', 'ssc 2026'].join('\0')});
     expect(result.importantDates).toHaveLength(2);
     expect(result.enrichedAt).toBeTruthy();
   } finally { vi.unstubAllGlobals(); }
@@ -772,12 +777,12 @@ it('extracts colon-separated selection stages from a mixed table row', async () 
 
 it('uses RSS descriptions for stage one summaries and deadlines', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
-    if (String(input).endsWith('/feed/')) return new Response('<rss><channel><item><title>SSC Clerk Recruitment 2099</title><link>https://example.com/rss-clerk</link><description><![CDATA[<p>Applications close. Last Date: 7 December 2099</p>]]></description></item></channel></rss>');
+    if (String(input).endsWith('/feed/')) return new Response('<rss><channel><item><title><![CDATA[SSC Clerk Recruitment 2099]]></title><link><![CDATA[https://example.com/rss-clerk]]></link><pubDate>Mon, 07 Dec 2026 09:00:00 GMT</pubDate><updated>2026-12-07T10:00:00Z</updated><description><![CDATA[<p>Applications close. Last Date: 7 December 2099</p>]]></description></item></channel></rss>');
     throw new Error('offline');
   }));
   try {
     const result = await syncAllPortals();
-    expect(result.jobs.find(job => job.sourceUrl === 'https://example.com/rss-clerk')).toMatchObject({summary:'Applications close. Last Date: 7 December 2099',lastDate:'2099-12-07'});
+    expect(result.jobs.find(job => job.sourceUrl === 'https://example.com/rss-clerk')).toMatchObject({summary:'Applications close. Last Date: 7 December 2099',lastDate:'2099-12-07', postedAt:'2026-12-07T09:00:00.000Z', dateModified:'2026-12-07T10:00:00Z'});
   } finally { vi.unstubAllGlobals(); }
 });
 
@@ -1210,7 +1215,13 @@ it('coalesces concurrent syncs and preserves jobs added during the sync', async 
     expect(a).toBe(b);
     expect(a.jobs.map(job => job.id)).toContain(base.id);
     expect(read).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledTimes(13);
+    expect(fetchMock).toHaveBeenCalledTimes(11);
+    const initial = getInitialPortalStatuses();
+    expect(initial.map(portal => portal.id)).toEqual(expect.arrayContaining(['sarkari-result', 'rojgar-result']));
+    expect(a.portals.map(portal => portal.id)).toEqual(initial.filter(portal => !['sarkari-result', 'rojgar-result'].includes(portal.id)).map(portal => portal.id));
+    expect(fetchMock.mock.calls.map(([input]) => String(input))).not.toEqual(expect.arrayContaining([
+      expect.stringMatching(/(?:sarkariresult|rojgarresult)\.com/i),
+    ]));
   } finally { release(); read.mockRestore(); update.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -1710,10 +1721,10 @@ describe('aggregator regressions', () => {
 });
 
 
-it.each(['admit_card', 'answer_key'] as const)('retains LLM fields for %s notices from Rojgar Result', async status => {
+it.each(['admit_card', 'answer_key'] as const)('retains LLM fields for %s notices from FreeJobAlert', async status => {
   const bridge = await import('../services/llmBridge.js');
   const spy = vi.spyOn(bridge, 'extractWithFreeLlmBridge').mockResolvedValue({isNewJob: false, title: '', organization: '', level: 'national', state: '', category: 'SSC', summary: 'Notice details', lastDate: '2099-12-31', qualification: ['Graduate'], minAge: 18, maxAge: 30, vacancies: 10, importantDates: [], vacancyBreakdown: [], fees: [], selectionProcess: []});
-  const [base] = parseHtmlToJobs('<a href="/notice">SSC Recruitment 2099</a>', 'Rojgar Result', 'https://www.rojgarresult.com');
+  const [base] = parseHtmlToJobs('<a href="/articles/notice">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<article>Notice</article>')));
   try {
     const result = await enrichJobDetail({ ...base, status });
@@ -1866,4 +1877,107 @@ it('extracts clean IndGovtJobs table rows', () => {
   expect(jobs).toHaveLength(1);
   expect(jobs[0]).toMatchObject({ title: 'SSC Recruitment 2099', sourcePortal: 'IndGovtJobs', sourceUrl: 'https://www.indgovtjobs.in/2026/ssc-recruitment.html', lastDate: '2099-12-31' });
   expect(getInitialPortalStatuses()).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'IndGovtJobs', url: 'https://www.indgovtjobs.in/' })]));
+});
+
+it.each([
+  ['BSF HC RO / RM PET / PST Result 2026', 'result'],
+  ['SSC CGL Cut-off 2026', 'result'],
+  ['SSC CGL Eligible List 2026', 'result'],
+  ['SSC CGL Interview Letter 2026', 'admit_card'],
+  ['SSC CGL Call Letter 2026', 'admit_card'],
+  ['SSC CGL Answer Key and Result 2026', 'answer_key'],
+  ['SSC CGL Syllabus and Answer Key 2026', 'syllabus'],
+])('classifies %s using phase precedence', (title, status) => {
+  const [job] = parseHtmlToJobs(`<a href="/notice">${title}</a>`, 'Generic', 'https://example.com');
+  expect(job).toMatchObject({ status, examPhase: status });
+});
+
+it.each([
+  ['BSF', 'Defence', 'national'],
+  ['CRPF', 'Defence', 'national'],
+  ['CISF', 'Defence', 'national'],
+  ['ITBP', 'Defence', 'national'],
+  ['SSB', 'Defence', 'national'],
+  ['Assam Rifles', 'Defence', 'national'],
+  ['Coast Guard', 'Defence', 'national'],
+  ['AFCAT', 'Defence', 'state'],
+  ['IB', 'Police', 'national'],
+  ['Intelligence Bureau', 'Police', 'national'],
+  ['CBI', 'Police', 'national'],
+  ['NIA', 'Police', 'national'],
+  ['Civil Judge', 'Judiciary', 'state'],
+])('classifies %s notices from a state hub', (name, category, level) => {
+  const [job] = parseHtmlToJobs(`<a href="/articles/notice">${name} Recruitment 2026</a>`, 'FreeJobAlert Bihar', 'https://www.freejobalert.com/bihar-government-jobs/');
+  expect(job).toMatchObject({ category, level });
+  expect(job.organization).not.toBe(category);
+});
+
+it('retains separate phase postings with stable IDs and one canonical key', () => {
+  const jobs = parseHtmlToJobs('<a href="/cgl">SSC CGL Recruitment 2026</a><a href="/result">SSC CGL Result 2026</a>', 'Generic', 'https://example.com');
+  expect(deduplicateJobs(jobs)).toHaveLength(2);
+  expect(jobs.map(job => job.examPhase)).toEqual(['notification', 'result']);
+  expect(new Set(jobs.map(job => job.canonicalExamKey))).toEqual(new Set([['staff selection commission', 'ssc cgl 2026'].join('\0')]));
+  for (const job of jobs) {
+    expect(job).toMatchObject({ organization: 'Staff Selection Commission', shortName: 'SSC', id: createHash('sha256').update(job.sourceUrl).digest('hex').slice(0, 20) });
+  }
+});
+
+it('refreshes grouping metadata on jobs already in the store', () => {
+  const [job] = parseHtmlToJobs('<a href="/notice">SSC CGL Result 2026</a>', 'Generic', 'https://example.com');
+  const [merged] = mergeSyncedJobs([{ ...job, advtNo: '07/2026', examPhase: undefined, canonicalExamKey: 'old' }], []);
+  expect(merged).toMatchObject({ id: job.id, examPhase: 'result', canonicalExamKey: ['staff selection commission', '07 2026', 'ssc cgl 2026'].join('\0') });
+});
+
+it('preserves the board cell and resolves only its short name', () => {
+  const table = '<table><tr><td>staff  selection commission</td><td><a href="/articles/notice">CGL Recruitment 2026</a></td><td>Graduate</td><td>ADV 02</td><td></td></tr></table>';
+  expect(parseLatestTableRows(table)[0]).toMatchObject({
+    organization: 'staff  selection commission', shortName: 'SSC',
+    canonicalExamKey: ['staff selection commission', 'adv 02', 'cgl 2026'].join('\0'),
+  });
+});
+
+it('keeps undated rows and applies both inclusive age limits before the fallback anchor scan', async () => {
+  const row = (name: string, posted: string, deadline: string) =>
+    `<tr><td>SSC</td><td><a href="/articles/${name}">${name} Recruitment 2026</a></td><td>Graduate</td><td>${posted}</td><td>${deadline}</td></tr>`;
+  const table = (rows: string[]) => `<table><tr><th>Board</th><th>Post Name</th><th>Qualification</th><th>Posted Date</th><th>Last Date</th></tr>${rows.join('')}</table>`;
+  const stale = [row('OldPost', '07/10/2026', ''), row('OldDeadline', '', '06/11/2026')];
+  const fresh = [row('Boundary', '08/10/2026', '07/11/2026'), row('Undated', '', '')];
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date('2026-12-07T12:00:00Z'));
+  try {
+    expect(parseLatestTableRows(table([...stale, ...fresh])).map(job => job.title)).toEqual(['Boundary Recruitment 2026', 'Undated Recruitment 2026']);
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      if (String(input).endsWith('/latest-notifications/')) return new Response(table(stale));
+      throw new Error('offline');
+    }));
+    const result = await syncAllPortals();
+    expect(result.jobs.some(job => /\/articles\/(OldPost|OldDeadline)$/.test(job.sourceUrl))).toBe(false);
+  } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
+it('blocks requests to disabled hosts from stored links and redirects', async () => {
+  const [disabled, enabled] = [
+    ...parseHtmlToJobs('<a href="/notice">SSC Recruitment 2099</a>', 'Sarkari Result', 'https://www.sarkariresult.com'),
+    ...parseHtmlToJobs('<a href="/articles/notice">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com'),
+  ];
+  const fetchMock = vi.fn(async () => new Response(null, { status: 302, headers: { location: 'https://www.rojgarresult.com/notice' } }));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    expect(await enrichJobDetail(disabled)).toBe(disabled);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await enrichJobDetail(enabled)).toBe(enabled);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockClear();
+    await syncAllPortals();
+    expect(fetchMock).toHaveBeenCalledTimes(11);
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('upgrades official site anchors and preserves HTTP on lookalike hostnames', async () => {
+  const [job] = parseHtmlToJobs('<a href="/articles/links">SSC Recruitment 2099</a>', 'FreeJobAlert', 'https://www.freejobalert.com');
+  const page = '<a href="http://jobs.nic.in">Official Website</a><a href="http://gov.in.example.com/apply">Apply Online</a>';
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(page)));
+  try {
+    expect(await enrichJobDetail(job)).toMatchObject({ officialSiteUrl: 'https://jobs.nic.in/', applyUrl: 'http://gov.in.example.com/apply' });
+  } finally { vi.unstubAllGlobals(); }
 });

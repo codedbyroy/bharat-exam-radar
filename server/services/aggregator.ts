@@ -1,6 +1,9 @@
 import { deduplicateDates, parseFallbackDate } from './dateUtils.js';
 import { createHash } from 'node:crypto';
 import * as cheerio from 'cheerio';
+import { XMLParser } from 'fast-xml-parser';
+import { detectExamPhase, refreshCanonicalExam } from './canonicalExam.js';
+import { extractOrganization, shortNameFor } from './organization.js';
 import { readStore, updateStore } from './store.js';
 import { extractArticle } from './readability.js';
 import { extractWithFreeLlmBridge } from './llmBridge.js';
@@ -16,6 +19,9 @@ const portals = [
   {id:'rojgar-result',name:'Rojgar Result',url:'https://www.rojgarresult.com/'},
   {id:'indgovtjobs',name:'IndGovtJobs',url:'https://www.indgovtjobs.in/'},
 ];
+const disabledPortalIds = new Set(['sarkari-result', 'rojgar-result']);
+const disabledPortalHost = /(?:^|\.)(?:sarkariresult|rojgarresult)\.com\.?$/i;
+
 let trendingItems: TrendingItem[] = [];
 export function getTrendingItems(): TrendingItem[] { return trendingItems; }
 const cache = new Map<string, JobPosting[]>();
@@ -33,7 +39,7 @@ export function isAggregatorHost(hostname: string): boolean {
 export function supportsEnrichment(sourceUrl: string): boolean {
   try {
     const url = new URL(sourceUrl);
-    return /^https?:$/.test(url.protocol) && isAggregatorHost(url.hostname) && (!/(^|\.)freejobalert\.com$/i.test(url.hostname) || /^\/articles(?:\/|$)/i.test(url.pathname));
+    return /^https?:$/.test(url.protocol) && isAggregatorHost(url.hostname) && !disabledPortalHost.test(url.hostname) && (!/(^|\.)freejobalert\.com$/i.test(url.hostname) || /^\/articles(?:\/|$)/i.test(url.pathname));
   } catch { return false; }
 }
 const states: [RegExp, string][] = [
@@ -55,15 +61,15 @@ const categories: [RegExp, ExamCategory, string][] = [
   [/\b(?:upsc|nda|cds|ias|union public service commission)\b/i, 'UPSC', 'UPSC'],
   [/\b(?:bssc|ssc|staff selection commission)\b/i, 'SSC', 'SSC'],
   [/\b(?:railway|railways|rrb|rrc)\b/i, 'Railways', 'Railways'],
-  [/\b(?:army|navy|air force|agniveer|defence|defense)\b/i, 'Defence', 'Defence'],
-  [/\b(?:csbc|bpssc|police|constable|si|sub[ -]inspector|daroga|home guard|slprb)\b/i, 'Police', 'Police'],
-  [/\b(?:court|judiciary|judicial|dlsa)\b/i, 'Judiciary', 'Judiciary'],
+  [/\b(?:army|navy|air force|agniveer|defence|defense|bsf|crpf|cisf|itbp|ssb|assam rifles|coast guard|afcat)\b/i, 'Defence', 'Defence'],
+  [/\b(?:csbc|bpssc|police|constable|si|sub[ -]inspector|daroga|home guard|slprb|ib|intelligence bureau|cbi|nia)\b/i, 'Police', 'Police'],
+  [/\b(?:court|judiciary|judicial|dlsa|civil judge)\b/i, 'Judiciary', 'Judiciary'],
   [/(?<!non[- ])\b(?:stet|tre|tet|teacher|teaching|lecturer|kvs|nvs|dsssb|nta|ugc|professor|faculty|tgt|pgt|prt|uptet|ctet|btet|htet|reet|emrs|central university|curaj|shikshak)\b/i, 'Teaching', 'Teaching'],
   [/\b(?:bpsc|uppsc|mppsc|rpsc|mpsc|a edo|aedo|psc|civil services)\b/i, 'State PSC', 'State PSC'],
   [/\b(?:psu|ntpc|ongc|bhel|sail|isro|drdo|iocl|hpcl|bpcl|gail|rcf|nlc|iffco|kribhco|bel|hal|barc|csir|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|bric)\b/i, 'PSU', 'Recruitment'],
   [/\b(?:collectorate|pds|welfare|patwari|clerk|state govt)\b/i, 'State Govt', 'State Govt'],
 ];
-const nationalPattern = /\b(?:ippb|nabfid|nabard|sidbi|sebi|irdai|lic|nicl|niacl|uiic|oicl|pnb|canara|bob|bank of baroda|indian bank|central bank|aiims|iit|nit|iiit|curaj|central university|csir|bric|iffco|kribhco|rcf|nlc|nbems|jipmer|pgimer|esic|barc|iocl|hpcl|bpcl|gail|bel|hal|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|ntpc|ongc|bhel|sail|upsc|ssc|ibps|sbi|rbi|rrb|railway|crpf|bsf|cisf|itbp|nda|cds|agniveer|army|navy|air force|isro|drdo|neet|gate|supreme court|all india|central govt|central government)\b/i;
+const nationalPattern = /\b(?:ippb|nabfid|nabard|sidbi|sebi|irdai|lic|nicl|niacl|uiic|oicl|pnb|canara|bob|bank of baroda|indian bank|central bank|aiims|iit|nit|iiit|curaj|central university|csir|bric|iffco|kribhco|rcf|nlc|nbems|jipmer|pgimer|esic|barc|iocl|hpcl|bpcl|gail|bel|hal|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|ntpc|ongc|bhel|sail|upsc|ssc|ibps|sbi|rbi|rrb|railway|crpf|bsf|cisf|itbp|ssb|assam rifles|coast guard|intelligence bureau|cbi|nia|ib|nda|cds|agniveer|army|navy|air force|isro|drdo|neet|gate|supreme court|all india|central govt|central government)\b/i;
 
 const day = 86400000;
 
@@ -185,8 +191,13 @@ function titleVacancies(title: string): number {
 
 const genericLabel = /^(?:upcoming notifications?|any post[ -]?graduate|click here|read more|view all|teaching|banking|police|recruitment|medical)$/i;
 const jobKeyword = /\b(?:recruitment|examinations?|exams?|posts?|vacanc(?:y|ies)|total\s*:\s*\d+|syllabus|score[\s_-]*cards?|results?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?|(?:bpsc|ssc|upsc|bssc|bpssc|aiims)\b.*\b(?:notices?|notifications?))\b/i;
-function hasJobSignal(title: string, vacancies: number, lastDate: string): boolean {
-  return !genericLabel.test(title.trim()) && (vacancies > 0 || Boolean(lastDate) || jobKeyword.test(title));
+function hasJobSignal(title: string, vacancies: number, lastDate: string, status = titleStatus(title)): boolean {
+  return !genericLabel.test(title.trim()) && (vacancies > 0 || Boolean(lastDate) || jobKeyword.test(title) || status !== 'unverified');
+}
+
+function titleStatus(title: string): JobPosting['status'] {
+  const phase = detectExamPhase(title);
+  return phase === 'notification' || phase === 'other' ? 'unverified' : phase;
 }
 
 export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string, deferExpiry = false): JobPosting[] {
@@ -209,7 +220,9 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
       if (deferExpiry || !expired(job)) jobs.push(job);
       job.sourcePortal = portalName;
     });
-    return deduplicateJobs(jobs);
+    const unique = deduplicateJobs(jobs);
+    unique.forEach(refreshCanonicalExam);
+    return unique;
   }
   const bihar = /^(?:FreeJobAlert Bihar|BPSC|BSSC|CSBC|BPSSC|BTSC|SHSB|BELTRON)$/i.test(portalName);
   const newJobsOnly = /^FreeJobAlert RSS$/i.test(portalName) || (/^FreeJobAlert$/i.test(portalName) && /^\/(?:latest-notifications|feed)\/?$/i.test(new URL(baseUrl).pathname));
@@ -218,9 +231,10 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const rawTitle = $(element).text().replace(/\s+/g, ' ').trim();
     const lastDate = deadline(rawTitle);
     const title = cleanTitle(rawTitle);
+    const status = titleStatus(title);
     const href = $(element).attr('href')?.trim();
     if (genericLabel.test(title)) return;
-    if (!deferExpiry && !hasJobSignal(title, titleVacancies(title), lastDate)) return;
+    if (!deferExpiry && !hasJobSignal(title, titleVacancies(title), lastDate, status)) return;
     if (!href || title.length < 12 || /^(?:#|javascript:|mailto:|tel:)/i.test(href)) return;
     let url: URL;
     try { url = new URL(href, baseUrl); } catch { return; }
@@ -230,7 +244,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     if (newJobsOnly && /\b(?:results?|score[\s_-]*cards?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title)) return;
     if (/^(?:sarkari result|exam pattern|interview results|latest notifications|govt jobs without exam|freejobalert\.com.*|all india govt jobs|(?:8th|10th|12th) pass govt jobs)$/i.test(title)) return;
     if (/^(?:\/|.*\/(?:sarkariresult|exam-pattern|interview-results|latest-notifications|government-jobs-without-exams|admit-card|syllabus|answer-key|cut-off)\/?)$/i.test(url.pathname)) return;
-    if (!/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|results?|syllabus|score[\s_-]*cards?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title) && !(/freejobalert/i.test(portalName) && /^\/articles\//i.test(url.pathname))) return;
+    if (status === 'unverified' && !/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|results?|syllabus|score[\s_-]*cards?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title) && !(/freejobalert/i.test(portalName) && /^\/articles\//i.test(url.pathname))) return;
     if (/^(?:admit\s*cards?\s*[|/]\s*results?|results?\s*[|/]\s*admit\s*cards?)$/i.test(title)) return;
     const categoryMatch = categories.find(([pattern]) => pattern.test(title));
     const portalCategory = /^(?:CSBC|BPSSC)$/i.test(portalName) ? categories.find(c => c[1] === 'Police')! : /^BPSC$/i.test(portalName) ? categories.find(c => c[1] === 'State PSC')! : /^BSSC$/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : /^(?:BTSC|SHSB|BELTRON)$/i.test(portalName) ? categories.find(c => c[1] === 'State Govt')! : /upsc/i.test(portalName) ? categories.find(c => c[1] === 'UPSC')! : /\bssc\b/i.test(portalName) ? categories.find(c => c[1] === 'SSC')! : undefined;
@@ -244,12 +258,12 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const level: JobLevel = state === 'All India' ? 'national' : 'state';
     const vacancies = titleVacancies(title);
     const prefix = title.match(/^(.+?)(?:\s+(?:recruitment|vacanc(?:y|ies)|notification|exam|posts?|clerk)\b|\s*[-–—|])/i)?.[1]?.trim();
-    const inferredOrg = prefix && !genericLabel.test(prefix) ? prefix : title.match(/^[A-Z]{2,}\b/)?.[0] || '';
-    const organization = match[1] === 'State Govt' || genericLabel.test(match[2]) ? (inferredOrg || (level === 'national' ? 'Central Govt' : 'State Govt')) : match[2];
+    const inferredOrg = prefix && !genericLabel.test(prefix) ? prefix : title.match(/^[A-Z]{2,}\b/)?.[0];
+    const organization = extractOrganization(title) ?? inferredOrg ?? (level === 'national' ? 'Central Govt' : 'State Govt');
     const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
-    jobs.push({ id, title, organization, shortName: organization, level, state, category: match[1], vacancies,
+    jobs.push({ id, title, organization, shortName: shortNameFor(organization), level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
-      examCenters: examCentersForState(state), postingLocations: [], status: /\bsyllabus\b/i.test(title) ? 'syllabus' : /\banswer[\s_-]*keys?\b/i.test(title) ? 'answer_key' : /\b(?:admit[\s_-]*cards?|hall[\s_-]*tickets?|pet|pst)\b/i.test(title) ? 'admit_card' : /\b(?:result|results|score[\s_-]*cards?|merit list|eligible list|cut off)\b/i.test(title) ? 'result' : 'unverified', applyUrl: '', notificationUrl: '',
+      examCenters: examCentersForState(state), postingLocations: [], status, applyUrl: '', notificationUrl: '',
       sourcePortal: portalName, sourceUrl: url.href, summary: `${organization} published ${title}.${lastDate ? ` The application deadline is ${lastDate}.` : ''}`,  selectionProcess: [], postedAt: new Date(Date.now() - jobs.length).toISOString() });
     updateStatus(jobs[jobs.length - 1]);
     if (!deferExpiry && expired(jobs[jobs.length - 1])) jobs.pop();
@@ -259,6 +273,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     (/\b(?:notices?|notifications?)\b/i.test(job.title) ? 2 : 0) +
     (/\b20\d{2}\b/.test(job.title) ? 1 : 0);
   const unique = deduplicateJobs(jobs);
+  unique.forEach(refreshCanonicalExam);
   return unique.length > 60 ? unique.sort((a, b) => signal(b) - signal(a)).slice(0, 60) : unique;
 }
 
@@ -273,7 +288,10 @@ function qualificationsFromText(value: string): JobPosting['qualification'] {
 }
 
 export function parseLatestTableRows(html:string, portalName='FreeJobAlert', baseUrl='https://www.freejobalert.com/latest-notifications/'): JobPosting[] {
-  const $ = cheerio.load(html);
+  return parseLatestRows(cheerio.load(html), portalName, baseUrl);
+}
+
+function parseLatestRows($: cheerio.CheerioAPI, portalName: string, baseUrl: string): JobPosting[] {
   const jobs:JobPosting[] = [];
   $('tr').each((_, row) => {
     const cells = $(row).children('td').toArray();
@@ -282,29 +300,32 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
     const href = anchor.attr('href');
     if (!href) return;
     const values = cells.map(cell => $(cell).text().replace(/\s+/g, ' ').trim());
-    const hasLeadingDate = Boolean(parseDate(values[0]));
-    const offset = hasLeadingDate ? 1 : 0;
+    const leadingDate = parseDate(values[0]);
     const table = $(row).closest('table');
     const headerRow = table.find('thead tr').first().length ? table.find('thead tr').first() : table.find('tr').first();
     const headers = headerRow.children('th').toArray().map(cell => $(cell).text().trim());
     const index = (pattern: RegExp, fallback: number) => { const found = headers.findIndex(header => pattern.test(header)); return found >= 0 ? found : fallback; };
-    const boardIndex = index(/recruitment board|organization|department/i, offset);
+    const postedDateIndex = index(/\b(?:post(?:ed)?|publish(?:ed)?)\s*date\b|\bdate\s*(?:posted|published)\b/i, -1);
+    const offset = leadingDate || postedDateIndex === 0 ? 1 : 0;
+    const boardIndex = index(/\bboard\b|organization|department/i, offset);
     const titleIndex = index(/post name|job title/i, offset + 1);
     const advtIndex = index(/advt|advertisement/i, -1);
+    const postedDate = postedDateIndex < 0 ? leadingDate : parseDate(values[postedDateIndex] || '');
     const title = values[titleIndex] || anchor.text().trim();
     const markup = cheerio.load('<a></a>'); markup('a').attr('href',href).text(title.length < 12 ? `${values[boardIndex]} ${title} Recruitment` : title);
     const job = parseHtmlToJobs(markup.html(),portalName,baseUrl,true)[0];
     if (!job) return;
     job.title = title;
-    if (hasLeadingDate) job.postedAt = new Date(`${parseDate(values[0])}T00:00:00Z`).toISOString();
-    job.organization = values[boardIndex] && !genericLabel.test(values[boardIndex]) ? values[boardIndex] : job.organization;
+    if (postedDate) job.postedAt = `${postedDate}T00:00:00.000Z`;
+    const boardCell = $(cells[boardIndex]).text().trim();
+    if (boardCell) job.organization = boardCell;
     const classification = `${job.organization} ${title}`;
     job.category = categories.find(([pattern]) => pattern.test(classification))?.[1] ?? job.category;
     if (nationalPattern.test(classification)) { job.level = 'national'; job.state = 'All India'; }
     else { const state = states.find(([pattern]) => pattern.test(classification))?.[1]; if (state) { job.level = 'state'; job.state = state; } }
     job.examCenters = examCentersForState(job.state);
-    job.shortName = job.organization;
-    const dateIndex = headers.findIndex((header, i) => i !== boardIndex && i !== titleIndex && !/post(?:ed)?\s*date|start\s*date|\b(?:exam(?:ination)?|admit\s*card|result|fee|correction|objection)\b/i.test(header) && /last\s*date|closing\s*(?:date|on)|deadline|end\s*date|due\s*date|apply(?:\s*online)?\s*by|(?:apply|application)\s*(?:cut[\s-]*off\s*(?:window|date)|window)/i.test(header));
+    job.shortName = shortNameFor(job.organization);
+    const dateIndex = headers.findIndex((header, i) => i !== boardIndex && i !== titleIndex && i !== postedDateIndex && !/post(?:ed)?\s*date|start\s*date|\b(?:exam(?:ination)?|admit\s*card|result|fee|correction|objection)\b/i.test(header) && /last\s*date|closing\s*(?:date|on)|deadline|end\s*date|due\s*date|apply(?:\s*online)?\s*by|(?:apply|application)\s*(?:cut[\s-]*off\s*(?:window|date)|window)/i.test(header));
     const qualificationIndex = index(/qualification|eligibility/i, -1);
     const eligibleVacancyHeader = (header: string, i: number) => i !== titleIndex && i !== boardIndex && !/\bdate\b|\bpost\s*code\b|\bpostal\s*address\b/i.test(header);
     let vacancyIndex = headers.findIndex((header, i) => eligibleVacancyHeader(header, i) && /\b(?:total\s*|no\.?\s*of\s*)?vacanc(?:y|ies)\b|\bvacancy\s*details\b/i.test(header));
@@ -336,11 +357,18 @@ export function parseLatestTableRows(html:string, portalName='FreeJobAlert', bas
       advertisements.sort((a, b) => Math.abs(a.i - (offset + 3)) - Math.abs(b.i - (offset + 3)));
       if (advertisements[0]) job.advtNo = advertisements[0].value;
     }
+    if ((daysLeft(postedDate) ?? 0) < -60 || (daysLeft(job.lastDate) ?? 0) < -30) {
+      // Keep the link out of the portal's fallback anchor scan as well.
+      $(row).remove();
+      return;
+    }
     if (!hasJobSignal(title, job.vacancies, job.lastDate)) return;
     job.qualification = qualificationsFromText(qualification);
     const facts = [job.vacancies ? `${job.vacancies} vacancies` : '', qualification ? `qualification: ${qualification}` : ''].filter(Boolean);
     job.summary = `${job.organization} published ${job.title}.${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).length ? ` ${[...facts, job.lastDate ? `last date: ${job.lastDate}` : ''].filter(Boolean).join('; ')}.` : ''}`;
-    updateStatus(job); if (!expired(job)) jobs.push(job);
+    updateStatus(job);
+    refreshCanonicalExam(job);
+    if (!expired(job)) jobs.push(job);
   });
   return jobs;
 }
@@ -505,12 +533,13 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     if (sameUrlFresh) return merge(job, sameUrlFresh, false);
     const fresh = rankedFresh.find(candidate => candidate.sourceUrl !== job.sourceUrl && jobKey(candidate) === jobKey(job));
     return fresh ? merge(job, fresh, true) : job;
-  }).map(job => { const updated = {...job}; updateStatus(updated); return updated; })
+  }).map(job => { const updated = {...job}; updateStatus(updated); refreshCanonicalExam(updated); return updated; })
     .filter(job => bookmarks.includes(job.id) || !expired(job));
   const bookmarked = reconciled.filter(job => bookmarks.includes(job.id));
   const priorityIds = new Set([...preserved, ...jobs.filter(job => currentIds.has(job.id))].map(job => job.id));
   const unique = deduplicateJobs([...bookmarked, ...reconciled.filter(job => priorityIds.has(job.id)), ...reconciled.filter(job => currentIds.has(job.id) && !priorityIds.has(job.id)), ...reconciled.filter(job => !currentIds.has(job.id))]);
   const retainedIds = new Set(unique.map(job => job.id));
+  unique.forEach(refreshCanonicalExam);
   return [...unique, ...bookmarked.filter(job => !retainedIds.has(job.id) && retainedIds.add(job.id))];
 }
 
@@ -527,28 +556,48 @@ export function syncAllPortals(protectedBookmarkIds: Iterable<string | number> =
 
 let syncBackgroundEnrich = true;
 
+type RssItem = Partial<Record<'title' | 'link' | 'pubDate' | 'updated' | 'lastBuildDate' | 'description', unknown>>;
+
 async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
   const syncStartedAt = Date.now();
   const saved = await readStore();
   const initialJobs = new Map(saved.jobs.map(job => [job.id, JSON.stringify(job)]));
-  const results = await Promise.all(portals.map(async portal => {
+  const activePortals = portals.filter(portal => !disabledPortalIds.has(portal.id));
+  const results = await Promise.all(activePortals.map(async portal => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetch(portal.url, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' } });
+      let portalUrl = portal.url;
+      const request: RequestInit = { redirect: 'manual', signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' } };
+      let response = await fetch(portalUrl, request);
+      for (let redirects = 0; [301, 302, 303, 307, 308].includes(response.status); redirects++) {
+        const location = response.headers.get('location');
+        if (!location || redirects >= 20) break;
+        const target = new URL(location, portalUrl);
+        if (!/^https?:$/.test(target.protocol) || disabledPortalHost.test(target.hostname)) break;
+        portalUrl = target.href;
+        response = await fetch(portalUrl, request);
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const body = await response.text();
       let jobs: JobPosting[];
       if (portal.id === 'free-job-alert-rss') {
-        const xml = cheerio.load(body, { xmlMode: true });
-        jobs = xml('item').toArray().flatMap((item, index) => {
-          const title = xml(item).find('title').first().text();
-          const link = xml(item).find('link').first().text();
-          const date = xml(item).find('pubDate').first().text();
-          const modified = xml(item).find('updated, lastBuildDate').first().text();
-          const description = cheerio.load(xml(item).find('description').first().text()).text().replace(/\s+/g, ' ').trim();
+        const parser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, removeNSPrefix: true, trimValues: false });
+        const feed: { rss?: { channel?: { item?: RssItem | RssItem[] } } } = parser.parse(body);
+        const items = [feed.rss?.channel?.item ?? []].flat();
+        const rssText = (value: unknown): string => {
+          const field = Array.isArray(value) ? value[0] : value;
+          return typeof field === 'string' ? field.trim() : '';
+        };
+        jobs = items.flatMap((item, index) => {
+          if (!item || typeof item !== 'object') return [];
+          const title = rssText(item.title);
+          const link = rssText(item.link);
+          const date = rssText(item.pubDate);
+          const modified = rssText(item.updated) || rssText(item.lastBuildDate);
+          const description = cheerio.load(rssText(item.description)).text().replace(/\s+/g, ' ').trim();
           const anchor = cheerio.load('<a></a>'); anchor('a').attr('href',link).text(title);
-          return parseHtmlToJobs(anchor.html(), portal.name, portal.url, true).map(job => {
+          return parseHtmlToJobs(anchor.html(), portal.name, portalUrl, true).map(job => {
             Object.assign(job, {summary: description || job.summary, lastDate: deadline(description) || job.lastDate, dateModified: modified || undefined, postedAt: date && !isNaN(Date.parse(date)) ? new Date(date).toISOString() : new Date(Date.now() - index).toISOString()});
             updateStatus(job);
             return job;
@@ -570,8 +619,10 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
         links.forEach(link => markup('main').append(markup('<a></a>').attr('href',link.url).text(link.title)));
         jobs = parseHtmlToJobs(markup.html(), portal.name, portal.url);
       } else {
-        const rows = parseLatestTableRows(body, portal.name, response.url || portal.url);
-        jobs = portal.id === 'free-job-alert' && rows.length ? rows : deduplicateJobs([...rows, ...parseHtmlToJobs(body, portal.name, response.url || portal.url)]);
+        const $ = cheerio.load(body);
+        const baseUrl = response.url || portalUrl;
+        const rows = parseLatestRows($, portal.name, baseUrl);
+        jobs = portal.id === 'free-job-alert' && rows.length ? rows : deduplicateJobs([...rows, ...parseHtmlToJobs($.html(), portal.name, baseUrl)]);
       }
       if (!jobs.length) throw new Error('No job listings found');
       cache.set(portal.id, jobs);
@@ -581,7 +632,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       return { jobs, status: { ...portal, status: jobs.length ? 'cached' as const : 'error' as const, fetchedCount: jobs.length, lastSyncedAt: '', error: error instanceof Error ? error.message : String(error) } };
     } finally { clearTimeout(timeout); }
   }));
-  await updateStore(store => { store.portalCache = { ...store.portalCache, ...Object.fromEntries(results.map((result,i) => [portals[i].id,result.jobs])) }; if (results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok') store.trending = trendingItems; });
+  await updateStore(store => { store.portalCache = { ...store.portalCache, ...Object.fromEntries(results.map((result,i) => [activePortals[i].id,result.jobs])) }; if (results.find((r,i) => activePortals[i].id === 'free-job-alert-trending')?.status.status === 'ok') store.trending = trendingItems; });
   const okPortalNames = new Set(results.filter(result => result.status.status === 'ok').map(result => result.status.name));
   const freshUrls = new Set(results.filter(result => result.status.status === 'ok').flatMap(result => result.jobs.map(job => canonicalSourceUrl(job.sourceUrl))));
   const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), syncStartedAt, [...saved.bookmarks, ...syncProtectedIds], okPortalNames);
@@ -612,7 +663,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       else enrichmentRetryAt.set(candidate.id, Date.now() + enrichmentCooldown);
     }
   }
-  const trending = results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
+  const trending = results.find((r,i) => activePortals[i].id === 'free-job-alert-trending')?.status.status === 'ok' ? trendingItems : saved.trending ?? [];
   trendingItems = trending;
   let prunedJobs = new Map<string, JobPosting>();
   const updated = await updateStore(store => {
@@ -684,6 +735,11 @@ export function enrichPendingJobs(options: { maxJobs?: number; maxDurationMs?: n
   });
 }
 
+function officialUrl(url: URL): string {
+  if (url.protocol === 'http:' && /(?:^|\.)(?:gov|nic)\.in\.?$/i.test(url.hostname)) url.protocol = 'https:';
+  return url.href;
+}
+
 export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Promise<JobPosting> {
   const timeoutSignal = AbortSignal.timeout(5000);
   try {
@@ -698,7 +754,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       const location = response.headers.get('location');
       if (!location || redirects >= 3) return job;
       const target = new URL(location, url);
-      if (!/^https?:$/.test(target.protocol) || !isAggregatorHost(target.hostname)) return job;
+      if (!/^https?:$/.test(target.protocol) || !isAggregatorHost(target.hostname) || disabledPortalHost.test(target.hostname)) return job;
       url = target;
     }
     if (!response.ok) return job;
@@ -755,7 +811,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     if (selected) {
       const item = selected;
       jobStructured.push(JSON.stringify(item));
-      if (typeof item.hiringOrganization?.sameAs === 'string') { try { const u = new URL(item.hiringOrganization.sameAs); if (/^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname)) enriched.officialSiteUrl = u.href; } catch { /* Ignore invalid URL. */ } }
+      if (typeof item.hiringOrganization?.sameAs === 'string') { try { const u = new URL(item.hiringOrganization.sameAs); if (/^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname)) enriched.officialSiteUrl = officialUrl(u); } catch { /* Ignore invalid URL. */ } }
       if (typeof item.dateModified === 'string') enriched.dateModified = item.dateModified;
       if (typeof item.validThrough === 'string' && !enriched.lastDate && parseDate(item.validThrough)) enriched.lastDate = parseDate(item.validThrough);
       if (item.datePublished && !isNaN(Date.parse(item.datePublished))) enriched.postedAt = new Date(item.datePublished).toISOString();
@@ -935,9 +991,9 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         try {
           const link = new URL($(el).attr('href')!, url);
           if (!/^https?:$/.test(link.protocol) || (isAggregatorHost(link.hostname) || /(^|\.)(facebook\.com|twitter\.com|whatsapp\.com|telegram\.me|t\.me)$/i.test(link.hostname))) return;
-          if (/apply|application|registration|portal/i.test(label) && !/\.pdf(?:$|[?#])/i.test(link.href) && !/notification|advertisement/i.test(text(el))) enriched.applyUrl = link.href;
-          else if (/notification|official pdf|advertisement/i.test(label) || /\.pdf(?:$|[?#])/i.test(link.href)) enriched.notificationUrl = link.href;
-          else if (/official (?:website|site)/i.test(label)) enriched.officialSiteUrl = link.href;
+          if (/apply|application|registration|portal/i.test(label) && !/\.pdf(?:$|[?#])/i.test(link.href) && !/notification|advertisement/i.test(text(el))) enriched.applyUrl = officialUrl(link);
+          else if (/notification|official pdf|advertisement/i.test(label) || /\.pdf(?:$|[?#])/i.test(link.href)) enriched.notificationUrl = officialUrl(link);
+          else if (/official (?:website|site)/i.test(label)) enriched.officialSiteUrl = officialUrl(link);
         } catch { /* Ignore invalid links. */ }
     });
     let extractionCompleted = true;
@@ -965,7 +1021,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         if (!enriched.selectionProcess.length) enriched.selectionProcess = extracted.selectionProcess;
         // Only accept links already present on the article.
         const links = new Set(content.find('a[href]').toArray().flatMap(el => { try { return [new URL($(el).attr('href')!,url).href]; } catch { return []; } }));
-        const official = (link?:string) => { try { const u = new URL(link || ''); return /^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname) && !/(^|\.)(whatsapp\.com|t\.me)$/i.test(u.hostname) && links.has(u.href) ? u.href : ''; } catch { return ''; } };
+        const official = (link?:string) => { try { const u = new URL(link || ''); return /^https?:$/.test(u.protocol) && !isAggregatorHost(u.hostname) && !/(^|\.)(whatsapp\.com|t\.me)$/i.test(u.hostname) && links.has(u.href) ? officialUrl(u) : ''; } catch { return ''; } };
         const candidateApply = official(extracted.officialApplyUrl);
         const candidatePdf = official(extracted.officialNotificationPdf);
         if (candidateApply && !/\.pdf(?:$|[?#])/i.test(candidateApply) && /apply|application|registration|portal/i.test(candidateApply)) enriched.applyUrl ||= candidateApply;
@@ -977,6 +1033,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
     if (extractionCompleted) enriched.enrichedAt = new Date().toISOString();
     if (job.lastDate !== enriched.lastDate || job.startDate !== enriched.startDate) updateStatus(enriched);
     if (enriched.salary && /information is available in the notification|salary.*pay scale.*selection procedure/i.test(enriched.salary)) enriched.salary = undefined;
+    refreshCanonicalExam(enriched);
     return enriched;
   } catch { return job; }
 }
