@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build --configLoader runner",
+    "test": "npm --prefix .. test -- client/src",
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {

@@ -12,6 +12,34 @@ import { emptyProfile, type Job } from './types'
 
 const job: Job = { id: '1', title: 'Exam notice', organization: 'Board', category: 'SSC', qualification: [], minAge: 0, maxAge: 0, state: 'All India', notificationUrl: 'https://example.org/notice', applyUrl: 'https://example.org/notice' }
 describe('notice presentation', () => {
+ it('renders sanitized links and mobile layout classes in the modal', () => {
+  const html = renderToStaticMarkup(createElement(JobDetailModal, {
+   job: {
+    ...job,
+    title: '<script>unsafe</script>',
+    applyUrl: 'https://alice:secret@example.org/notice',
+    sourceUrl: 'http://127.0.0.1:3001/notice',
+    officialSiteUrl: 'javascript:alert(1)',
+   },
+   close: () => {},
+   bookmarked: false,
+   onBookmark: () => {},
+  }))
+
+  expect(html).toContain('role="dialog"')
+  expect(html).toContain('aria-modal="true"')
+  expect(html).toContain('&lt;script&gt;unsafe&lt;/script&gt;')
+  expect(html).not.toContain('<script>')
+  for (const modifier of ['detail-modal--responsive', 'detail-modal__tabs', 'detail-modal__actions']) {
+   expect(html).toContain(modifier)
+  }
+  expect(html.match(/href="[^"]*"/g)).toEqual(['href="https://example.org/notice"'])
+  expect(html).toContain('target="_blank" rel="noreferrer"')
+  expect(html).toContain('Apply on example.org')
+  expect(html).not.toContain('alice')
+  expect(html).not.toContain('secret')
+ })
+
  it('formats syllabus status', () => { expect(formatStatus('syllabus')).toBe('Syllabus') })
  it('includes unknown eligibility in personalised results', () => {
   expect(eligibilityMatches(job, 'Graduate', '')).toBe(true)
@@ -112,6 +140,9 @@ it('labels aggregator and official destinations safely', () => {
  expect(destinationLabel('https://www.freejobalert.com/notice', 'Apply')).toBe('View notice on www.freejobalert.com')
  expect(destinationLabel('https://ibpsreg.ibps.in/apply', 'Apply')).toBe('Apply on ibpsreg.ibps.in')
  expect(destinationLabel('javascript:alert(1)', 'Apply')).toBe('')
+ expect(destinationLabel('http://LOCALHOST.:8080/notice', 'Apply')).toBe('')
+ expect(destinationLabel('http://127.1/notice', 'Apply')).toBe('')
+ expect(destinationLabel('https://alice:secret@example.org/notice', 'Apply')).toBe('Apply on example.org')
 })
 
 it('syncs enriched details to the grid and matches trending source URLs', () => {
@@ -155,9 +186,33 @@ it('discards a detail response that resolves after sync', async () => {
   }
  })
 
+it.each([
+ 'http://127.0.0.0/',
+ 'http://127.255.255.255:3001/',
+ 'http://127.1/',
+ 'http://[::1]/',
+ 'http://[0:0:0:0:0:0:0:1]/',
+ 'http://::1/',
+ 'http://[::ffff:127.0.0.1]/',
+ 'https://[::FFFF:7FFF:FFFF]/',
+ 'https://Nested.App.LOCALHOST.:443/',
+])('rejects local notice links (%s)', url => {
+ expect(destinationLabel(url, 'Apply')).toBe('')
+ expect(hasDistinctOfficialLink('https://source.example/notice', [url])).toBe(false)
+})
+
+it.each([
+ ['http://128.0.0.1/', '128.0.0.1'],
+ ['http://[::ffff:128.0.0.1]/', '[::ffff:8000:1]'],
+ ['https://127.example/', '127.example'],
+ ['https://app.localhost.example/', 'app.localhost.example'],
+])('allows other notice hosts (%s)', (url, hostname) => {
+ expect(destinationLabel(url, 'Apply')).toBe(`Apply on ${hostname}`)
+})
+
 it('detects valid official links on a different hostname', () => {
  const source = 'https://source.example/notice'
- expect(hasDistinctOfficialLink(source, ['https://SOURCE.example/other', 'javascript://other.example', 'invalid'])).toBe(false)
+ expect(hasDistinctOfficialLink(source, ['https://SOURCE.example/other', 'javascript://other.example', 'http://127.0.0.1', 'http://localhost', 'invalid'])).toBe(false)
  expect(hasDistinctOfficialLink(source, ['https://source.example/other', 'http://official.gov/apply'])).toBe(true)
  expect(hasDistinctOfficialLink(source, [])).toBe(false)
  expect(hasDistinctOfficialLink('invalid', ['https://official.gov'])).toBe(false)

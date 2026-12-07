@@ -1,0 +1,62 @@
+.detail-modal--responsive {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.detail-modal--responsive :is(.detail-modal__close, .detail-modal__save, .detail-modal__tabs > button, .detail-modal__actions > :is(button, a)) {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.detail-modal--responsive .detail-modal__close {
+  display: grid;
+  place-items: center;
+}
+
+.detail-modal--responsive .detail-modal__actions svg {
+  flex-shrink: 0;
+}
+
+@media (max-width: 540px) {
+  .detail-modal--responsive.detail-modal {
+    padding: 16px 16px 24px;
+  }
+
+  .detail-modal--responsive .detail-modal__close {
+    top: 16px;
+    right: 16px;
+  }
+
+  .detail-modal--responsive .detail-modal__tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: visible;
+  }
+
+  .detail-modal--responsive .detail-modal__tabs > button {
+    padding: 6px;
+  }
+
+  .detail-modal--responsive .detail-row {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 12px;
+  }
+
+  .detail-modal--responsive .detail-row > span {
+    white-space: normal;
+  }
+
+  .detail-modal--responsive .detail-modal__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .detail-modal--responsive .detail-modal__actions > :is(button:first-child, a) {
+    grid-column: 1 / -1;
+  }
+
+  .detail-modal--responsive .detail-modal__actions a > span {
+    min-width: 0;
+  }
+}
