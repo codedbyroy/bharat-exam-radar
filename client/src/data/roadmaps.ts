@@ -1,3 +1,5 @@
+import type { Job } from '../types';
+
 export interface RoadmapTopic {
   name: string;
   syllabusItems: string[];
@@ -43,3 +45,41 @@ export const roadmaps: ExamRoadmap[] = [
     stage('Interview', [subject('Personality test', [topic('BPSC', 'Interview', ['Bihar and national current affairs', 'Personal background', 'Communication and judgement'])])]),
   ] },
 ];
+
+
+const categorySyllabus: Record<string, string[]> = {
+  UPSC: ['Indian polity, history and geography', 'Economy, environment and current affairs', 'Essay and answer writing'],
+  SSC: ['Quantitative aptitude and reasoning', 'English comprehension', 'General awareness and computer knowledge'],
+  Banking: ['Quantitative aptitude and data interpretation', 'Reasoning and English', 'Banking and financial awareness'],
+  Railways: ['Mathematics and reasoning', 'General science', 'General awareness and current affairs'],
+  Defence: ['Mathematics and general knowledge', 'English and reasoning', 'Physical fitness and service awareness'],
+  'State PSC': ['State history, geography and polity', 'Indian economy and current affairs', 'Essay and answer writing'],
+  Police: ['General knowledge and reasoning', 'Numerical ability and language', 'Physical fitness and relevant laws'],
+  Teaching: ['Child development and pedagogy', 'Language and subject knowledge', 'Teaching methods and assessment'],
+  PSU: ['Discipline-specific technical knowledge', 'Quantitative aptitude and reasoning', 'English and general awareness'],
+  Judiciary: ['Constitutional, civil and criminal law', 'Evidence and procedural law', 'Legal writing and current legal developments'],
+  Medical: ['Clinical and medical subject knowledge', 'Public health and current guidelines', 'Professional ethics and case practice'],
+  'State Govt': ['State general knowledge and current affairs', 'Reasoning and numerical ability', 'Language and post-specific knowledge'],
+};
+
+export function buildRoadmapForJob(job: Job): ExamRoadmap {
+  const identity = `${job.title} ${job.organization}`;
+  const curated = /\bssc\b|staff selection commission/i.test(identity) ? roadmaps[0]
+    : /\bupsc\b|union public service commission/i.test(identity) ? roadmaps[1]
+    : /\bibps\b|institute of banking personnel selection/i.test(identity) ? roadmaps[2]
+    : /\bbpsc\b|bihar public service commission/i.test(identity) ? roadmaps[3] : undefined;
+  if (curated) return curated;
+  const query = `${job.title} ${job.organization} ${job.category}`;
+  const syllabus = categorySyllabus[job.category] ?? ['General awareness and current affairs', 'Reasoning and numerical ability', 'Post-specific knowledge'];
+  const stages = job.selectionProcess?.filter(Boolean).length
+    ? job.selectionProcess.filter(Boolean)
+    : ['Prelims / Written examination', 'Mains / Skill / PET (if applicable)', 'Interview / Document verification (if applicable)'];
+  return {
+    name: job.title,
+    noticeQuery: job.title,
+    stages: stages.map(name => stage(name, [subject(job.category, [topic(`${query} ${name}`, name, [
+      ...syllabus,
+      `Review the official ${job.organization} notification for the ${name} syllabus and requirements`,
+    ])])])),
+  };
+}
