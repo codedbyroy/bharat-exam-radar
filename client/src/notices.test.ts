@@ -33,9 +33,9 @@ describe('notice presentation', () => {
   for (const modifier of ['detail-modal--responsive', 'detail-modal__tabs', 'detail-modal__actions']) {
    expect(html).toContain(modifier)
   }
-  expect(html.match(/href="[^"]*"/g)).toEqual(['href="https://example.org/notice"'])
-  expect(html).toContain('target="_blank" rel="noreferrer"')
-  expect(html).toContain('Apply on example.org')
+  expect(html).not.toMatch(/href="[^"]*"/)
+  expect(html).not.toContain('target="_blank" rel="noreferrer"')
+  expect(html).not.toContain('Apply on example.org')
   expect(html).not.toContain('alice')
   expect(html).not.toContain('secret')
  })
@@ -142,7 +142,7 @@ it('labels aggregator and official destinations safely', () => {
  expect(destinationLabel('javascript:alert(1)', 'Apply')).toBe('')
  expect(destinationLabel('http://LOCALHOST.:8080/notice', 'Apply')).toBe('')
  expect(destinationLabel('http://127.1/notice', 'Apply')).toBe('')
- expect(destinationLabel('https://alice:secret@example.org/notice', 'Apply')).toBe('Apply on example.org')
+ expect(destinationLabel('https://alice:secret@example.org/notice', 'Apply')).toBe('')
 })
 
 it('syncs enriched details to the grid and matches trending source URLs', () => {
