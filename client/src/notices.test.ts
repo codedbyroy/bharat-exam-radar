@@ -217,3 +217,31 @@ it('detects valid official links on a different hostname', () => {
  expect(hasDistinctOfficialLink(source, [])).toBe(false)
  expect(hasDistinctOfficialLink('invalid', ['https://official.gov'])).toBe(false)
 })
+
+import { isSafeHttpUrl } from './data/roadmaps'
+
+it('rejects credentials in notice links', () => {
+ expect(destinationLabel('https://user:pass@evil.example/x', 'Apply')).toBe('')
+ expect(hasDistinctOfficialLink('https://src.example/n', ['https://user:pass@evil.example/x'])).toBe(false)
+})
+
+it.each([
+ 'http://10.0.0.1/',
+ 'http://172.16.0.1/',
+ 'http://192.168.0.5/',
+ 'http://169.254.169.254/latest',
+ 'http://0.0.0.0/',
+ 'http://[fd00::1]/',
+ 'http://[fe80::1]/',
+ 'http://[::ffff:192.168.0.5]/',
+])('rejects private and link-local URLs (%s)', url => {
+ expect(isSafeHttpUrl(url)).toBeUndefined()
+})
+
+it.each(['http://172.32.0.1/', 'http://128.0.0.1/'])('allows public IPv4 URLs (%s)', url => {
+ expect(isSafeHttpUrl(url)?.href).toBe(url)
+})
+
+it('normalizes the hostname to lowercase', () => {
+ expect(isSafeHttpUrl('https://SSC.gov.in/x')?.hostname).toBe('ssc.gov.in')
+})

@@ -4,26 +4,9 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Bookmark, ExternalLink, X } from 'lucide-react'
+import { isSafeHttpUrl } from '../data/roadmaps'
 import type { Job } from '../types'
 import './detail-modal.css'
-
-function sanitizeExternalUrl(value: string | undefined | null): URL | undefined {
- if (!value) return undefined
- try {
-  const url = new URL(value)
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
-  const hostname = url.hostname.replace(/\.$/, '')
-  if (hostname === 'localhost' || hostname.endsWith('.localhost')) return undefined
-  if (/^127(?:\.\d{1,3}){3}$/.test(hostname) || hostname === '[::1]') return undefined
-  // URL serializes IPv4-mapped IPv6 addresses as hex. 7f is the first byte of 127/8.
-  if (/^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(hostname)) return undefined
-  url.username = ''
-  url.password = ''
-  return url
- } catch {
-  return undefined
- }
-}
 
 type LinkKind = 'Apply' | 'Notification PDF' | 'Official site' | 'View notice'
 
@@ -33,14 +16,14 @@ function labelForHost(host: string, kind: LinkKind): string {
 }
 
 export function destinationLabel(url: string, kind: LinkKind): string {
- const safeUrl = sanitizeExternalUrl(url)
+ const safeUrl = isSafeHttpUrl(url)
  return safeUrl ? labelForHost(safeUrl.hostname, kind) : ''
 }
 
 export function hasDistinctOfficialLink(sourceUrl: string, urls: (string | undefined | null)[]): boolean {
- const source = sanitizeExternalUrl(sourceUrl)
+ const source = isSafeHttpUrl(sourceUrl)
  return !!source && urls.some(value => {
-  const url = sanitizeExternalUrl(value)
+  const url = isSafeHttpUrl(value)
   return !!url && url.hostname !== source.hostname
  })
 }
@@ -62,7 +45,7 @@ export function JobDetailModal({ job: initialJob, close, bookmarked, onBookmark,
 <div role="tabpanel" id="detail-panel-1" aria-labelledby="detail-tab-1" hidden={tab!==1}><div className="detail-block"><h3>Vacancy & fee breakdown</h3>{[...(job.vacancyBreakdown || []),...(job.fees || [])].length ? [...(job.vacancyBreakdown || []),...(job.fees || [])].map((x,i)=><div className="detail-row" key={i}><span>{x.label}</span><strong>{x.value}</strong></div>) : <p>{job.vacancies != null && job.vacancies > 0 ? `${job.vacancies.toLocaleString('en-IN')} total vacancies. ` : ''}Refer to the official notification for details.</p>}</div></div>
 <div role="tabpanel" id="detail-panel-2" aria-labelledby="detail-tab-2" hidden={tab!==2}><div className="detail-block"><h3>Selection process</h3>{job.selectionProcess?.length ? <ol>{job.selectionProcess.map(x=><li key={x}>{x}</li>)}</ol> : <p>Refer to the official notification.</p>}</div>{job.examCenters?.length ? <div className="detail-block"><h3>Exam centres</h3><p>{job.examCenters.join(', ')}</p></div> : null}{job.sourcePortal && <p className="muted">Source: {job.sourcePortal}</p>}</div>
 <div className="modal-actions detail-modal__actions"><button className="secondary-button" onClick={()=>onOpenRoadmap?.(job)}>Syllabus, PYQs &amp; Roadmap</button><button className="secondary-button" disabled={!previous} onClick={previous}>Previous</button><button className="secondary-button" disabled={!next} onClick={next}>Next</button>{([['Apply',job.applyUrl],['View notice',job.sourceUrl],['Notification PDF',job.notificationUrl],['Official site',job.officialSiteUrl]] as const).flatMap(([kind, value]) => {
- const url = sanitizeExternalUrl(value)
+ const url = isSafeHttpUrl(value)
  return url ? [{ kind, href: url.href, label: labelForHost(url.hostname, kind) }] : []
 }).filter(({ href }, index, links) => links.findIndex(link => link.href === href) === index)
  .map(({ kind, href, label }) => <a key={kind} className={kind === 'Apply' ? 'primary-button' : 'secondary-button'} href={href} target="_blank" rel="noreferrer"><span>{label}</span><ExternalLink size={16}/></a>)}</div></motion.section></div> }
