@@ -549,3 +549,104 @@ describe('notice prep entry point', () => {
   expect(buttons[0].closest('.detail-modal__actions')).not.toBeNull()
  })
 })
+
+describe('RoadmapHub graph', () => {
+ const props = {
+  activeJob: { ...job, title: 'SSC CGL notice', examDate: '2026-02-12' },
+  now: Date.parse('2026-01-01T00:00:00Z'),
+  onViewNotices: vi.fn(),
+ }
+
+ it('server-renders graph nodes, dated readiness, and safe resource links', async () => {
+  const { default: RoadmapHub } = await import('./components/RoadmapHub')
+  const html = renderToStaticMarkup(createElement(RoadmapHub, props))
+  const { document } = parseHTML(html)
+  expect(document.querySelector('.roadmap-hub[aria-label="Exam preparation plan"] .roadmap-node')).not.toBeNull()
+  expect(document.querySelector('.roadmap-countdown')?.textContent).toContain('D-42')
+  expect(document.querySelector('progress[role="progressbar"]')).not.toBeNull()
+  expect(document.querySelector('a[target="_blank"][rel~="noreferrer"]')).not.toBeNull()
+  expect(html).not.toMatch(/Weightage unavailable|Difficulty unavailable/)
+ })
+
+ it('keeps stage, topic and checklist order and preserves progress IDs', async () => {
+  const { examCatalog, graphNodesFor, itemIdFor } = await import('./data/roadmaps')
+  const roadmap = examCatalog[0]
+  const before = JSON.stringify(roadmap)
+  const nodes = graphNodesFor(roadmap, 'test-exam')
+  expect(nodes.map(node => node.name)).toEqual(roadmap.stages.map(stage => stage.name))
+  roadmap.stages.forEach((stage, index) => {
+   const topics = stage.subjects.flatMap(subject => subject.topics.map(topic => {
+    const path = [stage.name, subject.name, topic.id ?? topic.name]
+    return {
+     id: itemIdFor(...path),
+     subjectName: subject.name,
+     topic,
+     items: topic.syllabusItems.map(label => ({ id: itemIdFor(...path, label), label })),
+    }
+   }))
+   expect(nodes[index].topics).toEqual(topics)
+  })
+  expect(graphNodesFor(roadmap, 'test-exam')).toEqual(nodes)
+  expect(JSON.stringify(roadmap)).toBe(before)
+ })
+
+ it('has valid weightage and difficulty throughout the catalog', async () => {
+  const { examCatalog, graphNodesFor } = await import('./data/roadmaps')
+  for (const exam of examCatalog) {
+   for (const node of graphNodesFor(exam, exam.name)) {
+    for (const { topic } of node.topics) {
+     expect(typeof topic.weightage).toBe('number')
+     expect(topic.weightage).toBeGreaterThanOrEqual(1)
+     expect(topic.weightage).toBeLessThanOrEqual(100)
+     expect(['foundation', 'moderate', 'advanced']).toContain(topic.difficulty)
+    }
+   }
+  }
+ })
+
+ it.each([false, true])('opens one topic and tracks checkbox readiness with reduced motion = %s', async reduced => {
+  const { default: RoadmapHub } = await import('./components/RoadmapHub')
+  const { window, document } = parseHTML('<html><body><main></main></body></html>')
+  vi.stubGlobal('window', window)
+  vi.stubGlobal('document', document)
+  vi.stubGlobal('matchMedia', () => ({ matches: reduced, addEventListener: vi.fn() }))
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.querySelector('main')!
+  const root = createRoot(container)
+  const click = (element: Element) => act(() => {
+   element.dispatchEvent(new window.Event('click', { bubbles: true }))
+  })
+
+  try {
+   act(() => root.render(createElement(RoadmapHub, props)))
+   const stage = container.querySelector('.roadmap-node--stage')!
+   expect(stage.getAttribute('aria-expanded')).toBe('true')
+   click(stage)
+   expect(stage.getAttribute('aria-expanded')).toBe('false')
+   expect(container.querySelector('.roadmap-node--topic')).toBeNull()
+   click(stage)
+   const [first, second] = container.querySelectorAll('.roadmap-node--topic')
+   click(first)
+   expect(first.getAttribute('aria-expanded')).toBe('true')
+   expect(container.querySelectorAll('.roadmap-detail')).toHaveLength(1)
+   click(second)
+   expect(first.getAttribute('aria-expanded')).toBe('false')
+   expect(second.getAttribute('aria-expanded')).toBe('true')
+   expect(container.querySelectorAll('.roadmap-detail')).toHaveLength(1)
+   const checkbox = container.querySelector<HTMLInputElement>('.roadmap-pill__input')!
+   // Linkedom lacks native checkbox activation.
+   checkbox.checked = true
+   click(checkbox)
+   expect(container.querySelector('.roadmap-readiness [aria-live="polite"]')?.textContent)
+    .toMatch(/· 1 of \d+ items/)
+   if (reduced) {
+    expect(container.querySelector('.roadmap-detail')?.getAttribute('style')).not.toContain('opacity:0')
+    expect(container.querySelector('.roadmap-spine__line')?.getAttribute('style')).not.toContain('scaleY(0)')
+   }
+  } finally {
+   act(() => root.unmount())
+   vi.unstubAllGlobals()
+  }
+ })
+})

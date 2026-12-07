@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useId, useEffect, useRef, useState } from 'react';
 import {
-  applyProgressToggle, buildRoadmapForJob, examCatalog, examIdFor, itemIdFor,
+  applyProgressToggle, buildRoadmapForJob, examCatalog, examIdFor, graphNodesFor,
   loadProgress, planForJob, readiness, roadmapForExamId, safeResourceUrl,
   saveProgress, STUDY_PROGRESS_KEY, type ProgressMap, type RoadmapTopic,
 } from '../data/roadmaps';
@@ -31,8 +32,8 @@ const sourceLabels = {
 
 function topicTags(topic: RoadmapTopic) {
   return <>
-    <span className="roadmap-tag">{topic.weightage === undefined ? 'Weightage unavailable' : `${topic.weightage}% weightage`}</span>
-    <span className="roadmap-tag">{topic.difficulty ?? 'Difficulty unavailable'}</span>
+    <span className="roadmap-tag">{topic.weightage}% weightage</span>
+    <span className="roadmap-tag">{topic.difficulty}</span>
   </>;
 }
 
@@ -64,20 +65,24 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
     ? roadmapForExamId(examId) ?? buildRoadmapForJob(selectedJob)
     : entry.exam;
   const schedule = planForJob(selectedJob ?? entry.job, now);
-  const stages = roadmap.stages.map(stage => ({
-    ...stage,
-    subjects: stage.subjects.map(subject => ({
-      ...subject,
-      topics: subject.topics.map(topic => {
-        const path = [stage.name, subject.name, topic.id ?? topic.name];
-        return {
-          topic, id: itemIdFor(...path),
-          items: topic.syllabusItems.map(label => ({ label, id: itemIdFor(...path, label) })),
-        };
-      }),
-    })),
-  }));
-  const topics = stages.flatMap(stage => stage.subjects.flatMap(subject => subject.topics));
+  const stages = graphNodesFor(roadmap, examId);
+  const topics = stages.flatMap(stage => stage.topics);
+  const graphId = useId();
+  const motionPreference = useReducedMotion();
+  const reduced = motionPreference ?? (typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true);
+  const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({});
+  const [openTopicId, setOpenTopicId] = useState<string | null>();
+  const [pendingFocus, setPendingFocus] = useState<string | null>(null);
+  const topicKey = (id: string) => JSON.stringify([examId, id]);
+  const firstTopic = stages[0]?.topics[0];
+  const activeTopic = openTopicId === undefined && firstTopic ? topicKey(firstTopic.id) : openTopicId;
+
+  useEffect(() => {
+    if (pendingFocus === null) return;
+    checkboxRefs.current.get(pendingFocus)?.focus();
+    setPendingFocus(null);
+  }, [pendingFocus]);
   const topicsById = new Map(topics.map(topic => [topic.id, topic]));
   // The legacy job builder can return a curated syllabus for a custom exam ID.
   const syllabusDiffers = schedule.phases.some(phase => phase.topicIds.some(id => !topicsById.has(id)));
@@ -110,10 +115,12 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
   }
 
   function focusItem(id: string) {
-    const checkbox = checkboxRefs.current.get(id);
-    const accordion = checkbox?.closest('details');
-    if (accordion) accordion.open = true;
-    checkbox?.focus();
+    const stage = stages.find(node => node.topics.some(topic => topic.items.some(item => item.id === id)));
+    const topic = stage?.topics.find(node => node.items.some(item => item.id === id));
+    if (!stage || !topic) return;
+    setExpandedStages(current => ({ ...current, [stage.id]: true }));
+    setOpenTopicId(topicKey(topic.id));
+    setPendingFocus(id);
   }
 
   function resourceLink(url: string, label: string) {
@@ -179,48 +186,79 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
         ))}
       </div>
 
-      <div className="roadmap-stages">
-        {stages.map(stage => (
-          <section className="roadmap-stage" key={stage.name}>
-            <div className="roadmap-stage-heading"><h3>{stage.name}</h3></div>
-            <div className="roadmap-subjects">
-              {stage.subjects.map(subject => (
-                <div className="roadmap-subject" key={subject.name}>
-                  <h4>{subject.name}</h4>
-                  {subject.topics.map(({ topic, id, items }) => (
-                    <details className="roadmap-topic" key={itemIdFor(plan.examId, id)}>
-                      <summary>
-                        {topic.name} {topicTags(topic)}{' '}
-                        <span className="roadmap-topic__counter">{items.filter(item => isChecked(item.id)).length}/{items.length}</span>
-                      </summary>
-                      <div className="roadmap-topic-content">
-                        <h5>Syllabus checklist</h5>
-                        <div className="roadmap-topic-actions">
-                          <button type="button" onClick={() => toggleTopic(items, true)}>Mark all</button>
-                          <button type="button" onClick={() => toggleTopic(items, false)}>Clear</button>
-                        </div>
-                        {items.map(item => (
-                          <label className="roadmap-check" key={item.id}>
-                            <input type="checkbox" ref={node => {
-                              if (node) checkboxRefs.current.set(item.id, node);
-                              else checkboxRefs.current.delete(item.id);
-                            }} checked={isChecked(item.id)} onChange={event => toggle(item.id, event.target.checked)} />
-                            {' '}{item.label}
-                          </label>
-                        ))}
-                        <h5>Previous year questions</h5>
-                        {topic.pyqYears?.map(link => resourceLink(link.url, `${link.year} · ${link.label}`))}
-                        {topic.pyqLinks.map(link => resourceLink(link.url, link.label))}
-                        <h5>YouTube lectures</h5>
-                        {topic.youtubePlaylists.map(link => resourceLink(link.url, `${link.label} · ${link.channel}`))}
-                      </div>
-                    </details>
-                  ))}
-                </div>
-              ))}
-            </div>
-          </section>
-        ))}
+      <div className="roadmap-graph">
+        <div className="roadmap-spine" aria-hidden="true">
+          <motion.div className="roadmap-spine__line"
+            initial={reduced ? false : { scaleY: 0 }} animate={{ scaleY: 1 }}
+            transition={{ duration: reduced ? 0 : 0.45 }} />
+        </div>
+        {stages.map((stage, index) => {
+          const open = expandedStages[stage.id] ?? index === 0;
+          const branchId = `${graphId}-stage-${index}`;
+          const stageItems = stage.topics.flatMap(topic => topic.items);
+          return (
+            <section className="roadmap-stage" key={stage.id}>
+              <button type="button" className="roadmap-node roadmap-node--stage" aria-expanded={open}
+                aria-controls={branchId}
+                onClick={() => {
+                  setExpandedStages(current => ({ ...current, [stage.id]: !open }));
+                  if (open && stage.topics.some(topic => topicKey(topic.id) === activeTopic)) setOpenTopicId(null);
+                }}>
+                <span className="roadmap-node__index">{index + 1}</span>
+                <span>{stage.name}</span>
+                <span className="roadmap-node__counter">{stageItems.filter(item => isChecked(item.id)).length}/{stageItems.length}</span>
+                <span className="roadmap-node__chevron" aria-hidden="true" />
+              </button>
+              <div id={branchId} className="roadmap-branches" hidden={!open}>
+                {open && stage.topics.map(({ id, topic, subjectName, items }, topicIndex) => {
+                  const key = topicKey(id);
+                  const selected = activeTopic === key;
+                  const detailId = `${branchId}-topic-${topicIndex}`;
+                  return (
+                    <div className="roadmap-branch" key={key}>
+                      <span className="roadmap-elbow" aria-hidden="true" />
+                      <button type="button" className="roadmap-node roadmap-node--topic"
+                        aria-expanded={selected} aria-controls={selected ? detailId : undefined}
+                        onClick={() => setOpenTopicId(selected ? null : key)}>
+                        <span><small>{subjectName}</small>{topic.name}</span>
+                        <span className="roadmap-node__counter">{items.filter(item => isChecked(item.id)).length}/{items.length}</span>
+                        <span className="roadmap-node__chevron" aria-hidden="true" />
+                      </button>
+                      {selected && <AnimatePresence>
+                        <motion.div key={key} id={detailId} className="roadmap-detail"
+                          initial={reduced ? false : { opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: reduced ? 0 : 0.22 }}>
+                          <div className="roadmap-detail__tags">{topicTags(topic)}</div>
+                          <h5>Syllabus checklist</h5>
+                          <div className="roadmap-topic-actions">
+                            <button type="button" onClick={() => toggleTopic(items, true)}>Mark all</button>
+                            <button type="button" onClick={() => toggleTopic(items, false)}>Clear</button>
+                          </div>
+                          <div className="roadmap-pills">
+                            {items.map(item => (
+                              <label className="roadmap-pill" key={item.id}>
+                                <input type="checkbox" className="roadmap-pill__input" ref={node => {
+                                  if (node) checkboxRefs.current.set(item.id, node);
+                                  else checkboxRefs.current.delete(item.id);
+                                }} checked={isChecked(item.id)} onChange={event => toggle(item.id, event.target.checked)} />
+                                <span className="roadmap-pill__face">{item.label}</span>
+                              </label>
+                            ))}
+                          </div>
+                          <h5>Previous year questions</h5>
+                          {topic.pyqYears?.map(link => resourceLink(link.url, `${link.year} · ${link.label}`))}
+                          {topic.pyqLinks.map(link => resourceLink(link.url, link.label))}
+                          <h5>YouTube lectures</h5>
+                          {topic.youtubePlaylists.map(link => resourceLink(link.url, `${link.label} · ${link.channel}`))}
+                        </motion.div>
+                      </AnimatePresence>}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
       </div>
     </section>
   );
