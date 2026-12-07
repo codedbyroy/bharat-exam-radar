@@ -424,19 +424,18 @@ describe('RoadmapHub study plan', () => {
  const activeJob: Job = { ...job, title: 'SSC CGL notice', examDate: '2026-02-12' }
  const props = { activeJob, now, onViewNotices: vi.fn() }
 
- it('renders a dated plan, phase cards, readiness, and safe resource links on the server', async () => {
+ it('renders a dated plan, stage tabs, readiness, and safe resource links on the server', async () => {
   const { default: RoadmapHub } = await import('./components/RoadmapHub')
-  const { planForJob } = await import('./data/roadmaps')
   const html = renderToStaticMarkup(createElement(RoadmapHub, props))
   const { document } = parseHTML(`<html><body>${html}</body></html>`)
   expect(document.querySelector('.roadmap-hub')?.getAttribute('aria-label')).toBe('Exam preparation plan')
   expect(document.querySelector('.roadmap-chip-row button')?.textContent).toBe(activeJob.title)
   expect(document.querySelector('.roadmap-countdown')?.textContent).toContain('D-42')
   expect(document.querySelector('.roadmap-countdown')?.hasAttribute('aria-live')).toBe(false)
-  expect(document.querySelector('progress[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
+  expect(document.querySelector('div[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
   expect(document.querySelector('.roadmap-readiness [aria-live="polite"]')?.textContent).toMatch(/^0% ready · 0 of [1-9]\d* items$/)
-  expect(Array.from(document.querySelectorAll('.roadmap-phase'), phase => phase.getAttribute('data-phase')))
-   .toEqual(planForJob(activeJob, now).phases.map(phase => phase.id))
+  expect(document.querySelector('.roadmap-stepper[role="tablist"] [role="tab"][aria-selected="true"]')).not.toBeNull()
+  expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(1)
   expect(html).not.toContain('javascript:')
   const links = document.querySelectorAll('a')
   expect(links.length).toBeGreaterThan(0)
@@ -456,6 +455,7 @@ describe('RoadmapHub study plan', () => {
    storage.set(key, value)
   })
   vi.stubGlobal('window', window)
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn() }))
   vi.stubGlobal('document', document)
   vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -464,26 +464,27 @@ describe('RoadmapHub study plan', () => {
   const ui = createElement(StrictMode, null, createElement(RoadmapHub, props))
   let root = createRoot(container)
   try {
-   act(() => root.render(ui))
-   const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!
-   expect(checkbox.checked).toBe(false)
-   // Linkedom lacks native checkbox activation.
-   checkbox.checked = true
-   act(() => checkbox.dispatchEvent(new window.Event('click', { bubbles: true })))
-   expect(Number(container.querySelector('progress')?.getAttribute('value'))).toBeGreaterThan(0)
+   await act(async () => root.render(ui))
+   const checkbox = container.querySelector('.roadmap-pill[role="checkbox"]')!
+   expect(checkbox.getAttribute('aria-checked')).toBe('false')
+   await act(async () => { checkbox.dispatchEvent(new window.Event('click', { bubbles: true })) })
+   expect(Number(container.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow'))).toBeGreaterThan(0)
    expect(container.querySelector('.roadmap-readiness p')?.textContent).toMatch(/· 1 of \d+ items/)
    expect(setItem.mock.calls.map(([key]) => key)).toEqual([STUDY_PROGRESS_KEY])
    expect(storage.has('bharat-exam-radar:prep-roadmap:v1')).toBe(false)
 
    if (!throws) {
-    act(() => root.unmount())
+    await act(async () => root.unmount())
     root = createRoot(container)
-    act(() => root.render(ui))
-    expect(container.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true)
+    await act(async () => root.render(ui))
+    expect(container.querySelector('.roadmap-pill[role="checkbox"]')?.getAttribute('aria-checked')).toBe('true')
     expect(container.querySelector('.roadmap-readiness p')?.textContent).toMatch(/· 1 of \d+ items/)
    }
   } finally {
-   act(() => root.unmount())
+   await act(async () => {
+    root.unmount()
+    // Let Motion finish its queued layout work before removing the DOM globals.
+   })
    vi.unstubAllGlobals()
   }
  })
@@ -550,22 +551,22 @@ describe('notice prep entry point', () => {
  })
 })
 
-describe('RoadmapHub graph', () => {
+describe('RoadmapHub stepper', () => {
  const props = {
   activeJob: { ...job, title: 'SSC CGL notice', examDate: '2026-02-12' },
   now: Date.parse('2026-01-01T00:00:00Z'),
   onViewNotices: vi.fn(),
  }
 
- it('server-renders graph nodes, dated readiness, and safe resource links', async () => {
+ it('server-renders stage tabs, dated readiness, and safe resource links', async () => {
   const { default: RoadmapHub } = await import('./components/RoadmapHub')
   const html = renderToStaticMarkup(createElement(RoadmapHub, props))
   const { document } = parseHTML(html)
-  expect(document.querySelector('.roadmap-hub[aria-label="Exam preparation plan"] .roadmap-node')).not.toBeNull()
+  expect(document.querySelector('.roadmap-hub[aria-label="Exam preparation plan"] .roadmap-card__head')).not.toBeNull()
   expect(document.querySelector('.roadmap-countdown')?.textContent).toContain('D-42')
-  expect(document.querySelector('progress[role="progressbar"]')).not.toBeNull()
+  expect(document.querySelector('div[role="progressbar"]')).not.toBeNull()
   expect(document.querySelector('a[target="_blank"][rel~="noreferrer"]')).not.toBeNull()
-  expect(html).not.toMatch(/Weightage unavailable|Difficulty unavailable/)
+  expect(document.querySelector('.roadmap-hub')?.textContent).not.toMatch(/weightage|difficulty|unavailable|undefined|N\/A/i)
  })
 
  it('keeps stage, topic and checklist order and preserves progress IDs', async () => {
@@ -588,6 +589,25 @@ describe('RoadmapHub graph', () => {
   })
   expect(graphNodesFor(roadmap, 'test-exam')).toEqual(nodes)
   expect(JSON.stringify(roadmap)).toBe(before)
+ })
+
+ it('keeps stage topics and groups only stage-free practice phases in a terminal step', async () => {
+  const { examCatalog, graphNodesFor, planForJob, stepperFor } = await import('./data/roadmaps')
+  const nodes = graphNodesFor(examCatalog[0], 'test-exam')
+  const plan = planForJob(props.activeJob, props.now)
+  const phases = plan.phases.map(phase => ({
+   ...phase, stageNames: phase.id === 'pyq' || phase.id === 'foundation' ? [] : ['Stage'],
+  }))
+  const input = { ...plan, phases }
+  const before = JSON.stringify({ input, nodes })
+  const steps = stepperFor(input, nodes)
+  expect(steps.slice(0, nodes.length)).toEqual(nodes.map(node => ({ ...node, kind: 'stage' })))
+  expect(steps.at(-1)).toEqual({
+   id: 'practice', name: 'Practice', kind: 'practice', phases: phases.filter(phase => phase.id === 'pyq'),
+  })
+  expect(stepperFor({ ...input, phases: [] }, nodes)).toEqual(steps.slice(0, nodes.length))
+  expect(stepperFor(input, nodes)).toEqual(steps)
+  expect(JSON.stringify({ input, nodes })).toBe(before)
  })
 
  it('has valid weightage and difficulty throughout the catalog', async () => {
@@ -614,38 +634,44 @@ describe('RoadmapHub graph', () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const container = document.querySelector('main')!
   const root = createRoot(container)
-  const click = (element: Element) => act(() => {
+  const click = (element: Element) => act(async () => {
    element.dispatchEvent(new window.Event('click', { bubbles: true }))
   })
 
   try {
-   act(() => root.render(createElement(RoadmapHub, props)))
-   const stage = container.querySelector('.roadmap-node--stage')!
-   expect(stage.getAttribute('aria-expanded')).toBe('true')
-   click(stage)
-   expect(stage.getAttribute('aria-expanded')).toBe('false')
-   expect(container.querySelector('.roadmap-node--topic')).toBeNull()
-   click(stage)
-   const [first, second] = container.querySelectorAll('.roadmap-node--topic')
-   click(first)
+   await act(async () => root.render(createElement(RoadmapHub, props)))
+   const tabs = container.querySelectorAll('[role="tab"]')
+   const press = (tab: Element, key: string) => act(async () => {
+    tab.dispatchEvent(Object.assign(new window.Event('keydown', { bubbles: true }), { key }))
+   })
+   expect(tabs[0].getAttribute('tabindex')).toBe('0')
+   await press(tabs[0], 'ArrowRight')
+   expect(tabs[0].getAttribute('tabindex')).toBe('-1')
+   expect(tabs[1].getAttribute('aria-selected')).toBe('true')
+   expect(container.querySelectorAll('[role="tabpanel"]')).toHaveLength(1)
+   expect(container.querySelector('[role="tabpanel"]')?.getAttribute('aria-labelledby')).toBe(tabs[1].id)
+   await press(tabs[1], 'Home')
+   const [first, second] = container.querySelectorAll('.roadmap-card__head')
    expect(first.getAttribute('aria-expanded')).toBe('true')
-   expect(container.querySelectorAll('.roadmap-detail')).toHaveLength(1)
-   click(second)
-   expect(first.getAttribute('aria-expanded')).toBe('false')
+   await click(first)
+   expect(container.querySelector('.roadmap-pill')).toBeNull()
+   await click(second)
    expect(second.getAttribute('aria-expanded')).toBe('true')
-   expect(container.querySelectorAll('.roadmap-detail')).toHaveLength(1)
-   const checkbox = container.querySelector<HTMLInputElement>('.roadmap-pill__input')!
-   // Linkedom lacks native checkbox activation.
-   checkbox.checked = true
-   click(checkbox)
+   expect(container.querySelectorAll('.roadmap-card__panel')).toHaveLength(1)
+   const checkbox = container.querySelector('.roadmap-pill[role="checkbox"]')!
+   await click(checkbox)
+   expect(checkbox.getAttribute('aria-checked')).toBe('true')
    expect(container.querySelector('.roadmap-readiness [aria-live="polite"]')?.textContent)
     .toMatch(/· 1 of \d+ items/)
    if (reduced) {
-    expect(container.querySelector('.roadmap-detail')?.getAttribute('style')).not.toContain('opacity:0')
-    expect(container.querySelector('.roadmap-spine__line')?.getAttribute('style')).not.toContain('scaleY(0)')
+    expect(container.querySelector('.roadmap-card__panel')?.getAttribute('style')).not.toContain('opacity:0')
+    expect(container.querySelector('.roadmap-panel > div')?.getAttribute('style')).not.toContain('opacity:0')
    }
   } finally {
-   act(() => root.unmount())
+   await act(async () => {
+    root.unmount()
+    // Let Motion finish its queued layout work before removing the DOM globals.
+   })
    vi.unstubAllGlobals()
   }
  })

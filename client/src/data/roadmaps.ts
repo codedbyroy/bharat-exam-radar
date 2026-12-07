@@ -323,6 +323,18 @@ export interface GraphNode {
   }[];
 }
 
+export type StepperStep =
+  | (GraphNode & { kind: 'stage' })
+  | { id: 'practice'; name: 'Practice'; kind: 'practice'; phases: StudyPlanPhase[] };
+
+export function stepperFor(plan: StudyPlan, nodes: GraphNode[]): StepperStep[] {
+  const steps: StepperStep[] = nodes.map(node => ({ ...node, kind: 'stage' }));
+  const phases = plan.phases.filter(phase =>
+    phase.stageNames.length === 0 && ['pyq', 'mocks', 'revision'].includes(phase.id));
+  if (phases.length) steps.push({ id: 'practice', name: 'Practice', kind: 'practice', phases });
+  return steps;
+}
+
 export function graphNodesFor(roadmap: ExamRoadmap, examId: string): GraphNode[] {
   return roadmap.stages.map((stage, index) => ({
     id: itemIdFor(examId, stage.name, String(index)),
