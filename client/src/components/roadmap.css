@@ -30,3 +30,87 @@
   .roadmap-topic-content a { overflow-wrap: anywhere; }
   .roadmap-subject { padding: 0.75rem; }
 }
+
+.roadmap-hub .roadmap-countdown {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  padding: .75rem 1rem;
+  border-radius: 12px;
+  background: #e0e7ff;
+  color: #312e81;
+}
+
+.roadmap-hub .roadmap-countdown strong {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.roadmap-hub .roadmap-readiness {
+  display: grid;
+  gap: .5rem;
+  margin: 1rem 0;
+}
+
+.roadmap-hub .roadmap-readiness p { margin: 0; }
+
+.roadmap-hub .roadmap-progress {
+  width: 100%;
+  height: 1rem;
+  accent-color: #4338ca;
+}
+
+.roadmap-hub .roadmap-chip-row { row-gap: .65rem; }
+.roadmap-hub .roadmap-chip { max-width: 100%; overflow-wrap: anywhere; }
+.roadmap-hub .prep-cta { min-height: 44px; }
+
+.roadmap-hub .roadmap-phases {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .75rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.roadmap-hub .roadmap-phase {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid #c7d2fe;
+  border-top: 3px solid #6366f1;
+  border-radius: 12px;
+  background: white;
+}
+
+.roadmap-hub .roadmap-phase h3,
+.roadmap-hub .roadmap-phase p { margin: 0 0 .5rem; }
+.roadmap-hub .roadmap-phase ul { margin: 0; padding-inline-start: 1.25rem; }
+.roadmap-hub .roadmap-phase li + li { margin-top: .4rem; }
+
+.roadmap-hub .roadmap-tag,
+.roadmap-hub .roadmap-topic__counter {
+  display: inline-block;
+  border-radius: 999px;
+  padding: .15rem .5rem;
+  background: #eef2ff;
+  color: #312e81;
+  font-size: .75rem;
+  font-weight: 600;
+}
+
+.roadmap-hub .roadmap-topic__counter { font-variant-numeric: tabular-nums; }
+
+.roadmap-hub .roadmap-resume,
+.roadmap-hub .roadmap-topic-actions button {
+  justify-self: start;
+  min-height: 44px;
+  padding: .4rem .8rem;
+  border: 1px solid #c7d2fe;
+  border-radius: 8px;
+  background: white;
+  color: #312e81;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.roadmap-hub .roadmap-topic-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

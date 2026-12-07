@@ -418,3 +418,73 @@ describe('W1 study planning', () => {
   ])
  })
 })
+
+describe('RoadmapHub study plan', () => {
+ const now = Date.parse('2026-01-01T00:00:00Z')
+ const activeJob: Job = { ...job, title: 'SSC CGL notice', examDate: '2026-02-12' }
+ const props = { activeJob, now, onViewNotices: vi.fn() }
+
+ it('renders a dated plan, phase cards, readiness, and safe resource links on the server', async () => {
+  const { default: RoadmapHub } = await import('./components/RoadmapHub')
+  const { planForJob } = await import('./data/roadmaps')
+  const html = renderToStaticMarkup(createElement(RoadmapHub, props))
+  const { document } = parseHTML(`<html><body>${html}</body></html>`)
+  expect(document.querySelector('.roadmap-hub')?.getAttribute('aria-label')).toBe('Exam preparation plan')
+  expect(document.querySelector('.roadmap-chip-row button')?.textContent).toBe(activeJob.title)
+  expect(document.querySelector('.roadmap-countdown')?.textContent).toContain('D-42')
+  expect(document.querySelector('.roadmap-countdown')?.hasAttribute('aria-live')).toBe(false)
+  expect(document.querySelector('progress[role="progressbar"]')?.getAttribute('aria-valuenow')).toBe('0')
+  expect(document.querySelector('.roadmap-readiness [aria-live="polite"]')?.textContent).toMatch(/^0% ready · 0 of [1-9]\d* items$/)
+  expect(Array.from(document.querySelectorAll('.roadmap-phase'), phase => phase.getAttribute('data-phase')))
+   .toEqual(planForJob(activeJob, now).phases.map(phase => phase.id))
+  expect(html).not.toContain('javascript:')
+  const links = document.querySelectorAll('a')
+  expect(links.length).toBeGreaterThan(0)
+  for (const link of links) {
+   expect(link.getAttribute('rel')?.split(/\s+/)).toContain('noreferrer')
+   expect(link.getAttribute('target')).toBe('_blank')
+  }
+ })
+
+ it.each([false, true])('updates readiness when setItem throws = %s', async throws => {
+  const { default: RoadmapHub } = await import('./components/RoadmapHub')
+  const { STUDY_PROGRESS_KEY } = await import('./data/roadmaps')
+  const { window, document } = parseHTML('<html><body><main></main></body></html>')
+  const storage = new Map<string, string>()
+  const setItem = vi.fn((key: string, value: string) => {
+   if (throws) throw new Error('Storage unavailable')
+   storage.set(key, value)
+  })
+  vi.stubGlobal('window', window)
+  vi.stubGlobal('document', document)
+  vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem })
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+
+  const container = document.querySelector('main')!
+  const ui = createElement(StrictMode, null, createElement(RoadmapHub, props))
+  let root = createRoot(container)
+  try {
+   act(() => root.render(ui))
+   const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+   expect(checkbox.checked).toBe(false)
+   // Linkedom lacks native checkbox activation.
+   checkbox.checked = true
+   act(() => checkbox.dispatchEvent(new window.Event('click', { bubbles: true })))
+   expect(Number(container.querySelector('progress')?.getAttribute('value'))).toBeGreaterThan(0)
+   expect(container.querySelector('.roadmap-readiness p')?.textContent).toMatch(/· 1 of \d+ items/)
+   expect(setItem.mock.calls.map(([key]) => key)).toEqual([STUDY_PROGRESS_KEY])
+   expect(storage.has('bharat-exam-radar:prep-roadmap:v1')).toBe(false)
+
+   if (!throws) {
+    act(() => root.unmount())
+    root = createRoot(container)
+    act(() => root.render(ui))
+    expect(container.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true)
+    expect(container.querySelector('.roadmap-readiness p')?.textContent).toMatch(/· 1 of \d+ items/)
+   }
+  } finally {
+   act(() => root.unmount())
+   vi.unstubAllGlobals()
+  }
+ })
+})
