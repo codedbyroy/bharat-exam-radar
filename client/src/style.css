@@ -136,3 +136,18 @@
 }
 .portals { display: block; min-width: 0; }
 .portals[open] span { margin-top: 8px; overflow-wrap: anywhere; }
+
+.footer .kpi-strip {
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0;
+  padding-top: 20px;
+  font-family: Inter, sans-serif;
+  letter-spacing: 0;
+  color: #eff2f7;
+}
+.footer { flex-wrap: wrap; gap: 20px; padding-bottom: 20px; }
+.quick-exams .urgency-pill { border-color: #fbbf2466; }
+.quick-exams .urgency-pill span { font-variant-numeric: tabular-nums; }
+.compact-hero { padding-block: 12px; }
+.listings { padding-top: 12px; }
