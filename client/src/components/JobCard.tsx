@@ -15,20 +15,62 @@ const deadlineFormat = new Intl.DateTimeFormat('en-GB', {
   month: 'short',
 })
 
-function deadlineFor(lastDate: Job['lastDate'], now = new Date()) {
-  // Stored deadlines are calendar dates. Compare both dates at UTC midnight.
-  const date = lastDate?.slice(0, 10)
-  const due = Date.parse(date + 'T00:00:00Z')
-  if (!Number.isFinite(due) || new Date(due).toISOString().slice(0, 10) !== date) return null
-
-  const parts = istCalendar.formatToParts(now)
+function calendarDay(value: Date | number) {
+  const parts = istCalendar.formatToParts(value)
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(value => value.type === type)?.value
-  const today = Date.parse(`${part('year')}-${part('month')}-${part('day')}T00:00:00Z`)
-  const days = (due - today) / 86_400_000
-  const urgency = days < 0 ? 'closed'
-    : days === 0 ? 'closes today'
-    : `closes in ${days} ${days === 1 ? 'day' : 'days'}`
-  return { date, label: deadlineFormat.format(due), urgency, soon: days >= 0 && days <= 7 }
+  return Date.parse(`${part('year')}-${part('month')}-${part('day')}T00:00:00Z`)
+}
+
+function noticeDate(value?: string) {
+  const date = value?.slice(0, 10)
+  const day = Date.parse(date + 'T00:00:00Z')
+  const timestamp = Date.parse(value ?? '')
+  if (!Number.isFinite(timestamp) || !Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== date) return null
+  return { value, day: calendarDay(timestamp), label: deadlineFormat.format(timestamp) }
+}
+
+function jobTiming(job: Job) {
+  const status = job.status?.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  switch (status) {
+    case 'result':
+      return { label: 'Result', date: noticeDate(job.examDate) ?? noticeDate(job.publishedAt) }
+    case 'admit_card':
+      return { label: 'Admit card', date: noticeDate(job.examDate) }
+    case 'answer_key':
+      return { label: 'Answer key' }
+    case 'syllabus':
+      return { label: 'Syllabus' }
+  }
+
+  const today = calendarDay(new Date())
+  const deadline = noticeDate(job.lastDate?.slice(0, 10))
+  if (status === 'closed' || status === 'expired') return { label: 'Closed', date: deadline }
+
+  const start = noticeDate(job.startDate)
+  if (start && start.day > today) return { label: 'Application opens', date: start }
+  if (status === 'upcoming') return { label: 'Application opens · upcoming' }
+  if (!deadline) return { label: 'Check notice' }
+
+  // Stored deadlines are calendar dates. Compare both dates at UTC midnight.
+  const days = (deadline.day - today) / 86_400_000
+  const label = days < 0 ? 'Closed'
+    : days === 0 ? 'Closes today'
+    : `Closes in ${days} ${days === 1 ? 'day' : 'days'}`
+  return { label, date: deadline, urgent: days >= 0 && days <= 7 }
+}
+
+function jobEligibility(job: Job, eligibilityMatch?: boolean) {
+  const qualification = job.qualification?.map(item => item.trim()).filter(Boolean).join(', ')
+  const minAge = job.minAge ?? 0
+  const maxAge = job.maxAge ?? 0
+  let age = job.ageLimit?.trim()
+  if (!age) {
+    if (minAge > 0 && maxAge > 0) age = `Age ${minAge}–${maxAge}`
+    else if (minAge > 0) age = `Minimum age ${minAge}`
+    else if (maxAge > 0) age = `Maximum age ${maxAge}`
+  }
+  const details = [qualification, age].filter(Boolean).join(' · ') || 'Check notice'
+  return eligibilityMatch ? `Matches your preferences · ${details}` : details
 }
 
 type JobCardProps = {
@@ -42,35 +84,37 @@ type JobCardProps = {
 
 export function JobCard({ job, bookmarked, onBookmark, onOpen, eligibilityMatch, matchScore }: JobCardProps) {
   const reduced = useReducedMotion()
-  const deadline = deadlineFor(job.lastDate)
+  const timing = jobTiming(job)
   const vacancies = job.vacancies ?? 0
-  let eligibility = job.qualification?.join(', ') || 'Check notice'
-  if (eligibilityMatch) eligibility = 'Matches your preferences'
-  if (matchScore !== undefined) eligibility = `${matchScore}% match`
+  const bookmarkLabel = bookmarked ? 'Saved' : 'Save'
 
   return (
     <SpotlightCard className="job-card">
       <div>
         <small>{job.category || 'Government job'}</small>
-        {job.isSample && <div className="job-tags"><span>Sample</span></div>}
+        {(job.isSample || matchScore !== undefined) && (
+          <div className="job-tags">
+            {job.isSample && <span>Sample</span>}
+            {matchScore !== undefined && <span className="match">{matchScore}% profile match</span>}
+          </div>
+        )}
         <h3>{job.title}</h3>
       </div>
       <div className="job-org">
         <span>{job.organization || 'Government organisation'}</span>
         {job.state && <small>Location: {job.state}</small>}
       </div>
-      <p className={`deadline${deadline?.soon ? ' urgent' : ''}`}>
+      <p className={`deadline${timing.urgent ? ' urgent' : ''}`}>
         <CalendarDays size={15} aria-hidden="true" />
         <span>
-          Last date: {deadline
-            ? <><time dateTime={deadline.date}>{deadline.label}</time> · {deadline.urgency}</>
-            : 'Check notice'}
+          {timing.label}
+          {timing.date && <> · <time dateTime={timing.date.value}>{timing.date.label}</time></>}
         </span>
       </p>
       <div className="job-details">
         {vacancies > 0
           ? <div><Users size={15} aria-hidden="true" /> {vacancies.toLocaleString('en-IN')} {vacancies === 1 ? 'vacancy' : 'vacancies'}</div>
-          : <div>Eligibility: {eligibility}</div>}
+          : <div>Eligibility: {jobEligibility(job, eligibilityMatch)}</div>}
       </div>
       <div className="job-footer">
         <button type="button" className="job-link" aria-label={`View notice for ${job.title}`} onClick={onOpen}>
@@ -81,12 +125,12 @@ export function JobCard({ job, bookmarked, onBookmark, onOpen, eligibilityMatch,
           whileTap={reduced ? undefined : { scale: 0.8 }}
           transition={{ type: 'spring', stiffness: 320, damping: 28 }}
           className={`bookmark${bookmarked ? ' saved' : ''} job-link`}
-          aria-label={`Save ${job.title}`}
+          aria-label={(bookmarked ? 'Remove saved ' : 'Save ') + job.title}
           aria-pressed={bookmarked}
           onClick={onBookmark}
         >
           <Bookmark size={19} fill={bookmarked ? 'currentColor' : 'none'} aria-hidden="true" />
-          Save
+          {bookmarkLabel}
         </motion.button>
       </div>
     </SpotlightCard>
