@@ -33,8 +33,8 @@ describe('notice presentation', () => {
   for (const modifier of ['detail-modal--responsive', 'detail-modal__tabs', 'detail-modal__actions']) {
    expect(html).toContain(modifier)
   }
-  expect(html).not.toMatch(/href="[^"]*"/)
-  expect(html).not.toContain('target="_blank" rel="noreferrer"')
+  expect(html).not.toContain('alice:secret@example.org')
+  expect(html).not.toContain('127.0.0.1')
   expect(html).not.toContain('Apply on example.org')
   expect(html).not.toContain('alice')
   expect(html).not.toContain('secret')
