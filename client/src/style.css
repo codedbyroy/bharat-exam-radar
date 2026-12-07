@@ -226,6 +226,15 @@
 }
 
 @media (max-width: 540px) {
+  .chips button {
+    min-height: 44px;
+    min-width: 44px;
+    padding-block: 10px;
+  }
+
+  .profile-fields select,
+  .profile-fields input { min-height: 44px; }
+
   .search-box input,
   .profile-fields input,
   .profile-fields select,
