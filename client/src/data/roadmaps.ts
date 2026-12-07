@@ -1,0 +1,45 @@
+export interface RoadmapTopic {
+  name: string;
+  syllabusItems: string[];
+  pyqLinks: { label: string; url: string }[];
+  youtubePlaylists: { label: string; channel: string; url: string }[];
+}
+export interface RoadmapSubject { name: string; topics: RoadmapTopic[] }
+export interface RoadmapStage { name: string; subjects: RoadmapSubject[] }
+export interface ExamRoadmap { name: string; noticeQuery: string; stages: RoadmapStage[] }
+
+// Search links remain useful across exam cycles and let learners choose a suitable source.
+const topic = (exam: string, name: string, syllabusItems: string[]): RoadmapTopic => ({
+  name, syllabusItems,
+  pyqLinks: [{ label: `Find ${exam} ${name} previous papers`, url: `https://www.google.com/search?q=${encodeURIComponent(`${exam} ${name} previous year questions`)}` }],
+  youtubePlaylists: [{ label: `${name} lectures`, channel: 'YouTube search', url: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${exam} ${name} playlist`)}` }],
+});
+const subject = (name: string, topics: RoadmapTopic[]): RoadmapSubject => ({ name, topics });
+const stage = (name: string, subjects: RoadmapSubject[]): RoadmapStage => ({ name, subjects });
+
+export const roadmaps: ExamRoadmap[] = [
+  { name: 'SSC CGL', noticeQuery: 'SSC CGL', stages: [
+    stage('Tier I', [
+      subject('Quantitative Aptitude', [topic('SSC CGL', 'Arithmetic', ['Percentages, ratio and proportion', 'Profit and loss, interest', 'Time, work, speed and distance']), topic('SSC CGL', 'Advanced mathematics', ['Algebra and geometry', 'Trigonometry and mensuration', 'Charts and data interpretation'])]),
+      subject('Reasoning', [topic('SSC CGL', 'General intelligence', ['Analogies and classification', 'Series, coding and decoding', 'Spatial and non-verbal reasoning'])]),
+      subject('General Awareness', [topic('SSC CGL', 'General knowledge', ['History, geography and polity', 'Economy and general science', 'Current events'])]),
+      subject('English', [topic('SSC CGL', 'English comprehension', ['Grammar and vocabulary', 'Reading comprehension', 'Sentence correction'])]),
+    ]),
+    stage('Tier II', [subject('Core papers', [topic('SSC CGL Tier 2', 'Mathematical abilities and reasoning', ['Mathematical abilities', 'Reasoning and general intelligence']), topic('SSC CGL Tier 2', 'English and general awareness', ['English language and comprehension', 'General awareness']), topic('SSC CGL Tier 2', 'Computer and data entry', ['Computer knowledge', 'Data entry speed test'])]), subject('Statistics', [topic('SSC CGL', 'Statistics paper', ['Data collection and presentation', 'Probability and statistical inference', 'Applicable posts only'])])]),
+  ] },
+  { name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', stages: [
+    stage('Preliminary examination', [subject('General Studies', [topic('UPSC prelims', 'General Studies I', ['Current events', 'History, geography and polity', 'Economy, environment and science'])]), subject('CSAT', [topic('UPSC CSAT', 'Aptitude', ['Comprehension and reasoning', 'Basic numeracy and data interpretation', 'Decision making'])])]),
+    stage('Main examination', [subject('Written papers', [topic('UPSC mains', 'Essay and languages', ['Essay writing', 'Qualifying Indian language', 'Qualifying English']), topic('UPSC mains', 'General Studies I–IV', ['Heritage, society and geography', 'Governance, constitution and international relations', 'Economy, technology, environment and security', 'Ethics and integrity']), topic('UPSC mains', 'Optional subject', ['Choose an optional subject', 'Prepare both optional papers'])])]),
+    stage('Personality test', [subject('Interview', [topic('UPSC', 'Personality test', ['Application and background', 'Current affairs and informed judgement', 'Communication and mock interviews'])])]),
+  ] },
+  { name: 'IBPS PO', noticeQuery: 'IBPS PO', stages: [
+    stage('Preliminary examination', [subject('Aptitude', [topic('IBPS PO prelims', 'Quantitative aptitude', ['Arithmetic', 'Number series and simplification', 'Data interpretation']), topic('IBPS PO prelims', 'Reasoning ability', ['Puzzles and seating arrangements', 'Syllogisms and inequalities', 'Coding and logical reasoning']), topic('IBPS PO prelims', 'English language', ['Reading comprehension', 'Grammar and vocabulary', 'Cloze tests'])])]),
+    stage('Main examination', [subject('Main papers', [topic('IBPS PO mains', 'Reasoning and computer aptitude', ['Advanced puzzles and reasoning', 'Computer aptitude']), topic('IBPS PO mains', 'Data analysis and interpretation', ['Data interpretation and sufficiency', 'Arithmetic and probability']), topic('IBPS PO mains', 'General and banking awareness', ['Current affairs', 'Banking and financial awareness']), topic('IBPS PO mains', 'English', ['Reading comprehension and language', 'Descriptive writing'])])]),
+    stage('Interview', [subject('Interview preparation', [topic('IBPS PO', 'Interview', ['Banking awareness', 'Personal background', 'Current affairs and communication'])])]),
+  ] },
+  { name: 'BPSC', noticeQuery: 'BPSC', stages: [
+    stage('Preliminary examination', [subject('General Studies', [topic('BPSC prelims', 'General Studies', ['General science and current events', 'History and geography of India and Bihar', 'Polity, economy and reasoning'])])]),
+    stage('Main examination', [subject('Written papers', [topic('BPSC mains', 'General Hindi', ['Grammar and comprehension', 'Precis and essay']), topic('BPSC mains', 'General Studies I and II', ['History, culture and current affairs', 'Polity, economy, geography and science']), topic('BPSC mains', 'Essay and optional', ['Essay writing', 'Optional subject preparation'])])]),
+    stage('Interview', [subject('Personality test', [topic('BPSC', 'Interview', ['Bihar and national current affairs', 'Personal background', 'Communication and judgement'])])]),
+  ] },
+];

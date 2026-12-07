@@ -1,0 +1,24 @@
+.roadmap-hub { color: #172554; background: #f8fafc; border-radius: 20px; padding: clamp(1rem, 3vw, 2rem); }
+.roadmap-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.roadmap-header h2, .roadmap-header p { margin: .3rem 0; }
+.roadmap-eyebrow { color: #4f46e5; font-size: .75rem; font-weight: 800; letter-spacing: .12em; }
+.roadmap-notices, .roadmap-exams button { border: 1px solid #c7d2fe; border-radius: 999px; padding: .65rem 1rem; background: white; color: #312e81; cursor: pointer; font: inherit; }
+.roadmap-notices, .roadmap-exams button[aria-pressed="true"] { background: #4338ca; color: white; border-color: #4338ca; }
+.roadmap-exams { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.5rem 0; }
+.roadmap-stages { position: relative; display: grid; gap: 1.5rem; }
+.roadmap-stage { position: relative; border-left: 3px solid #a5b4fc; padding-left: 1.25rem; }
+.roadmap-stage-heading { display: flex; align-items: center; gap: .7rem; margin-bottom: .75rem; }
+.roadmap-stage-heading span { display: grid; place-items: center; background: #4338ca; color: white; border-radius: 50%; width: 2rem; height: 2rem; font-size: .8rem; font-weight: bold; }
+.roadmap-stage-heading h3, .roadmap-subject h4 { margin: 0; }
+.roadmap-subjects { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: .8rem; }
+.roadmap-subject { background: white; border: 1px solid #c7d2fe; border-radius: 12px; padding: 1rem; box-shadow: 0 3px 0 #e0e7ff; }
+.roadmap-subject h4 { margin-bottom: .7rem; }
+.roadmap-topic { border-top: 1px solid #e2e8f0; padding: .65rem 0; }
+.roadmap-topic summary { cursor: pointer; font-weight: 600; }
+.roadmap-topic-content { padding: .3rem 0; font-size: .9rem; }
+.roadmap-topic-content h5 { margin: .9rem 0 .4rem; font-size: .85rem; }
+.roadmap-topic-content a, .roadmap-check { display: block; margin: .4rem 0; }
+.roadmap-topic-content a { color: #4338ca; overflow-wrap: anywhere; }
+.roadmap-check { line-height: 1.4; }
+.roadmap-hub :focus-visible { outline: 3px solid #f59e0b; outline-offset: 3px; }
+@media (max-width: 600px) { .roadmap-hub { padding: 1rem; } .roadmap-stage { padding-left: .8rem; } .roadmap-subjects { display: block; } .roadmap-subject { margin-bottom: .6rem; box-shadow: none; } }
