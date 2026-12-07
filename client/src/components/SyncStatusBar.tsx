@@ -46,18 +46,23 @@ export function SyncStatusBar({ meta, sync, syncing, syncStatus }: { meta: Meta;
  )).length
  const hasIssues = failed.length > 0 || stale > 0
  const latestUpdate = Number.isFinite(latestSync) ? new Date(latestSync) : null
+ const dotStatus = failed.length ? 'failed' : stale ? 'stale' : latestUpdate ? 'current' : 'idle'
  const refreshText = syncing ? 'Syncing...' : import.meta.env.VITE_CF_DEPLOY ? 'Refresh listings' : 'Sync all portals'
 
  return (
-  <div className="sync-wrap">
-   <div className="sync-bar wrap">
-    <div className="sync-title">PORTAL NETWORK</div>
+  <div className="sync-wrap" id="network">
+   <div className="sync-bar">
+    <span className="sync-dot" data-status={dotStatus} aria-hidden="true" />
     <small className={hasIssues ? 'muted sync-warning' : 'muted'} aria-live="polite" aria-atomic="true">
      {syncing ? 'Syncing… · ' : syncStatus && `${syncStatus} · `}
      {latestUpdate ? <>Most recent portal update: <time dateTime={latestUpdate.toISOString()}>{relativeSyncTime(latestUpdate)}</time></> : 'Not synced yet'}
      {failed.length > 0 && ` · ${failed.length} failed`}
      {stale > 0 && ` · ${stale} stale`}
     </small>
+    <button type="button" onClick={sync} disabled={syncing} aria-label={refreshText} title={refreshText}>
+     <RefreshCw aria-hidden="true" size={14} className={syncing ? 'spin' : ''} />
+     <span className="sync-btn-label">{refreshText}</span>
+    </button>
     <details className="portals">
      <summary>Portal sync status</summary>
      {failed.length > 0 && (
@@ -70,10 +75,6 @@ export function SyncStatusBar({ meta, sync, syncing, syncStatus }: { meta: Meta;
       <span key={portal.name}>{portal.name}: {portalStatusText(portal)}{portal.lastSynced && ` · Last successful sync: ${new Date(portal.lastSynced).toLocaleString()}`}</span>
      ))}
     </details>
-    <button onClick={sync} disabled={syncing} aria-label={refreshText} title={refreshText}>
-     <RefreshCw size={14} className={syncing ? 'spin' : ''} />
-     <span className="sync-btn-label">{refreshText}</span>
-    </button>
    </div>
   </div>
  )
