@@ -12,17 +12,15 @@ function normalize(part: string): string {
   return part.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
-export function buildCanonicalExamKey({ organization, advtNo, title }: Pick<JobPosting, 'organization' | 'advtNo' | 'title'>): string {
+export function buildCanonicalExamKey({ organization, title }: Pick<JobPosting, 'organization' | 'advtNo' | 'title'>): string {
   const normalizedTitle = title.toLowerCase().normalize('NFKC');
+  const year = normalizedTitle.match(/(?<!\d)20\d{2}(?!\d)/)?.[0] ?? 'unknown';
   const withoutVacancyCount = normalizedTitle.replace(/(?<![\p{L}\p{N}])\d[\d,]*\s*vacanc(?:y|ies)(?![\p{L}\p{N}])/gu, ' ');
   const strippedTitle = normalize(withoutVacancyCount)
     .replace(/(?<!\S)(?:online form|vacancy)\s*20\d{2}(?!\S)/g, ' ')
     .replace(/(?<!\S)(?:admit ?cards?|hall ?tickets?|call letters?|interview letters?|results?|score ?cards?|answer ?keys?|syllabus|cut ?off|merit list|pet|pst|out|extended|revised|recruitment|notifications?|online form)(?!\S)/g, ' ')
     .replace(/\s+/g, ' ').trim();
-  const advertisement = normalize(advtNo ?? '');
-  const year = normalize(normalizedTitle).match(/(?<!\S)(?:19|20)\d{2}(?!\S)/)?.[0];
-  const exam = strippedTitle || `year:${year ?? 'unknown'}`;
-  return [normalize(organization), ...(advertisement ? [advertisement] : []), exam].join('\0');
+  return [normalize(organization), year, strippedTitle].join('\0');
 }
 
 export function refreshCanonicalExam(job: JobPosting): void {

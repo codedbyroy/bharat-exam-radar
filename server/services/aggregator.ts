@@ -33,13 +33,15 @@ let syncPruned = false;
 let syncInFlight: Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> | undefined;
 
 export function isAggregatorHost(hostname: string): boolean {
-  return /(^|\.)(freejobalert\.com|sarkariresult\.com|rojgarresult\.com)$/i.test(hostname);
+  return /(^|\.)(freejobalert\.com|sarkariresult\.com|rojgarresult\.com|indgovtjobs\.in)$/i.test(hostname);
 }
 
 export function supportsEnrichment(sourceUrl: string): boolean {
   try {
     const url = new URL(sourceUrl);
-    return /^https?:$/.test(url.protocol) && isAggregatorHost(url.hostname) && !disabledPortalHost.test(url.hostname) && (!/(^|\.)freejobalert\.com$/i.test(url.hostname) || /^\/articles(?:\/|$)/i.test(url.pathname));
+    return /^https?:$/.test(url.protocol) && isAggregatorHost(url.hostname) && !disabledPortalHost.test(url.hostname)
+      && (!/(^|\.)freejobalert\.com$/i.test(url.hostname) || /^\/articles(?:\/|$)/i.test(url.pathname))
+      && (!/(^|\.)indgovtjobs\.in$/i.test(url.hostname) || url.pathname !== '/');
   } catch { return false; }
 }
 const states: [RegExp, string][] = [
@@ -189,7 +191,7 @@ function titleVacancies(title: string): number {
   return leading && /\b(?:posts?|vacanc(?:y|ies))\b/i.test(title) ? Number(leading.replace(/,/g, '')) : 0;
 }
 
-const genericLabel = /^(?:upcoming notifications?|any post[ -]?graduate|click here|read more|view all|teaching|banking|police|recruitment|medical)$/i;
+const genericLabel = /^(?:upcoming notifications?|any post[ -]?graduate|click here|read more|view all|teaching|banking|police|recruitment|medical|railways|defence|judiciary|state psc)$/i;
 const jobKeyword = /\b(?:recruitment|examinations?|exams?|posts?|vacanc(?:y|ies)|total\s*:\s*\d+|syllabus|score[\s_-]*cards?|results?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?|(?:bpsc|ssc|upsc|bssc|bpssc|aiims)\b.*\b(?:notices?|notifications?))\b/i;
 function hasJobSignal(title: string, vacancies: number, lastDate: string, status = titleStatus(title)): boolean {
   return !genericLabel.test(title.trim()) && (vacancies > 0 || Boolean(lastDate) || jobKeyword.test(title) || status !== 'unverified');
@@ -201,18 +203,19 @@ function titleStatus(title: string): JobPosting['status'] {
 }
 
 export function parseHtmlToJobs(html: string, portalName: string, baseUrl: string, deferExpiry = false): JobPosting[] {
-  const $ = cheerio.load(html);
+  return parseLoadedJobs(cheerio.load(html), portalName, baseUrl, deferExpiry);
+}
+
+function parseLoadedJobs($: cheerio.CheerioAPI, portalName: string, baseUrl: string, deferExpiry = false, allowPhaseNotices = false): JobPosting[] {
   const jobs: JobPosting[] = [];
   if (portalName === 'IndGovtJobs') {
-    const rows = cheerio.load(html);
-    const jobs: JobPosting[] = [];
-    rows('table tr').each((_, row) => {
-      const cells = rows(row).children('td');
+    $('table tr').each((_, row) => {
+      const cells = $(row).children('td');
       const anchor = cells.first().find('a[href]').first();
       if (cells.length < 2 || !anchor.length) return;
       const markup = cheerio.load('<a></a>');
       markup('a').attr('href', anchor.attr('href') || '').text(anchor.text().trim());
-      const job = parseHtmlToJobs(markup.html(), 'IndGovtJobs row', baseUrl, true)[0];
+      const job = parseLoadedJobs(markup, 'IndGovtJobs row', baseUrl, true)[0];
       if (!job) return;
       const lastDate = extractDeadlineFromCell(cells.last().text());
       if (lastDate) job.lastDate = lastDate;
@@ -241,7 +244,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     if (!['http:', 'https:'].includes(url.protocol)) return;
     if ($(element).closest('nav, header, footer, [role="navigation"]').length) return;
     if (/\b(?:corrigendum|tender|menu|navigation|contact|about us)\b/i.test(title)) return;
-    if (newJobsOnly && /\b(?:results?|score[\s_-]*cards?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title)) return;
+    if (newJobsOnly && !allowPhaseNotices && /\b(?:results?|score[\s_-]*cards?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title)) return;
     if (/^(?:sarkari result|exam pattern|interview results|latest notifications|govt jobs without exam|freejobalert\.com.*|all india govt jobs|(?:8th|10th|12th) pass govt jobs)$/i.test(title)) return;
     if (/^(?:\/|.*\/(?:sarkariresult|exam-pattern|interview-results|latest-notifications|government-jobs-without-exams|admit-card|syllabus|answer-key|cut-off)\/?)$/i.test(url.pathname)) return;
     if (status === 'unverified' && !/\b(?:recruitment|examinations?|exams?|notifications?|notices?|advertisements?|vacanc(?:y|ies)|posts?|forms?|results?|syllabus|score[\s_-]*cards?|admit[\s_-]*cards?|answer[\s_-]*keys?|hall[\s_-]*tickets?)\b/i.test(title) && !(/freejobalert/i.test(portalName) && /^\/articles\//i.test(url.pathname))) return;
@@ -259,7 +262,7 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const vacancies = titleVacancies(title);
     const prefix = title.match(/^(.+?)(?:\s+(?:recruitment|vacanc(?:y|ies)|notification|exam|posts?|clerk)\b|\s*[-–—|])/i)?.[1]?.trim();
     const inferredOrg = prefix && !genericLabel.test(prefix) ? prefix : title.match(/^[A-Z]{2,}\b/)?.[0];
-    const organization = extractOrganization(title) ?? inferredOrg ?? (level === 'national' ? 'Central Govt' : 'State Govt');
+    const organization = extractOrganization(title) || inferredOrg || (level === 'national' ? 'Central Govt' : 'State Govt');
     const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: shortNameFor(organization), level, state, category: match[1], vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
@@ -313,7 +316,7 @@ function parseLatestRows($: cheerio.CheerioAPI, portalName: string, baseUrl: str
     const postedDate = postedDateIndex < 0 ? leadingDate : parseDate(values[postedDateIndex] || '');
     const title = values[titleIndex] || anchor.text().trim();
     const markup = cheerio.load('<a></a>'); markup('a').attr('href',href).text(title.length < 12 ? `${values[boardIndex]} ${title} Recruitment` : title);
-    const job = parseHtmlToJobs(markup.html(),portalName,baseUrl,true)[0];
+    const job = parseLoadedJobs(markup, portalName, baseUrl, true, true)[0];
     if (!job) return;
     job.title = title;
     if (postedDate) job.postedAt = `${postedDate}T00:00:00.000Z`;
@@ -357,7 +360,7 @@ function parseLatestRows($: cheerio.CheerioAPI, portalName: string, baseUrl: str
       advertisements.sort((a, b) => Math.abs(a.i - (offset + 3)) - Math.abs(b.i - (offset + 3)));
       if (advertisements[0]) job.advtNo = advertisements[0].value;
     }
-    if ((daysLeft(postedDate) ?? 0) < -60 || (daysLeft(job.lastDate) ?? 0) < -30) {
+    if ((daysLeft(postedDate) ?? 0) < -60 || expired(job)) {
       // Keep the link out of the portal's fallback anchor scan as well.
       $(row).remove();
       return;
@@ -622,7 +625,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
         const $ = cheerio.load(body);
         const baseUrl = response.url || portalUrl;
         const rows = parseLatestRows($, portal.name, baseUrl);
-        jobs = portal.id === 'free-job-alert' && rows.length ? rows : deduplicateJobs([...rows, ...parseHtmlToJobs($.html(), portal.name, baseUrl)]);
+        jobs = portal.id === 'free-job-alert' && rows.length ? rows : deduplicateJobs([...rows, ...parseLoadedJobs($, portal.name, baseUrl)]);
       }
       if (!jobs.length) throw new Error('No job listings found');
       cache.set(portal.id, jobs);

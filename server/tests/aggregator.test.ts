@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { updateStatus, cleanTitle, deduplicateJobs, enrichJobDetail, enrichPendingJobs, getInitialPortalStatuses, getTrendingItems, mergeSyncedJobs, parseHtmlToJobs, parseLatestTableRows, syncAllPortals } from '../services/aggregator.js';
+import { updateStatus, cleanTitle, deduplicateJobs, enrichJobDetail, enrichPendingJobs, getInitialPortalStatuses, getTrendingItems, mergeSyncedJobs, parseHtmlToJobs, parseLatestTableRows, supportsEnrichment, syncAllPortals } from '../services/aggregator.js';
 import * as store from '../services/store.js';
 
 let readStoreSpy: ReturnType<typeof vi.spyOn<typeof store, 'readStore'>>;
@@ -134,12 +134,26 @@ describe('portal aggregation', () => {
     const row = `<table><tr><th>Recruitment Board</th><th>Post Name</th><th>Vacancies</th><th>Qualification</th><th>Last Date</th></tr><tr><td>SSC</td><td><a href="/articles/ssc">SSC Recruitment Last Date: 01/01/2020</a></td><td>100</td><td>Graduate</td><td>31/12/2099</td></tr></table>`;
     expect(parseLatestTableRows(row)).toMatchObject([{ lastDate: '2099-12-31', status: 'active' }]);
   });
+  it('keeps fresh phase notices with old deadlines and drops stale rows', () => {
+    const row = (notice: string, posted: string) => `<tr><td>SSC</td><td><a href="/articles/${notice.replaceAll(' ', '-')}-${posted.replaceAll('/', '-')}">SSC CGL ${notice} 2026</a></td><td>Graduate</td><td>${posted}</td><td>06/11/2026</td></tr>`;
+    const html = `<table><tr><th>Board</th><th>Post Name</th><th>Qualification</th><th>Posted Date</th><th>Last Date</th></tr>
+      ${['Result', 'Admit Card', 'Answer Key', 'Syllabus', 'Recruitment'].map(notice => row(notice, '01/12/2026')).join('')}
+      ${row('Result', '07/10/2026')}
+    </table>`;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-07T12:00:00Z'));
+    try {
+      expect(parseLatestTableRows(html).map(({ status, lastDate, postedAt }) => [status, lastDate, postedAt])).toEqual(
+        ['result', 'admit_card', 'answer_key', 'syllabus'].map(status => [status, '2026-11-06', '2026-12-01T00:00:00.000Z']),
+      );
+    } finally { vi.useRealTimers(); }
+  });
   it('parses seven-cell dates, advertisement and qualifications', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-07T12:00:00Z'));
     const row = `<table><tr><td>01/12/2026</td><td>IPPB</td><td><a href="/articles/ippb">IPPB Recruitment 2026</a></td><td>Any Graduate, Post Graduate, M.Sc, B.Sc, B.E, ITI, CA, MBA, LLB, MBBS</td><td>ADV 42</td><td>31/12/2026</td><td>Get Details</td></tr></table>`;
     try {
-      expect(parseLatestTableRows(row)[0]).toMatchObject({ postedAt: '2026-12-01T00:00:00.000Z', advtNo: 'ADV 42', qualification: ['Graduate', 'Post-Graduate', 'B.Tech', 'Diploma'], examPhase: 'notification', canonicalExamKey: ['ippb', 'adv 42', 'ippb 2026'].join('\0') });
+      expect(parseLatestTableRows(row)[0]).toMatchObject({ postedAt: '2026-12-01T00:00:00.000Z', advtNo: 'ADV 42', qualification: ['Graduate', 'Post-Graduate', 'B.Tech', 'Diploma'], examPhase: 'notification', canonicalExamKey: ['ippb', '2026', 'ippb 2026'].join('\0') });
     } finally { vi.useRealTimers(); }
   });
   it.each([['b.e', ['B.Tech']], ['BE', ['B.Tech']], ['must be eligible', []]])('recognizes engineering qualification in %s', (qualification, expected) => {
@@ -377,7 +391,7 @@ it('enriches article structured data, tables and official links', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(page)));
   try {
     const result = await enrichJobDetail(job);
-    expect(result).toMatchObject({organization:'Commission', summary:'Apply today', postedAt:'2026-01-01T00:00:00.000Z', startDate:'2026-06-01', lastDate:'2026-06-30', vacancies:48, feeGeneral:'500', feeReserved:'250', minAge:18, maxAge:37, qualification:['12th','Diploma'], selectionProcess:['Written exam','Interview'], applyUrl:'https://official.gov.in/apply', notificationUrl:'https://nic.in/notice.pdf', officialSiteUrl:'https://gov.in/commission', advtNo:'ADV 07/2026', examPhase:'notification', canonicalExamKey:['commission', 'adv 07 2026', 'ssc 2026'].join('\0')});
+    expect(result).toMatchObject({organization:'Commission', summary:'Apply today', postedAt:'2026-01-01T00:00:00.000Z', startDate:'2026-06-01', lastDate:'2026-06-30', vacancies:48, feeGeneral:'500', feeReserved:'250', minAge:18, maxAge:37, qualification:['12th','Diploma'], selectionProcess:['Written exam','Interview'], applyUrl:'https://official.gov.in/apply', notificationUrl:'https://nic.in/notice.pdf', officialSiteUrl:'https://gov.in/commission', advtNo:'ADV 07/2026', examPhase:'notification', canonicalExamKey:['commission', '2026', 'ssc 2026'].join('\0')});
     expect(result.importantDates).toHaveLength(2);
     expect(result.enrichedAt).toBeTruthy();
   } finally { vi.unstubAllGlobals(); }
@@ -1879,6 +1893,16 @@ it('extracts clean IndGovtJobs table rows', () => {
   expect(getInitialPortalStatuses()).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'IndGovtJobs', url: 'https://www.indgovtjobs.in/' })]));
 });
 
+it('allows IndGovtJobs article enrichment and skips the homepage', () => {
+  expect(supportsEnrichment('https://www.indgovtjobs.in/')).toBe(false);
+  expect(supportsEnrichment('https://www.indgovtjobs.in/2026/ssc-recruitment.html')).toBe(true);
+});
+
+it('uses the court as the organization for a judiciary notice', () => {
+  const [job] = parseHtmlToJobs('<a href="/notice">Patna High Court Assistant Recruitment 2026</a>', 'Generic', 'https://example.com');
+  expect(job).toMatchObject({ organization: 'Patna High Court', category: 'Judiciary' });
+});
+
 it.each([
   ['BSF HC RO / RM PET / PST Result 2026', 'result'],
   ['SSC CGL Cut-off 2026', 'result'],
@@ -1916,7 +1940,7 @@ it('retains separate phase postings with stable IDs and one canonical key', () =
   const jobs = parseHtmlToJobs('<a href="/cgl">SSC CGL Recruitment 2026</a><a href="/result">SSC CGL Result 2026</a>', 'Generic', 'https://example.com');
   expect(deduplicateJobs(jobs)).toHaveLength(2);
   expect(jobs.map(job => job.examPhase)).toEqual(['notification', 'result']);
-  expect(new Set(jobs.map(job => job.canonicalExamKey))).toEqual(new Set([['staff selection commission', 'ssc cgl 2026'].join('\0')]));
+  expect(new Set(jobs.map(job => job.canonicalExamKey))).toEqual(new Set([['staff selection commission', '2026', 'ssc cgl 2026'].join('\0')]));
   for (const job of jobs) {
     expect(job).toMatchObject({ organization: 'Staff Selection Commission', shortName: 'SSC', id: createHash('sha256').update(job.sourceUrl).digest('hex').slice(0, 20) });
   }
@@ -1925,14 +1949,14 @@ it('retains separate phase postings with stable IDs and one canonical key', () =
 it('refreshes grouping metadata on jobs already in the store', () => {
   const [job] = parseHtmlToJobs('<a href="/notice">SSC CGL Result 2026</a>', 'Generic', 'https://example.com');
   const [merged] = mergeSyncedJobs([{ ...job, advtNo: '07/2026', examPhase: undefined, canonicalExamKey: 'old' }], []);
-  expect(merged).toMatchObject({ id: job.id, examPhase: 'result', canonicalExamKey: ['staff selection commission', '07 2026', 'ssc cgl 2026'].join('\0') });
+  expect(merged).toMatchObject({ id: job.id, examPhase: 'result', canonicalExamKey: ['staff selection commission', '2026', 'ssc cgl 2026'].join('\0') });
 });
 
 it('preserves the board cell and resolves only its short name', () => {
   const table = '<table><tr><td>staff  selection commission</td><td><a href="/articles/notice">CGL Recruitment 2026</a></td><td>Graduate</td><td>ADV 02</td><td></td></tr></table>';
   expect(parseLatestTableRows(table)[0]).toMatchObject({
     organization: 'staff  selection commission', shortName: 'SSC',
-    canonicalExamKey: ['staff selection commission', 'adv 02', 'cgl 2026'].join('\0'),
+    canonicalExamKey: ['staff selection commission', '2026', 'cgl 2026'].join('\0'),
   });
 });
 
