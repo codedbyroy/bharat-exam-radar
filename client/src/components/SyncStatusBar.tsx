@@ -3,15 +3,24 @@ import type { Meta, Portal } from '../types'
 export function portalStatusText(portal: Portal): string {
  if (portal.status === 'ok') return 'Last sync succeeded'
  if (portal.status === 'cached' && portal.error) return 'Sync failed; retained results shown'
+ if (portal.status === 'cached' && Number.isFinite(Date.parse(portal.lastSynced ?? ''))) return 'Using cached results'
  if (portal.status === 'error') return 'Sync failed; no cached results'
  return 'Not synced yet'
 }
 const minute = 60_000
 const hour = 60 * minute
 const day = 24 * hour
+const staleThresholdMs = 3 * 60 * 60 * 1000
 
 function relativeSyncTime(timestamp: Date): string {
  const age = Date.now() - timestamp.getTime()
+ if (age < 0) {
+  const remaining = -age
+  if (remaining < hour) return `in ${Math.max(1, Math.floor(remaining / minute))}m`
+  if (remaining < day) return `in ${Math.floor(remaining / hour)}h`
+  if (remaining < 7 * day) return `in ${Math.floor(remaining / day)}d`
+  return timestamp.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+ }
  if (age < minute) return 'just now'
  if (age < hour) return `${Math.floor(age / minute)}m ago`
  if (age < day) return `${Math.floor(age / hour)}h ago`
@@ -19,7 +28,7 @@ function relativeSyncTime(timestamp: Date): string {
  return timestamp.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
 }
 
-export function SyncStatusBar({ meta, sync, syncing }: { meta: Meta; sync: ()=>void; syncing: boolean }) {
+export function SyncStatusBar({ meta, sync, syncing, syncStatus }: { meta: Meta; sync: ()=>void; syncing: boolean; syncStatus?: string }) {
  const portals = meta.portals ?? []
  const portalUpdates = portals.map(portal => ({
   portal,
@@ -30,8 +39,10 @@ export function SyncStatusBar({ meta, sync, syncing }: { meta: Meta; sync: ()=>v
   timestamp > latest ? timestamp : latest
  ), -Infinity)
  const failed = portalUpdates.filter(update => update.failed).map(update => update.portal)
+ const now = Date.now()
  const stale = portalUpdates.filter(({ portal, timestamp, failed }) => (
-  !failed && (portal.status !== 'ok' || !Number.isFinite(timestamp) || latestSync - timestamp >= hour)
+  !failed && (portal.status !== 'ok' || !Number.isFinite(timestamp) ||
+   latestSync - timestamp >= hour || now - timestamp >= staleThresholdMs)
  )).length
  const hasIssues = failed.length > 0 || stale > 0
  const latestUpdate = Number.isFinite(latestSync) ? new Date(latestSync) : null
@@ -41,7 +52,8 @@ export function SyncStatusBar({ meta, sync, syncing }: { meta: Meta; sync: ()=>v
   <div className="sync-wrap">
    <div className="sync-bar wrap">
     <div className="sync-title">PORTAL NETWORK</div>
-    <small className={hasIssues ? 'muted sync-warning' : 'muted'} aria-live="polite">
+    <small className={hasIssues ? 'muted sync-warning' : 'muted'} aria-live="polite" aria-atomic="true">
+     {syncing ? 'Syncing… · ' : syncStatus && `${syncStatus} · `}
      {latestUpdate ? <>Most recent portal update: <time dateTime={latestUpdate.toISOString()}>{relativeSyncTime(latestUpdate)}</time></> : 'Not synced yet'}
      {failed.length > 0 && ` · ${failed.length} failed`}
      {stale > 0 && ` · ${stale} stale`}
