@@ -488,3 +488,64 @@ describe('RoadmapHub study plan', () => {
   }
  })
 })
+
+describe('notice prep entry point', () => {
+ const now = Date.parse('2026-06-01T12:00:00Z')
+ const datedJob = { ...job, title: 'SSC exam notice', examDate: '2026-07-13', isSample: true }
+ const props = { job: datedJob, now, close: vi.fn(), bookmarked: false, onBookmark: vi.fn() }
+ const render = (notice: Job = datedJob) => renderToStaticMarkup(createElement(JobDetailModal, { ...props, job: notice }))
+
+ it('shows the countdown and start button above the tabs with zero server readiness', () => {
+  const { document } = parseHTML(render())
+  const cta = document.querySelector('.prep-cta')
+  expect(cta?.textContent).toContain('Prep plan · D-42 · 6 weeks left')
+  expect(cta?.textContent).toContain('0% ready')
+  expect(cta?.querySelector('button.primary-button')?.textContent).toBe('Start prep plan')
+  expect(cta?.nextElementSibling?.getAttribute('role')).toBe('tablist')
+  expect(cta?.closest('[role="tabpanel"]')).toBeNull()
+ })
+
+ it('passes the exact job to the roadmap callback', () => {
+  const { window, document } = parseHTML('<html><body><main></main></body></html>')
+  vi.stubGlobal('window', window)
+  vi.stubGlobal('document', document)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const container = document.querySelector('main')!
+  const root = createRoot(container)
+  const onOpenRoadmap = vi.fn()
+  try {
+   act(() => root.render(createElement(JobDetailModal, { ...props, onOpenRoadmap })))
+   const button = container.querySelector('.prep-cta button')!
+   act(() => button.dispatchEvent(new window.Event('click', { bubbles: true })))
+   expect(onOpenRoadmap).toHaveBeenCalledTimes(1)
+   expect(onOpenRoadmap.mock.calls[0][0]).toBe(datedJob)
+  } finally {
+   act(() => root.unmount())
+   vi.unstubAllGlobals()
+  }
+ })
+
+ it('renders without a roadmap callback or Unknown placeholders', () => {
+  expect(() => render()).not.toThrow()
+  expect(render()).not.toContain('Unknown')
+ })
+
+ it('shows a passed exam window without a countdown', () => {
+  const { document } = parseHTML(render({ ...datedJob, examDate: '2026-05-01' }))
+  const cta = document.querySelector('.prep-cta')?.textContent
+  expect(cta).toContain('exam window passed')
+  expect(cta).not.toContain('D-')
+ })
+
+ it('shows the eight-week default when dates are absent', () => {
+  expect(render({ ...datedJob, examDate: undefined })).toContain('Prep plan · 8-week default')
+ })
+
+ it('keeps the existing roadmap action label exactly once', () => {
+  const { document } = parseHTML(render())
+  const buttons = Array.from(document.querySelectorAll('button'))
+   .filter(button => button.textContent === 'Syllabus, PYQs & Roadmap')
+  expect(buttons).toHaveLength(1)
+  expect(buttons[0].closest('.detail-modal__actions')).not.toBeNull()
+ })
+})
