@@ -24,6 +24,25 @@ it('returns null with no configured providers', async () => {
   expect(await extractWithFreeLlmBridge('',{title:'',url:'https://example.com'})).toBeNull();
 });
 
+it.each([
+  ['http://mha.gov.in/apply', 'https://mha.gov.in/apply'],
+  ['http://nic.in/x', 'https://nic.in/x'],
+  ['http://example.com/x', 'http://example.com/x'],
+  ['ftp://gov.in/x', ''],
+  ['javascript:alert(1)', ''],
+  ['https://facebook.com/page', ''],
+])('normalizes official apply URL %s to %j', async (input, expected) => {
+  vi.resetModules();
+  const { extractWithFreeLlmBridge: extract } = await import('../services/llmBridge.js');
+  vi.stubEnv('GROQ_API_KEY', 'key');
+  for (const key of ['GEMINI_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(key, '');
+  const content = JSON.stringify({ title: 'Notice', officialApplyUrl: input });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ choices: [{ message: { content } }] })));
+
+  const result = await extract('', { title: 'Notice', url: '' });
+  expect(result?.officialApplyUrl).toBe(expected);
+});
+
 it('routes a government PDF to Gemini with a schema and normalizes partial fields', async () => {
  vi.stubEnv('GEMINI_API_KEY','secret-gemini'); vi.stubEnv('GROQ_API_KEY','secret-groq'); vi.stubEnv('GEMINI_MODEL','custom-model');
  const fetchMock=vi.fn().mockResolvedValueOnce(new Response('pdf',{headers:{'content-type':'application/pdf','content-length':'3'}})).mockResolvedValueOnce(Response.json({candidates:[{content:{parts:[{text:JSON.stringify({title:'Test',qualification:['BE','M.Sc','10+2','ITI','BA'],lastDate:'2025-02-30',officialApplyUrl:'https://facebook.com/page',minAge:null})}]}}]}));

@@ -33,7 +33,22 @@ function normalize(value:unknown):LlmExtractedJob|null {
     const record=item as Record<string,unknown>; const label=string(record.label); const content=field==='date' ? date(record[field]) : string(record[field]);
     return label && content ? [{label,[field]:content}] : [];
   }) : [];
-  const url = (x:unknown) => { try { const u=new URL(string(x)); return /^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com|facebook\.com|instagram\.com|twitter\.com|x\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|whatsapp\.com)(\.|$)/i.test(u.hostname) ? u.toString() : ''; } catch { return ''; } };
+  const url = (x:unknown) => {
+    try {
+      const u = new URL(string(x));
+      if (!(/^https?:$/.test(u.protocol) && !/(^|\.)(freejobalert\.com|sarkariresult\.com|facebook\.com|instagram\.com|twitter\.com|x\.com|youtube\.com|youtu\.be|t\.me|telegram\.me|whatsapp\.com)(\.|$)/i.test(u.hostname))) return '';
+      const { hostname } = u;
+      if (u.protocol === 'http:' && (
+        hostname === 'gov.in' || hostname.endsWith('.gov.in') ||
+        hostname === 'nic.in' || hostname.endsWith('.nic.in')
+      )) {
+        u.protocol = 'https:';
+      }
+      return u.toString();
+    } catch {
+      return '';
+    }
+  };
   const list=Array.isArray(v.qualification) ? v.qualification : v.qualification ? [v.qualification] : [];
   const result:LlmExtractedJob = {isNewJob:v.isNewJob===true,title:string(v.title),organization:string(v.organization),level:v.level==='state'?'state':'national',state:string(v.state),category:(categories.includes(string(v.category)) ? v.category : 'State Govt') as ExamCategory,summary:string(v.summary),lastDate:date(v.lastDate),qualification:[...new Set(list.map(aliases).filter((q):q is Qualification=>!!q))],minAge:number(v.minAge),maxAge:number(v.maxAge),vacancies:number(v.vacancies),importantDates:deduplicateDates(pairs(v.importantDates,'date') as {label:string;date:string}[]),vacancyBreakdown:pairs(v.vacancyBreakdown,'value') as {label:string;value:string}[],fees:pairs(v.fees,'value') as {label:string;value:string}[],selectionProcess:Array.isArray(v.selectionProcess)?v.selectionProcess.map(string).filter(Boolean):[]};
   if ('examDate' in v) result.examDate=date(v.examDate);
