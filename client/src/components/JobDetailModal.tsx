@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Bookmark, ExternalLink, X } from 'lucide-react'
-import { isSafeHttpUrl } from '../data/roadmaps'
+import { buildRoadmapForJob, examIdFor, isSafeHttpUrl, loadProgress, planForJob, readiness, roadmapForExamId } from '../data/roadmaps'
 import type { Job } from '../types'
 import './detail-modal.css'
 
@@ -29,10 +29,35 @@ export function hasDistinctOfficialLink(sourceUrl: string, urls: (string | undef
 }
 
 export async function loadCurrentDetail(job: Job, requestGeneration: number, currentGeneration: () => number): Promise<Job | undefined> { const value = await api.jobDetail(job.id); return requestGeneration === currentGeneration() ? { ...job, ...value } : undefined }
-export function JobDetailModal({ job: initialJob, close, bookmarked, onBookmark, onEnrich, onOpenRoadmap, previous, next, syncGeneration = 0, currentSyncGeneration }: { syncGeneration?: number; currentSyncGeneration?: { current: number }; job: Job; close: ()=>void; bookmarked: boolean; onBookmark: ()=>void; onEnrich?: (job: Job)=>void | Promise<void>; onOpenRoadmap?: (job: Job)=>void; previous?: ()=>void; next?: ()=>void }) { const reduced = useReducedMotion(); const closeRef = useRef(close); closeRef.current = close; const closeButtonRef = useRef<HTMLButtonElement>(null); useEffect(()=>{ const previousFocus = document.activeElement as HTMLElement | null; closeButtonRef.current?.focus(); const key = (event: KeyboardEvent)=>{ if(event.key === 'Escape') closeRef.current() }; document.addEventListener('keydown', key); return ()=>{ document.removeEventListener('keydown', key); previousFocus?.focus() } },[]); const enrichRef = useRef(onEnrich); enrichRef.current = onEnrich; const [detail,setDetail] = useState<Job | null>(null); const [loading,setLoading] = useState(false); const [error,setError] = useState(false); const [tab,setTab] = useState(0); const job = detail?.id === initialJob.id && (detail.dateModified ?? '') === (initialJob.dateModified ?? '') && (detail.stageOneHash ?? '') === (initialJob.stageOneHash ?? '') ? detail : initialJob; useEffect(()=>{ setDetail(null); setError(false); if (initialJob.isSample || initialJob.enrichedAt) { setLoading(false); return } let cancelled=false; setLoading(true); loadCurrentDetail(initialJob, syncGeneration, ()=>currentSyncGeneration?.current ?? syncGeneration).then(async updated=>{if(!cancelled && updated){setDetail(updated); await enrichRef.current?.(updated)}}).catch(()=>{if(!cancelled)setError(true)}).finally(()=>{if(!cancelled)setLoading(false)}); return ()=>{cancelled=true} },[initialJob.id, initialJob.enrichedAt, initialJob.dateModified, initialJob.stageOneHash, syncGeneration]); return <div className="modal-backdrop" onClick={close}><motion.section initial={reduced ? false : { opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 320, damping: 28 }} className="detail-modal detail-modal--responsive" role="dialog" aria-modal="true" aria-label={`${job.title} details`} onClick={e=>e.stopPropagation()}><button ref={closeButtonRef} className="close-button detail-modal__close" onClick={close} aria-label="Close details"><X/></button><button className="detail-save detail-modal__save" onClick={onBookmark} aria-pressed={bookmarked}><Bookmark size={16} fill={bookmarked ? "currentColor" : "none"}/> {bookmarked ? "Saved" : "Save"}</button><div className="eyebrow">NOTICE DETAILS {job.isSample && <span>· Sample</span>}</div>
+export function JobDetailModal({ job: initialJob, close, bookmarked, onBookmark, onEnrich, onOpenRoadmap, previous, next, syncGeneration = 0, currentSyncGeneration, now = Date.now() }: { now?: number; syncGeneration?: number; currentSyncGeneration?: { current: number }; job: Job; close: ()=>void; bookmarked: boolean; onBookmark: ()=>void; onEnrich?: (job: Job)=>void | Promise<void>; onOpenRoadmap?: (job: Job)=>void; previous?: ()=>void; next?: ()=>void }) { const reduced = useReducedMotion(); const closeRef = useRef(close); closeRef.current = close; const closeButtonRef = useRef<HTMLButtonElement>(null); useEffect(()=>{ const previousFocus = document.activeElement as HTMLElement | null; closeButtonRef.current?.focus(); const key = (event: KeyboardEvent)=>{ if(event.key === 'Escape') closeRef.current() }; document.addEventListener('keydown', key); return ()=>{ document.removeEventListener('keydown', key); previousFocus?.focus() } },[]); const enrichRef = useRef(onEnrich); enrichRef.current = onEnrich; const [detail,setDetail] = useState<Job | null>(null); const [loading,setLoading] = useState(false); const [error,setError] = useState(false); const [tab,setTab] = useState(0); const job = detail?.id === initialJob.id && (detail.dateModified ?? '') === (initialJob.dateModified ?? '') && (detail.stageOneHash ?? '') === (initialJob.stageOneHash ?? '') ? detail : initialJob; useEffect(()=>{ setDetail(null); setError(false); if (initialJob.isSample || initialJob.enrichedAt) { setLoading(false); return } let cancelled=false; setLoading(true); loadCurrentDetail(initialJob, syncGeneration, ()=>currentSyncGeneration?.current ?? syncGeneration).then(async updated=>{if(!cancelled && updated){setDetail(updated); await enrichRef.current?.(updated)}}).catch(()=>{if(!cancelled)setError(true)}).finally(()=>{if(!cancelled)setLoading(false)}); return ()=>{cancelled=true} },[initialJob.id, initialJob.enrichedAt, initialJob.dateModified, initialJob.stageOneHash, syncGeneration]);
+
+ const plan = planForJob(job, now)
+ const examId = examIdFor(job)
+ const roadmap = roadmapForExamId(examId) ?? buildRoadmapForJob(job)
+ const [pct, setPct] = useState(0)
+ useEffect(() => {
+  const phases = readiness(plan, roadmap, loadProgress())
+  const done = phases.reduce((sum, phase) => sum + phase.done, 0)
+  const total = phases.reduce((sum, phase) => sum + phase.total, 0)
+  setPct(total ? Math.round(100 * done / total) : 0)
+ }, [examId])
+
+ const topics = plan.phases.reduce((sum, phase) => sum + phase.topicIds.length, 0)
+ const daysLeft = plan.daysLeftRaw ?? 0
+ const weeksLeft = Math.ceil(daysLeft / 7)
+ const prepTiming = plan.mode === 'past' ? 'exam window passed'
+  : plan.targetSource === 'default' ? '8-week default'
+  : `D-${daysLeft} · ${weeksLeft} ${weeksLeft === 1 ? 'week' : 'weeks'} left`
+
+ return <div className="modal-backdrop" onClick={close}><motion.section initial={reduced ? false : { opacity: 0, y: 24, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: "spring", stiffness: 320, damping: 28 }} className="detail-modal detail-modal--responsive" role="dialog" aria-modal="true" aria-label={`${job.title} details`} onClick={e=>e.stopPropagation()}><button ref={closeButtonRef} className="close-button detail-modal__close" onClick={close} aria-label="Close details"><X/></button><button className="detail-save detail-modal__save" onClick={onBookmark} aria-pressed={bookmarked}><Bookmark size={16} fill={bookmarked ? "currentColor" : "none"}/> {bookmarked ? "Saved" : "Save"}</button><div className="eyebrow">NOTICE DETAILS {job.isSample && <span>· Sample</span>}</div>
 {job.isSample && <p>Sample dates, vacancies, eligibility, centres and links are illustrative.</p>}
 <h2>{job.title}</h2><p className="muted">{job.organization}{job.state && ` · Location: ${job.state}`}</p>
 {loading && <div className="detail-skeleton" role="status" aria-label="Loading notice details"/>}{error && <p role="status">Could not load additional details. Showing available information.</p>}
+{job.title && <div className="prep-cta">
+ <p>Prep plan · {prepTiming}</p>
+ <p>{plan.phases.length} phases · {topics} topics · {pct}% ready</p>
+ <button className="primary-button" onClick={() => onOpenRoadmap?.(job)}>Start prep plan</button>
+</div>}
 <div className="detail-tabs detail-modal__tabs" role="tablist" aria-label="Notice details">{['Overview & Dates', 'Vacancy & Fees', 'Selection & Links'].map((label, index)=><button key={label} role="tab" aria-selected={tab===index} aria-controls={`detail-panel-${index}`} id={`detail-tab-${index}`} onClick={()=>setTab(index)}>{tab===index && <motion.span className="detail-tab-indicator" layoutId="detail-tab" transition={reduced ? {duration:0} : {type:'spring',stiffness:320,damping:28}}/>}<span>{label}</span></button>)}</div>
 <div role="tabpanel" id="detail-panel-0" aria-labelledby="detail-tab-0" hidden={tab!==0}>
 <div className="detail-block"><h3>Quick snapshot</h3>
