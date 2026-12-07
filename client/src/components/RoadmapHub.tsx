@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { buildRoadmapForJob, roadmaps, type RoadmapTopic } from '../data/roadmaps';
+import { buildRoadmapForJob, isSafeHttpUrl, roadmaps, type RoadmapTopic } from '../data/roadmaps';
 import type { Job } from '../types';
 import './roadmap.css';
 
@@ -23,9 +23,15 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId }: 
           return <label className="roadmap-check" key={itemKey}><input type="checkbox" checked={!!checked[itemKey]} onChange={event => setChecked(previous => ({ ...previous, [itemKey]: event.target.checked }))} /> {item}</label>;
         })}
         <h5>Previous year questions</h5>
-        {topic.pyqLinks.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer">{link.label} ↗</a>)}
+        {topic.pyqLinks.map(link => {
+          const safe = isSafeHttpUrl(link.url);
+          return safe ? <a key={link.url} href={safe.href} target="_blank" rel="noreferrer">{link.label} ↗</a> : null;
+        })}
         <h5>YouTube lectures</h5>
-        {topic.youtubePlaylists.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer">{link.label} · {link.channel} ↗</a>)}
+        {topic.youtubePlaylists.map(link => {
+          const safe = isSafeHttpUrl(link.url);
+          return safe ? <a key={link.url} href={safe.href} target="_blank" rel="noreferrer">{link.label} · {link.channel} ↗</a> : null;
+        })}
       </div>
     </details>
   );
