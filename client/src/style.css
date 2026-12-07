@@ -55,6 +55,14 @@
 
 .detail-row > span { flex-shrink: 0; white-space: nowrap; }
 .filter-helper { margin: 10px 0 0; color: #91a0ae; font-size: 11px; font-weight: 400; line-height: 1.5; }
+
+@media (max-width: 640px) {
+  .sticky-header .header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+  .sticky-header .view-tabs { grid-column: 1 / -1; grid-row: 2; }
+  .sticky-header .profile-button { padding: 10px; }
+  .sticky-header .profile-button:first-of-type { font-size: 0; }
+  .sticky-header .profile-button:first-of-type::after { content: 'Search'; font-size: 12px; }
+}
 .drawer { padding-bottom: max(25px, env(safe-area-inset-bottom)); }
 .portals { display: block; min-width: 0; }
 .portals[open] span { margin-top: 8px; overflow-wrap: anywhere; }
