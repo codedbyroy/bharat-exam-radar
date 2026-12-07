@@ -15,8 +15,6 @@ const defaultPortalStatuses = (): PortalStatus[] => [
  ...['bihar','up','maharashtra','delhi','rajasthan','mp'].map(state => ({id:`free-job-alert-${state}`,name:`FreeJobAlert ${state.toUpperCase()}`,url:`https://www.freejobalert.com/${state}-government-jobs/`})),
  {id:'free-job-alert-trending',name:'FreeJobAlert Trending',url:'https://user.freejobalert.com/assets/trending.json'},
  {id:'upsc',name:'UPSC Latest',url:'https://www.freejobalert.com/exams/upsc-jobs/'},
- {id:'sarkari-result',name:'Sarkari Result',url:'https://www.sarkariresult.com/latestjob.php'},
- {id:'rojgar-result',name:'Rojgar Result',url:'https://www.rojgarresult.com/'},
  {id:'indgovtjobs',name:'IndGovtJobs',url:'https://www.indgovtjobs.in/'},
 ].map(portal => ({...portal, status:'cached', fetchedCount:0, lastSyncedAt:''}));
 
@@ -60,14 +58,25 @@ export default {
    }
    const categories = [...p.getAll('category'), ...p.getAll('targetCategories')].flatMap(value => value.split(',')).map(value => value.trim()).filter(Boolean);
    if (categories.length) { clauses.push(`category COLLATE NOCASE IN (${categories.map(() => '?').join(',')})`); values.push(...categories); }
+   const level = p.get('level')?.toLowerCase();
+   if (level === 'national' || level === 'state') {
+    clauses.push("json_extract(data, '$.level') = ?");
+    values.push(level);
+   }
    const result = await env.DB.prepare(`SELECT data FROM jobs${clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''}`).bind(...values).all<{data:string}>();
-   const query: FilterQuery & {hideExpired?: boolean} = { q: p.get('q') || undefined, level: p.get('level') || undefined, state: p.get('state') || undefined, categories: categories as ExamCategory[], includeNational: p.get('includeNational') !== 'false', center: p.get('center') || undefined, qualification: p.get('qualification') || undefined, age: p.get('age') ? Number(p.get('age')) : undefined, status: p.get('status') || undefined, sort: p.get('sort') || undefined, hideExpired: p.get('hideExpired') === 'true' };
+   const query: FilterQuery & {hideExpired?: boolean} = { q: p.get('q') || undefined, state: p.get('state') || undefined, categories: categories as ExamCategory[], includeNational: p.get('includeNational') !== 'false', center: p.get('center') || undefined, qualification: p.get('qualification') || undefined, age: p.get('age') ? Number(p.get('age')) : undefined, status: p.get('status') || undefined, sort: p.get('sort') || undefined, hideExpired: p.get('hideExpired') === 'true' };
    return json(filterJobs(result.results.map(parse<JobPosting>), query), 200, publicCache);
   }
   if (request.method === 'GET' && path.startsWith('/api/jobs/')) {
    let id: string; try { id = decodeURIComponent(path.slice('/api/jobs/'.length)); } catch { return json({ error: 'Invalid id' }, 400); }
    const row = await env.DB.prepare('SELECT data FROM jobs WHERE id = ?').bind(id).first<{data:string}>();
    return row ? json(parse<JobPosting>(row), 200, publicCache) : json({ error: 'Job not found' }, 404);
+  }
+  const examMatch = request.method === 'GET' && /^\/api\/exams\/([^/]+)\/?$/.exec(path);
+  if (examMatch) {
+   let key: string; try { key = decodeURIComponent(examMatch[1]); } catch { return json({ error: 'Invalid key' }, 400); }
+   const row = await env.DB.prepare('SELECT canonical_exam_key, phase_count FROM exam_groups WHERE canonical_exam_key = ?').bind(key).first<{canonical_exam_key: string; phase_count: number}>();
+   return row ? json({ canonicalExamKey: row.canonical_exam_key, phaseCount: row.phase_count }, 200, publicCache) : json({ error: 'Exam group not found' }, 404);
   }
   if (request.method === 'GET' && path === '/api/meta') {
    const cached = await readMeta<Awaited<ReturnType<typeof computeOverview>>>(env.DB, 'overview');
@@ -84,7 +93,8 @@ export default {
    let body: {jobs?: JobPosting[]; portalStatuses?: PortalStatus[]; trending?: unknown[]};
    try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400, noStore); }
    if (!body || !Array.isArray(body.jobs) || !Array.isArray(body.portalStatuses) || (body.trending !== undefined && !Array.isArray(body.trending)) || body.jobs.some(j => !j || typeof j.id !== 'string' || !j.id || typeof j.status !== 'string' || typeof j.state !== 'string' || typeof j.category !== 'string' || typeof j.lastDate !== 'string' || !Array.isArray(j.qualification) || !Array.isArray(j.examCenters) || typeof j.title !== 'string' || typeof j.organization !== 'string' || typeof j.level !== 'string' || typeof j.postedAt !== 'string' || typeof j.vacancies !== 'number') || body.portalStatuses.some(p => !p || typeof p.id !== 'string' || !p.id)) return json({ error: 'Invalid sync payload' }, 400, noStore);
-   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+   const syncedAt = new Date();
+   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(syncedAt);
    const statements = [
     ...body.jobs.map(j => env.DB.prepare('INSERT INTO jobs (id, status, state, category, last_date, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, state=excluded.state, category=excluded.category, last_date=excluded.last_date, data=excluded.data').bind(j.id, j.status, j.state, j.category, j.lastDate, JSON.stringify(j))),
     env.DB.prepare("UPDATE jobs SET status = CASE WHEN last_date != '' AND last_date < ? THEN 'expired' WHEN COALESCE(json_extract(data, '$.startDate'), '') != '' AND substr(json_extract(data, '$.startDate'), 1, 10) > ? THEN 'upcoming' WHEN last_date = '' THEN 'active' WHEN last_date <= date(?, '+7 days') THEN 'closing_soon' ELSE 'active' END, data = json_set(data, '$.status', CASE WHEN last_date != '' AND last_date < ? THEN 'expired' WHEN COALESCE(json_extract(data, '$.startDate'), '') != '' AND substr(json_extract(data, '$.startDate'), 1, 10) > ? THEN 'upcoming' WHEN last_date = '' THEN 'active' WHEN last_date <= date(?, '+7 days') THEN 'closing_soon' ELSE 'active' END) WHERE (last_date != '' OR COALESCE(json_extract(data, '$.startDate'), '') != '') AND (status IN ('active', 'closing_soon', 'upcoming', 'expired') OR (status = 'unverified' AND last_date != '' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%syllabus%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%result%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%admit card%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%answer key%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%score card%'))").bind(today, today, today, today, today, today),
@@ -93,9 +103,18 @@ export default {
      '$.fetchedCount', CASE WHEN json_extract(excluded.data, '$.status') = 'ok' THEN json_extract(excluded.data, '$.fetchedCount') ELSE COALESCE(NULLIF(json_extract(excluded.data, '$.fetchedCount'), 0), json_extract(portal_statuses.data, '$.fetchedCount')) END)`).bind(p.id, JSON.stringify(p))),
     ...(body.trending && body.portalStatuses.some(p => p.id === 'free-job-alert-trending' && p.status === 'ok') ? [env.DB.prepare("INSERT INTO meta (key, value) VALUES ('trending', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(body.trending))] : []),
     env.DB.prepare("DELETE FROM portal_statuses WHERE id IN ('sarkari-result','rojgar-result') AND json_extract(data, '$.status') != 'ok'"),
+    env.DB.prepare('DELETE FROM exam_groups'),
+    env.DB.prepare(`INSERT INTO exam_groups (canonical_exam_key, phase_count, updated_at)
+     SELECT json_extract(data, '$.canonicalExamKey'), COUNT(*), ?
+     FROM jobs
+     WHERE json_type(data, '$.canonicalExamKey') = 'text' AND json_extract(data, '$.canonicalExamKey') != ''
+     GROUP BY json_extract(data, '$.canonicalExamKey')`).bind(syncedAt.toISOString()),
    ];
-   for (let offset = 0; offset < statements.length; offset += SYNC_BATCH_SIZE) {
-    await env.DB.batch(statements.slice(offset, offset + SYNC_BATCH_SIZE));
+   for (let offset = 0; offset < statements.length;) {
+    // Keep both exam group rebuild statements in the same atomic batch.
+    const size = statements.length - offset === SYNC_BATCH_SIZE + 1 ? SYNC_BATCH_SIZE - 1 : SYNC_BATCH_SIZE;
+    await env.DB.batch(statements.slice(offset, offset + size));
+    offset += size;
    }
    const overview = await computeOverview(env.DB);
    await env.DB.prepare("INSERT INTO meta (key, value) VALUES ('overview', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(overview)).run();

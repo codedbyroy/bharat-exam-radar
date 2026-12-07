@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 
 afterEach(() => vi.useRealTimers());
@@ -32,6 +33,7 @@ it.each([[[]], [[{ id: 'saved', status: 'ok' }]]])('returns default or stored po
  const response = await worker.fetch(new Request('https://example.com/api/meta'), { DB: db as never, ASSETS: { fetch: vi.fn() } });
  const body = await response.json() as { portalStatuses: unknown[]; kpis: { portalsLive: number } };
  expect(body.portalStatuses).toEqual(statuses.length ? statuses : getInitialPortalStatuses());
+ expect(body.portalStatuses).toHaveLength(statuses.length || 11);
  expect(body.kpis.portalsLive).toBe(statuses.length);
 });
 
@@ -74,8 +76,13 @@ it.each([null, { value: '{' }])('scans jobs when the stored overview is missing 
  expect(db.prepare).toHaveBeenCalledWith('SELECT data FROM jobs');
 });
 
-it('syncs 250 jobs in ordered chunks and writes overview after ingest', async () => {
- const jobs = Array.from({ length: 250 }, (_, index) => ({ ...overviewJob, id: `job-${index}` }));
+it('syncs 250 jobs in ordered chunks, rebuilds groups, and writes overview after ingest', async () => {
+ vi.useFakeTimers();
+ const syncedAt = '2026-12-05T20:00:00.000Z';
+ vi.setSystemTime(new Date(syncedAt));
+ const jobs = Array.from({ length: 250 }, (_, index) => ({
+  ...overviewJob, id: `job-${index}`, canonicalExamKey: ['exam-a', 'exam-a', '', null][index],
+ }));
  const retainedJob = { ...overviewJob, id: 'retained', state: 'Assam', examCenters: ['Guwahati'], status: 'expired', vacancies: 3 };
  const results = [overviewJob, retainedJob].map(job => ({ data: JSON.stringify(job) }));
  const { db, writes, scan } = recordSync();
@@ -86,7 +93,7 @@ it('syncs 250 jobs in ordered chunks and writes overview after ingest', async ()
   await executeBatch(chunk);
  });
  scan.mockImplementationOnce(async () => {
-  expect(writes.at(-1)?.sql).toBe(deleteSql);
+  expect(writes.at(-1)?.sql).toMatch(/^INSERT INTO exam_groups/);
   return { results };
  });
  const payload = { jobs, portalStatuses: [{ id: 'free-job-alert-trending', status: 'ok' }], trending: [] };
@@ -95,7 +102,7 @@ it('syncs 250 jobs in ordered chunks and writes overview after ingest', async ()
  expect(response.headers.get('Cache-Control')).toBe('no-store');
  expect(await response.json()).toEqual({ jobs: 250, portalStatuses: 1 });
  expect(db.batch).toHaveBeenCalledTimes(3);
- expect(db.batch.mock.calls.map(([chunk]) => chunk.length)).toEqual([100, 100, 54]);
+ expect(db.batch.mock.calls.map(([chunk]) => chunk.length)).toEqual([100, 100, 56]);
  expect(scan).toHaveBeenCalledTimes(1);
  expect(writes.slice(0, 250).map(({ values }) => values[0])).toEqual(jobs.map(job => job.id));
  expect(writes.slice(250).map(({ sql }) => sql)).toEqual([
@@ -103,13 +110,45 @@ it('syncs 250 jobs in ordered chunks and writes overview after ingest', async ()
   expect.stringMatching(/^INSERT INTO portal_statuses/),
   expect.stringContaining("'trending'"),
   deleteSql,
+  'DELETE FROM exam_groups',
+  expect.stringMatching(/^INSERT INTO exam_groups/),
   expect.stringContaining("'overview'"),
  ]);
+ const schema = ['0001_init', '0002_exam_groups_and_indexes'].map(name =>
+  readFileSync(new URL(`../../migrations/${name}.sql`, import.meta.url), 'utf8')).join('\n');
+ const syncSql = writes.map(({ sql, values }) => {
+  let index = 0;
+  return sql.replace(/\?/g, () => `'${String(values[index++]).replace(/'/g, "''")}'`);
+ }).join(';\n');
+ const groups = execFileSync('sqlite3', ['-bail', ':memory:'], {
+  input: `${schema}
+INSERT INTO jobs VALUES ('retained-a', 'result', '', '', '', '{"canonicalExamKey":"exam-a"}'),
+ ('retained-b', 'result', '', '', '', '{"canonicalExamKey":"exam-b"}'),
+ ('job-2', 'active', '', '', '', '{"canonicalExamKey":"stale"}');
+INSERT INTO exam_groups VALUES ('stale', 1, 'old');
+${syncSql};
+SELECT * FROM exam_groups ORDER BY canonical_exam_key;`,
+  encoding: 'utf8',
+ });
+ expect(groups.trim().split('\n')).toEqual([`exam-a|3|${syncedAt}`, `exam-b|1|${syncedAt}`]);
  expect(JSON.parse(String(writes.find(s => s.sql.includes("'overview'"))?.values[0]))).toEqual({
   facets: { state: { Assam: 1, Bihar: 1 }, category: { Police: 2 }, level: { state: 2 }, qualification: {}, examCenter: { Gaya: 1, Guwahati: 1, Patna: 1 }, status: { closing_soon: 1, expired: 1 } },
   states: ['Assam', 'Bihar'], examCenters: ['Gaya', 'Guwahati', 'Patna'],
   kpis: { activeJobs: 1, closingThisWeek: 1, totalVacancies: 5 },
  });
+});
+
+it('keeps both exam-group rebuild statements together at a sync batch boundary', async () => {
+ const { db } = recordSync();
+ const jobs = Array.from({ length: 97 }, (_, index) => ({ ...overviewJob, id: `job-${index}` }));
+ const response = await worker.fetch(new Request('https://example.com/api/sync', {
+  method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ jobs, portalStatuses: [] }),
+ }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
+ expect(response.status).toBe(200);
+ expect(db.batch.mock.calls.map(([chunk]) => chunk.length)).toEqual([99, 2]);
+ expect(db.batch.mock.calls[1][0].map(({ sql }) => sql)).toEqual([
+  'DELETE FROM exam_groups', expect.stringMatching(/^INSERT INTO exam_groups/),
+ ]);
 });
 
 it('preserves failed portal metadata and empty trending, while accepting successful updates', async () => {
@@ -173,15 +212,39 @@ it('rejects the locally stored bookmarks filter', async () => {
  expect(db.prepare).not.toHaveBeenCalled();
 });
 
-it('uses indexed filters, returns jobs, and sets cache headers', async () => {
- const job = { id: '1', title: 'Notice', organization: 'Office', state: 'Bihar', category: 'Police', level: 'state', status: 'active', lastDate: '', postedAt: '2025-01-01', qualification: [], examCenters: [], vacancies: 1 };
+it.each([
+ [undefined, undefined],
+ ['all', undefined],
+ ['unknown', undefined],
+ ['national', 'national'],
+ ['state', 'state'],
+])('uses indexed filters, returns jobs, and sets cache headers for level %s', async (level, expectedLevel) => {
+ const job = { ...overviewJob, level: expectedLevel ?? 'state' };
  const statement = { bind: vi.fn().mockReturnThis(), all: vi.fn().mockResolvedValue({ results: [{ data: JSON.stringify(job) }] }), first: vi.fn(), run: vi.fn() };
  const db = { prepare: vi.fn().mockReturnValue(statement), batch: vi.fn() };
- const response = await worker.fetch(new Request('https://example.com/api/jobs?state=Bihar&category=Police'), { DB: db, ASSETS: { fetch: vi.fn() } });
- expect(db.prepare.mock.calls[0][0]).toContain("json_extract(data, '$.level') = 'national'");
- expect(statement.bind).toHaveBeenCalledWith('Bihar', 'All India', 'Police');
+ const url = new URL('https://example.com/api/jobs?state=Bihar&category=Police');
+ if (level !== undefined) url.searchParams.set('level', level);
+ const response = await worker.fetch(new Request(url), { DB: db, ASSETS: { fetch: vi.fn() } });
+ const sql = "SELECT data FROM jobs WHERE (state = ? COLLATE NOCASE OR state = ? COLLATE NOCASE OR json_extract(data, '$.level') = 'national' COLLATE NOCASE) AND category COLLATE NOCASE IN (?)";
+ expect(db.prepare).toHaveBeenCalledWith(expectedLevel ? `${sql} AND json_extract(data, '$.level') = ?` : sql);
+ expect(statement.bind).toHaveBeenCalledWith('Bihar', 'All India', 'Police', ...(expectedLevel ? [expectedLevel] : []));
  expect(response.headers.get('Cache-Control')).toBe('public, max-age=300');
  expect(await response.json()).toEqual([job]);
+});
+
+it.each([true, false])('reads exam summaries from exam_groups (found: %s)', async found => {
+ const key = 'ssc cgl';
+ const statement = {
+  bind: vi.fn().mockReturnThis(),
+  first: vi.fn().mockResolvedValue(found ? { canonical_exam_key: key, phase_count: 3 } : null),
+ };
+ const db = { prepare: vi.fn().mockReturnValue(statement), batch: vi.fn() };
+ const response = await worker.fetch(new Request(`https://example.com/api/exams/${encodeURIComponent(key)}`), { DB: db, ASSETS: { fetch: vi.fn() } });
+ expect(db.prepare).toHaveBeenCalledTimes(1);
+ expect(db.prepare).toHaveBeenCalledWith('SELECT canonical_exam_key, phase_count FROM exam_groups WHERE canonical_exam_key = ?');
+ expect(statement.bind).toHaveBeenCalledWith(key);
+ expect(response.status).toBe(found ? 200 : 404);
+ expect(await response.json()).toEqual(found ? { canonicalExamKey: key, phaseCount: 3 } : { error: 'Exam group not found' });
 });
 
 it('retains missing listings and notices after expiry', async () => {
