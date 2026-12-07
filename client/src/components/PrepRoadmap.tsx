@@ -29,6 +29,10 @@ function ResourceLinks({ links }: { links: { label: string; url: string }[] }) {
   });
 }
 
+/**
+ * Not mounted in the app. App.tsx renders RoadmapHub; this component is an alternate
+ * rendering of the same roadmaps data. Kept for reuse and covered by PrepRoadmap.test.tsx.
+ */
 export default function PrepRoadmap({ exams = roadmaps }: { exams?: readonly ExamRoadmap[] } = {}) {
   const [selected, setSelected] = useState(0);
   const [checked, setChecked] = useState(loadChecklist);

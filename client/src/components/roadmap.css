@@ -22,3 +22,11 @@
 .roadmap-check { line-height: 1.4; }
 .roadmap-hub :focus-visible { outline: 3px solid #f59e0b; outline-offset: 3px; }
 @media (max-width: 600px) { .roadmap-hub { padding: 1rem; } .roadmap-stage { padding-left: .8rem; } .roadmap-subjects { display: block; } .roadmap-subject { margin-bottom: .6rem; box-shadow: none; } }
+
+@media (max-width: 390px) {
+  .roadmap-hub { padding: 0.75rem; border-radius: 14px; }
+  .roadmap-stage { padding-left: 0.6rem; }
+  .roadmap-exams button { min-height: 44px; }
+  .roadmap-topic-content a { overflow-wrap: anywhere; }
+  .roadmap-subject { padding: 0.75rem; }
+}
