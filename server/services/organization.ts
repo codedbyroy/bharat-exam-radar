@@ -131,8 +131,9 @@ function findOrganization(title: string): (typeof ORG_DICTIONARY)[number] | unde
   return best?.entry;
 }
 
-export function extractOrganization(title: string): string | undefined {
-  return findOrganization(title)?.organization;
+export function extractOrganization(title: string): string {
+  const highCourt = title.match(/^\s*((?:[\p{L}\p{M}'’-]+\s+)+?high\s+court)\b/iu)?.[1];
+  return highCourt?.replace(/\s+/g, ' ') ?? findOrganization(title)?.organization ?? '';
 }
 
 export function shortNameFor(organization: string): string {
