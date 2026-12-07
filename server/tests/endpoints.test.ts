@@ -82,20 +82,20 @@ it('accepts repeated and comma-separated category parameters in requests', async
 })
 
 
-it('enriches a rojgarresult notice on request', async () => {
+it('serves a stored Rojgar Result notice without fetching its source', async () => {
  const { parseHtmlToJobs } = await import('../services/aggregator.js')
  const [job] = parseHtmlToJobs('<a href="/notice/test">SSC Recruitment 2026</a>', 'Rojgar Result', 'https://rojgarresult.com')
  state.jobs = [job]
- vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>')))
+ vi.stubGlobal('fetch', vi.fn())
  try {
   const json = vi.fn(), next = vi.fn()
   const res = mockResponse(json)
   await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, res, next)
   expect(res.set).toHaveBeenCalledWith('Cache-Control', 'public, max-age=300')
   expect(next).not.toHaveBeenCalled()
-  expect(fetch).toHaveBeenCalled()
-  expect(json.mock.lastCall?.[0].lastDate).toBe('2027-01-01')
-  expect(state.jobs[0].lastDate).toBe('2027-01-01')
+  expect(fetch).not.toHaveBeenCalled()
+  expect(json).toHaveBeenCalledWith(job)
+  expect(state.jobs[0]).toEqual(job)
  } finally { state.jobs = []; vi.unstubAllGlobals() }
 })
 
