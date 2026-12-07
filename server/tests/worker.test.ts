@@ -5,6 +5,28 @@ afterEach(() => vi.useRealTimers());
 import worker from '../../worker/index';
 import { getInitialPortalStatuses } from '../services/aggregator.js';
 
+type RecordedStatement = { sql: string; values: unknown[] };
+
+function recordSync() {
+ const writes: RecordedStatement[] = [];
+ const scan = vi.fn(async (): Promise<{ results: { data: string }[] }> => ({ results: [] }));
+ const db = {
+  prepare: (sql: string) => ({
+   sql,
+   values: [],
+   all: scan,
+   bind: (...values: unknown[]) => ({ sql, values, run: async () => { writes.push({ sql, values }); } }),
+  }),
+  batch: vi.fn(async (items: RecordedStatement[]) => {
+   await Promise.resolve();
+   writes.push(...items);
+  }),
+ };
+ return { db, writes, scan };
+}
+
+const overviewJob = { id: 'notice', title: 'Notice', organization: 'Office', state: 'Bihar', category: 'Police', level: 'state', status: 'closing_soon', lastDate: '', postedAt: '2025-01-01', qualification: [], examCenters: ['Patna', 'Gaya'], vacancies: 2 };
+
 it.each([[[]], [[{ id: 'saved', status: 'ok' }]]])('returns default or stored portal statuses for meta', async statuses => {
  const db = { prepare: (sql: string) => ({ all: async () => ({ results: sql.includes('portal_statuses') ? statuses.map(status => ({data: JSON.stringify(status)})) : [] }), first: async () => null }), batch: vi.fn() };
  const response = await worker.fetch(new Request('https://example.com/api/meta'), { DB: db as never, ASSETS: { fetch: vi.fn() } });
@@ -13,12 +35,89 @@ it.each([[[]], [[{ id: 'saved', status: 'ok' }]]])('returns default or stored po
  expect(body.kpis.portalsLive).toBe(statuses.length);
 });
 
+it('serves precomputed overview with current portals and trending without scanning jobs', async () => {
+ const overview = { facets: { state: { Bihar: 7 } }, states: ['Bihar'], examCenters: ['Patna'], kpis: { activeJobs: 7, closingThisWeek: 3, totalVacancies: 20 } };
+ const portalStatuses = [{ id: 'online', status: 'ok' }, { id: 'offline', status: 'error' }];
+ const trending = [{ title: 'Latest notice' }];
+ const db = {
+  prepare: vi.fn((sql: string) => ({
+   first: async () => ({ value: JSON.stringify(sql.includes("'overview'") ? overview : trending) }),
+   all: async () => ({ results: portalStatuses.map(status => ({ data: JSON.stringify(status) })) }),
+  })),
+  batch: vi.fn(),
+ };
+ const response = await worker.fetch(new Request('https://example.com/api/meta'), { DB: db as never, ASSETS: { fetch: vi.fn() } });
+ expect(response.status).toBe(200);
+ expect(response.headers.get('Cache-Control')).toBe('public, max-age=300');
+ expect(await response.json()).toEqual({ ...overview, portalStatuses, trending, kpis: { ...overview.kpis, portalsLive: 1 } });
+ expect(db.prepare).toHaveBeenNthCalledWith(1, "SELECT value FROM meta WHERE key = 'overview'");
+ expect(db.prepare).not.toHaveBeenCalledWith('SELECT data FROM jobs');
+});
+
+it.each([null, { value: '{' }])('scans jobs when the stored overview is missing or invalid (%j)', async cached => {
+ const db = {
+  prepare: vi.fn((sql: string) => ({
+   first: async () => sql.includes("'overview'") ? cached : null,
+   all: async () => ({ results: sql === 'SELECT data FROM jobs' ? [{ data: JSON.stringify(overviewJob) }] : [] }),
+  })),
+  batch: vi.fn(),
+ };
+ const response = await worker.fetch(new Request('https://example.com/api/meta'), { DB: db as never, ASSETS: { fetch: vi.fn() } });
+ expect(response.status).toBe(200);
+ expect(response.headers.get('Cache-Control')).toBe('public, max-age=300');
+ expect(await response.json()).toEqual({
+  facets: { state: { Bihar: 1 }, category: { Police: 1 }, level: { state: 1 }, qualification: {}, examCenter: { Gaya: 1, Patna: 1 }, status: { closing_soon: 1 } },
+  states: ['Bihar'], examCenters: ['Gaya', 'Patna'], portalStatuses: getInitialPortalStatuses(), trending: [],
+  kpis: { activeJobs: 1, closingThisWeek: 1, totalVacancies: 2, portalsLive: 0 },
+ });
+ expect(db.prepare).toHaveBeenNthCalledWith(1, "SELECT value FROM meta WHERE key = 'overview'");
+ expect(db.prepare).toHaveBeenCalledWith('SELECT data FROM jobs');
+});
+
+it('syncs 250 jobs in ordered chunks and writes overview after ingest', async () => {
+ const jobs = Array.from({ length: 250 }, (_, index) => ({ ...overviewJob, id: `job-${index}` }));
+ const retainedJob = { ...overviewJob, id: 'retained', state: 'Assam', examCenters: ['Guwahati'], status: 'expired', vacancies: 3 };
+ const results = [overviewJob, retainedJob].map(job => ({ data: JSON.stringify(job) }));
+ const { db, writes, scan } = recordSync();
+ const deleteSql = "DELETE FROM portal_statuses WHERE id IN ('sarkari-result','rojgar-result') AND json_extract(data, '$.status') != 'ok'";
+ const executeBatch = db.batch.getMockImplementation()!;
+ db.batch.mockImplementation(async chunk => {
+  expect(writes).toHaveLength((db.batch.mock.calls.length - 1) * 100);
+  await executeBatch(chunk);
+ });
+ scan.mockImplementationOnce(async () => {
+  expect(writes.at(-1)?.sql).toBe(deleteSql);
+  return { results };
+ });
+ const payload = { jobs, portalStatuses: [{ id: 'free-job-alert-trending', status: 'ok' }], trending: [] };
+ const response = await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify(payload) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
+ expect(response.status).toBe(200);
+ expect(response.headers.get('Cache-Control')).toBe('no-store');
+ expect(await response.json()).toEqual({ jobs: 250, portalStatuses: 1 });
+ expect(db.batch).toHaveBeenCalledTimes(3);
+ expect(db.batch.mock.calls.map(([chunk]) => chunk.length)).toEqual([100, 100, 54]);
+ expect(scan).toHaveBeenCalledTimes(1);
+ expect(writes.slice(0, 250).map(({ values }) => values[0])).toEqual(jobs.map(job => job.id));
+ expect(writes.slice(250).map(({ sql }) => sql)).toEqual([
+  expect.stringMatching(/^UPDATE jobs SET status/),
+  expect.stringMatching(/^INSERT INTO portal_statuses/),
+  expect.stringContaining("'trending'"),
+  deleteSql,
+  expect.stringContaining("'overview'"),
+ ]);
+ expect(JSON.parse(String(writes.find(s => s.sql.includes("'overview'"))?.values[0]))).toEqual({
+  facets: { state: { Assam: 1, Bihar: 1 }, category: { Police: 2 }, level: { state: 2 }, qualification: {}, examCenter: { Gaya: 1, Guwahati: 1, Patna: 1 }, status: { closing_soon: 1, expired: 1 } },
+  states: ['Assam', 'Bihar'], examCenters: ['Gaya', 'Guwahati', 'Patna'],
+  kpis: { activeJobs: 1, closingThisWeek: 1, totalVacancies: 5 },
+ });
+});
+
 it('preserves failed portal metadata and empty trending, while accepting successful updates', async () => {
- const statements: { sql: string; values: unknown[] }[] = [];
- const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ sql, values }) }), batch: async (items: typeof statements) => { statements.push(...items); } };
+ const { db, writes: statements } = recordSync();
  const sync = async (portalStatuses: object[], trending: object[]) => worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ jobs: [], portalStatuses, trending }) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
  await sync([{ id: 'failed', status: 'error', lastSyncedAt: '', fetchedCount: 0 }, { id: 'good', status: 'ok', lastSyncedAt: '', fetchedCount: 0 }], []);
- expect(statements.some(s => s.sql.startsWith('INSERT INTO meta'))).toBe(false);
+ expect(statements.some(s => s.sql.includes("'trending'"))).toBe(false);
+ expect(statements.some(s => s.sql.includes("'overview'"))).toBe(true);
  const upserts = statements.filter(s => s.sql.startsWith('INSERT INTO portal_statuses')).map(({ sql, values }) => {
   let index = 0;
   return sql.replace(/\?/g, () => `'${String(values[index++]).replace(/'/g, "''")}'`);
@@ -27,7 +126,7 @@ it('preserves failed portal metadata and empty trending, while accepting success
  expect(output.trim().split('\n')).toEqual(['failed|error|old|9', 'good|ok||0']);
  statements.length = 0;
  await sync([{ id: 'free-job-alert-trending', status: 'ok' }], []);
- expect(statements.some(s => s.sql.startsWith('INSERT INTO meta'))).toBe(true);
+ expect(statements.some(s => s.sql.includes("'trending'"))).toBe(true);
 });
 
 it.each([
@@ -36,12 +135,11 @@ it.each([
  ['error', [{ title: 'fresh' }], undefined],
  [undefined, [{ title: 'fresh' }], undefined],
 ])('writes trending only when portal status is ok: %s', async (status, trending, expected) => {
- const statements: { sql: string; values: unknown[] }[] = [];
- const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ sql, values }) }), batch: async (items: typeof statements) => { statements.push(...items); } };
+ const { db, writes: statements } = recordSync();
  const portalStatuses = status ? [{ id: 'free-job-alert-trending', status }] : [];
  const response = await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ jobs: [], portalStatuses, trending }) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
  expect(response.status).toBe(200);
- expect(statements.find(s => s.sql.startsWith('INSERT INTO meta'))?.values[0]).toBe(expected);
+ expect(statements.find(s => s.sql.includes("'trending'"))?.values[0]).toBe(expected);
 });
 
 it('requires a configured bearer secret before accepting sync', async () => {
@@ -50,10 +148,21 @@ it('requires a configured bearer secret before accepting sync', async () => {
  for (const authorization of ['', 'Bearer wrong']) {
   const response = await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization }, body: '{}' }), env);
   expect(response.status).toBe(401);
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
  }
  expect(db.prepare).not.toHaveBeenCalled();
- const response = await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: '{}' }), env);
- expect(response.status).toBe(400);
+ for (const body of ['{}', '{']) {
+  const response = await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body }), env);
+  expect(response.status).toBe(400);
+  expect(response.headers.get('Cache-Control')).toBe('no-store');
+ }
+});
+
+it('serves health with no-store', async () => {
+ const db = { prepare: vi.fn(), batch: vi.fn() };
+ const response = await worker.fetch(new Request('https://example.com/api/health'), { DB: db, ASSETS: { fetch: vi.fn() } });
+ expect(response.status).toBe(200);
+ expect(response.headers.get('Cache-Control')).toBe('no-store');
 });
 
 it('rejects the locally stored bookmarks filter', async () => {
@@ -66,7 +175,7 @@ it('rejects the locally stored bookmarks filter', async () => {
 
 it('uses indexed filters, returns jobs, and sets cache headers', async () => {
  const job = { id: '1', title: 'Notice', organization: 'Office', state: 'Bihar', category: 'Police', level: 'state', status: 'active', lastDate: '', postedAt: '2025-01-01', qualification: [], examCenters: [], vacancies: 1 };
- const statement = { bind: vi.fn().mockReturnThis(), all: vi.fn().mockResolvedValue({ results: [{ data: JSON.stringify(job) }] }), first: vi.fn() };
+ const statement = { bind: vi.fn().mockReturnThis(), all: vi.fn().mockResolvedValue({ results: [{ data: JSON.stringify(job) }] }), first: vi.fn(), run: vi.fn() };
  const db = { prepare: vi.fn().mockReturnValue(statement), batch: vi.fn() };
  const response = await worker.fetch(new Request('https://example.com/api/jobs?state=Bihar&category=Police'), { DB: db, ASSETS: { fetch: vi.fn() } });
  expect(db.prepare.mock.calls[0][0]).toContain("json_extract(data, '$.level') = 'national'");
@@ -81,7 +190,7 @@ it('retains missing listings and notices after expiry', async () => {
  const job = (id: string, sourcePortal: string, lastDate = '') => ({ id, sourcePortal, lastDate, title: id, organization: 'Office', state: 'Bihar', category: 'Police', level: 'state', status: 'active', postedAt: '2025-01-01', qualification: [], examCenters: [], vacancies: 1 });
  const jobs = new Map([job('stale', 'Success'), job('failed', 'Failed'), job('expired', 'Failed', '2026-11-05'), job('boundary', 'Success', '2026-11-06'), job('recent', 'Success', '2026-12-05'), job('today', 'Success', '2026-12-06'), job('soon', 'Success', '2026-12-13'), {...job('later', 'Success', '2026-12-14'), status: 'expired'}, job('updated', 'Success'), job('expired-update', 'Success', '2099-01-01'), ...['result', 'admit_card', 'answer_key'].map(status => ({...job(`old-${status}`, 'Success', '2000-01-01'), status}))].map(j => [j.id, j]));
  const db = {
-  prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({ sql, values, all: async () => ({ results: [...jobs.values()].map(j => ({ data: JSON.stringify(j) })) }), first: async () => { const j = jobs.get(String(values[0])); return j ? { data: JSON.stringify(j) } : null; } }), all: vi.fn(), first: vi.fn() }),
+  prepare: (sql: string) => ({ sql, bind: (...values: unknown[]) => ({ sql, values, all: async () => ({ results: [...jobs.values()].map(j => ({ data: JSON.stringify(j) })) }), first: async () => { const j = jobs.get(String(values[0])); return j ? { data: JSON.stringify(j) } : null; }, run: vi.fn() }), all: async () => ({ results: [...jobs.values()].map(j => ({ data: JSON.stringify(j) })) }), first: vi.fn() }),
   batch: async (statements: { sql: string; values: unknown[] }[]) => {
    for (const { sql, values } of statements) {
     if (sql.startsWith('DELETE FROM jobs WHERE last_date')) { expect(values[0]).toBe('2026-12-06'); }
@@ -104,6 +213,8 @@ it('retains missing listings and notices after expiry', async () => {
  const all = await worker.fetch(new Request('https://example.com/api/jobs'), env);
  expect((await all.json() as { id: string }[]).map(j => j.id)).toContain('recent');
  const saved = await worker.fetch(new Request('https://example.com/api/jobs/expired'), env);
+ expect(saved.status).toBe(200);
+ expect(saved.headers.get('Cache-Control')).toBe('public, max-age=300');
  expect((await saved.json() as { id: string; status: string })).toMatchObject({ id: 'expired', status: 'expired' });
 });
 
@@ -113,7 +224,7 @@ it('recalculates retained job statuses using start and closing dates', async () 
  vi.setSystemTime(new Date('2026-12-05T20:00:00Z'));
  let update = '';
  let bindings: unknown[] = [];
- const db = { prepare: (sql: string) => ({ bind: (...values: unknown[]) => { if (sql.startsWith('UPDATE jobs SET status')) { update = sql; bindings = values; } return {}; } }), batch: async () => {} };
+ const db = { prepare: (sql: string) => ({ all: async () => ({ results: [] }), bind: (...values: unknown[]) => { if (sql.startsWith('UPDATE jobs SET status')) { update = sql; bindings = values; } return { run: vi.fn() }; } }), batch: async () => {} };
  await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ jobs: [], portalStatuses: [] }) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
  const rows = [ ['future', '2026-12-07', '2026-12-20'], ['today', '2026-12-06', '2026-12-20'], ['today-timestamp', '2026-12-06T09:00:00Z', '2026-12-20'], ['past', '2026-12-05', '2026-12-20'], ['empty', '', '2026-12-20'], ['soon', '', '2026-12-13'], ['expired', '', '2026-12-05'], ['future-expired', '2026-12-07', '2026-12-05'], ['undated-past', '2026-12-05', ''], ['undated-today', '2026-12-06', ''], ['undated-future', '2026-12-07', ''], ['undated-empty', '', ''] ];
  const inserts = rows.map(([id, startDate, lastDate]) => `INSERT INTO jobs VALUES ('${id}', 'upcoming', '${lastDate}', '${JSON.stringify({ startDate, status: 'upcoming' })}');`).join('\n') + `\nINSERT INTO jobs VALUES ('unverified', 'unverified', '2026-12-13', '{"status":"unverified","title":"Notice"}');\nINSERT INTO jobs VALUES ('syllabus', 'syllabus', '2026-12-13', '{"status":"syllabus","title":"Exam notice"}');\nINSERT INTO jobs VALUES ('unverified-syllabus', 'unverified', '2026-12-20', '{"status":"unverified","title":"Exam Syllabus"}');`;
