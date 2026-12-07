@@ -32,10 +32,18 @@ function noticeDate(value?: string) {
 function jobTiming(job: Job) {
   const status = job.status?.trim().toLowerCase().replace(/[\s-]+/g, '_')
   switch (status) {
-    case 'result':
-      return { label: 'Result', date: noticeDate(job.examDate) ?? noticeDate(job.publishedAt) }
-    case 'admit_card':
-      return { label: 'Admit card', date: noticeDate(job.examDate) }
+    case 'result': {
+      const published = noticeDate(job.publishedAt)
+      if (published) return { label: 'Result posted', date: published }
+      const exam = noticeDate(job.examDate)
+      return exam ? { label: 'Result · Exam date', date: exam } : { label: 'Result · Check notice' }
+    }
+    case 'admit_card': {
+      const exam = noticeDate(job.examDate)
+      if (exam) return { label: 'Admit card · Exam date', date: exam }
+      const published = noticeDate(job.publishedAt)
+      return published ? { label: 'Admit card posted', date: published } : { label: 'Admit card · Check notice' }
+    }
     case 'answer_key':
       return { label: 'Answer key' }
     case 'syllabus':
@@ -45,6 +53,7 @@ function jobTiming(job: Job) {
   const today = calendarDay(new Date())
   const deadline = noticeDate(job.lastDate?.slice(0, 10))
   if (status === 'closed' || status === 'expired') return { label: 'Closed', date: deadline }
+  if (status === 'closing_soon' && !deadline) return { label: 'Closing soon · date unverified' }
 
   const start = noticeDate(job.startDate)
   if (start && start.day > today) return { label: 'Application opens', date: start }
