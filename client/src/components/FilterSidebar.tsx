@@ -1,7 +1,7 @@
 import { RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { categories, centers, defaultFilters, qualifications, states, type Filters } from '../types'
 
-export const urgencyFilters = [['today', 'Expiring Today'], ['week', 'Closing This Week']] as const
+export const urgencyFilters = [['today', 'Expiring Today'], ['week', 'Closing in 7 days']] as const
 type Urgency = typeof urgencyFilters[number][0]
 export type NoticeFilters = Filters & { urgency?: Urgency }
 
