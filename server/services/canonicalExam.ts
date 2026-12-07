@@ -19,6 +19,7 @@ export function buildCanonicalExamKey({ organization, title }: Pick<JobPosting, 
   const strippedTitle = normalize(withoutVacancyCount)
     .replace(/(?<!\S)(?:online form|vacancy)\s*20\d{2}(?!\S)/g, ' ')
     .replace(/(?<!\S)(?:admit ?cards?|hall ?tickets?|call letters?|interview letters?|results?|score ?cards?|answer ?keys?|syllabus|cut ?off|merit list|pet|pst|out|extended|revised|recruitment|notifications?|online form)(?!\S)/g, ' ')
+    .replace(/(?<!\S)(?:prelims|mains|(?:tier|phase|stage) (?:i|ii|1|2|v)|provisional|final)(?!\S)/g, ' ')
     .replace(/\s+/g, ' ').trim();
   return [normalize(organization), year, strippedTitle].join('\0');
 }
