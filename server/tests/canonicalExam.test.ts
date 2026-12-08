@@ -92,3 +92,21 @@ it('refreshes grouping fields without changing the job ID', () => {
   refreshCanonicalExam(job);
   expect(job).toMatchObject({ id: 'original', examPhase: 'result', canonicalExamKey: ['ssc', '2026', 'ssc cgl 2026'].join('\0') });
 });
+
+it('uses normalized advertisement numbers to distinguish generic notices', () => {
+  const notice = { organization: 'SSC', title: 'SSC Recruitment Notification 2026' };
+  const key = buildCanonicalExamKey({ ...notice, advtNo: ' ＡＤＶ/０７–２０２６ ' });
+  expect(buildCanonicalExamKey({ ...notice, advtNo: 'adv 07/2026' })).toBe(key);
+  expect(buildCanonicalExamKey({ ...notice, advtNo: 'ADV/08/2026' })).not.toBe(key);
+  expect(buildCanonicalExamKey(notice)).toBe(['ssc', '2026', 'ssc 2026'].join('\0'));
+});
+
+it('groups notification, admit card and result across differing and missing advertisements', () => {
+  const organization = 'SSC';
+  const notices = [
+    { organization, title: 'SSC CGL 2026 Recruitment', advtNo: '07/2026' },
+    { organization, title: 'SSC CGL 2026 Admit Card', advtNo: '09/2026' },
+    { organization, title: 'SSC CGL 2026 Result' },
+  ];
+  expect(new Set(notices.map(buildCanonicalExamKey)).size).toBe(1);
+});

@@ -122,23 +122,32 @@ it('serves a stored Rojgar Result notice without fetching its source', async () 
  } finally { state.jobs = []; vi.unstubAllGlobals() }
 })
 
-it('enriches and persists article details on first request', async () => {
+it('serves the same unenriched snapshot through Express and Worker details', async () => {
  const { parseHtmlToJobs } = await import('../services/aggregator.js')
+ const { updateStore } = await import('../services/store.js')
+ const { default: worker } = await import('../../worker/index')
  const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
  state.jobs = [job]
- vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>')))
+ const writes = vi.mocked(updateStore).mock.calls.length
+ const db = { prepare: vi.fn(() => ({ bind: vi.fn(() => ({ first: async () => ({ data: JSON.stringify(job) }) })) })), batch: vi.fn() }
+ vi.stubGlobal('fetch', vi.fn())
  try {
   const json = vi.fn(), next = vi.fn()
-  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, mockResponse(json), next)
+  const res = mockResponse(json)
+  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, res, next)
+  const response = await worker.fetch(new Request(`https://example.com/api/jobs/${job.id}`), { DB: db as never, ASSETS: { fetch: vi.fn() } })
+  expect(response.status).toBe(200)
+  expect(response.headers.get('Cache-Control')).toBe('public, max-age=300')
+  expect(res.set).toHaveBeenCalledWith('Cache-Control', 'public, max-age=300')
   expect(next).not.toHaveBeenCalled()
-  expect(json.mock.lastCall?.[0].lastDate).toBe('2027-01-01')
-  expect(state.jobs[0].importantDates).toHaveLength(1)
-  expect(state.jobs[0].enrichedAt).toBeUndefined()
-  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, mockResponse(json), next)
-  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(job.enrichedAt).toBeUndefined()
+  expect(json).toHaveBeenCalledWith(job)
+  expect(await response.json()).toEqual(JSON.parse(JSON.stringify(job)))
+  expect(fetch).not.toHaveBeenCalled()
+  expect(updateStore).toHaveBeenCalledTimes(writes)
+  expect(db.batch).not.toHaveBeenCalled()
  } finally { state.jobs = []; vi.unstubAllGlobals() }
 })
-
 
 it('defaults to national jobs and supports hiding expired jobs', async () => {
  const filter = await import('../services/filterEngine.js')
@@ -195,61 +204,11 @@ it('preserves an expired job protected by bookmarkedIds during sync', async () =
  } finally { spy.mockRestore(); state.jobs=[] }
 })
 
-it('preserves concurrent store changes during detail extraction', async () => {
- const { parseHtmlToJobs } = await import('../services/aggregator.js')
- const [job] = parseHtmlToJobs('<a href="/articles/race">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
- state.jobs = [job]
- let resolve!: (response: Response) => void
- vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(r => { resolve = r })))
- try {
-  const json=vi.fn(), next=vi.fn()
-  const pending=handlers.get('/api/jobs/:id')!({params:{id:job.id}}, mockResponse(json), next)
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
-  state.jobs[0]={...job, title:'Concurrent title', dateModified:'2099-01-01'}
-  resolve(new Response('<p>Last Date: 01/01/2027</p>'))
-  await pending
-  expect(next).not.toHaveBeenCalled()
-  expect(state.jobs[0]).toMatchObject({title:'Concurrent title',dateModified:'2099-01-01'})
-  expect(json.mock.lastCall?.[0]).toEqual(state.jobs[0])
- } finally { state.jobs=[]; vi.unstubAllGlobals() }
-})
 
-it('rejects stale detail extraction when stage-one facts change without a date change', async () => {
- const { parseHtmlToJobs } = await import('../services/aggregator.js')
- const [job] = parseHtmlToJobs('<a href="/articles/hash-race">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
- job.stageOneHash = 'before'
- state.jobs = [job]
- let resolve!: (response: Response) => void
- vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(r => { resolve = r })))
- try {
-  const json=vi.fn(), next=vi.fn()
-  const pending=handlers.get('/api/jobs/:id')!({params:{id:job.id}}, mockResponse(json), next)
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
-  state.jobs[0]={...job, title:'Updated stage-one title', stageOneHash:'after'}
-  resolve(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>'))
-  await pending
-  expect(next).not.toHaveBeenCalled()
-  expect(state.jobs[0]).toMatchObject({title:'Updated stage-one title', stageOneHash:'after'})
-  expect(state.jobs[0].enrichedAt).toBeUndefined()
-  expect(state.jobs[0].lastDate).toBe(job.lastDate)
-  expect(state.jobs[0].importantDates).toEqual(job.importantDates)
-  expect(json.mock.lastCall?.[0]).toEqual(state.jobs[0])
- } finally { state.jobs=[]; vi.unstubAllGlobals() }
-})
 
-it('persists enriched arrays after separate store reads', async () => {
- const { parseHtmlToJobs } = await import('../services/aggregator.js')
- const [job] = parseHtmlToJobs('<a href="/articles/test">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
- job.importantDates = [{ label: 'Old', date: '2026-01-01' }] as any
- state.jobs = [job]
- vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>')))
- try {
-  const next = vi.fn()
-  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, mockResponse(), next)
-  expect(next).not.toHaveBeenCalled()
-  expect(state.jobs[0].importantDates).not.toEqual(job.importantDates)
- } finally { state.jobs = []; vi.unstubAllGlobals() }
-})
+
+
+
 
 it('isolates the default Vitest store and honors STORE_PATH dynamically', async () => {
  const store = await vi.importActual<typeof import('../services/store.js')>('../services/store.js')
@@ -444,21 +403,4 @@ it('restores a pruned job bookmarked during the endpoint store update', async ()
   release(); state.jobs = []; state.bookmarks = []; vi.unstubAllGlobals()
   vi.mocked(store.updateStore).mockImplementation(async update => { update(state as any); return state as any })
  }
-})
-
-
-it('returns the existing job when enrichment throws', async () => {
- const aggregator = await import('../services/aggregator.js')
- const [job] = aggregator.parseHtmlToJobs('<a href="/articles/error">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com')
- state.jobs = [job]
- const error = new Error('upstream failure')
- const spy = vi.spyOn(aggregator, 'enrichJobDetail').mockRejectedValue(error)
- const log = vi.spyOn(console, 'error').mockImplementation(() => {})
- try {
-  const json = vi.fn(), next = vi.fn()
-  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, mockResponse(json), next)
-  expect(json).toHaveBeenCalledWith(job)
-  expect(next).not.toHaveBeenCalled()
-  expect(log).toHaveBeenCalledWith('Job enrichment failed:', error)
- } finally { spy.mockRestore(); log.mockRestore(); state.jobs = [] }
 })

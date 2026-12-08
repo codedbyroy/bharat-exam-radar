@@ -151,7 +151,7 @@ it('restores enrichment only when both hashes match, including missing hashes', 
   vi.stubEnv('WORKER_URL', 'https://worker.example');
   vi.stubEnv('SYNC_SECRET', 'secret');
   const cases = [
-    ['expired', '2000-01-01', 'active', 'unverified'],
+    ['expired', '2000-01-01', 'active', 'expired'],
     ['future', '2099-01-01', 'unverified', 'active'],
     ['result', '2000-01-01', 'result', 'result'],
     ['admit', '2000-01-01', 'admit_card', 'admit_card'],

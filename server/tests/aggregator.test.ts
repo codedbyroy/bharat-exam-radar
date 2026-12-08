@@ -153,7 +153,7 @@ describe('portal aggregation', () => {
     vi.setSystemTime(new Date('2026-12-07T12:00:00Z'));
     const row = `<table><tr><td>01/12/2026</td><td>IPPB</td><td><a href="/articles/ippb">IPPB Recruitment 2026</a></td><td>Any Graduate, Post Graduate, M.Sc, B.Sc, B.E, ITI, CA, MBA, LLB, MBBS</td><td>ADV 42</td><td>31/12/2026</td><td>Get Details</td></tr></table>`;
     try {
-      expect(parseLatestTableRows(row)[0]).toMatchObject({ postedAt: '2026-12-01T00:00:00.000Z', advtNo: 'ADV 42', qualification: ['Graduate', 'Post-Graduate', 'B.Tech', 'Diploma'], examPhase: 'notification', canonicalExamKey: ['ippb', '2026', 'ippb 2026'].join('\0') });
+      expect(parseLatestTableRows(row)[0]).toMatchObject({ postedAt: '2026-12-01T00:00:00.000Z', advtNo: 'ADV 42', qualification: ['Graduate', 'Post-Graduate', 'B.Tech', 'Diploma'], examPhase: 'notification', canonicalExamKey: ['ippb', '2026', 'ippb 2026', 'advt adv 42'].join('\0') });
     } finally { vi.useRealTimers(); }
   });
   it.each([['b.e', ['B.Tech']], ['BE', ['B.Tech']], ['must be eligible', []]])('recognizes engineering qualification in %s', (qualification, expected) => {
@@ -1365,7 +1365,7 @@ it('uses the Indian calendar date when computing deadline status', () => {
   try {
     vi.setSystemTime(new Date('2026-12-06T19:00:00Z'));
     const [job] = parseHtmlToJobs('<a href="/job">Recruitment 2099 Last Date: 06/12/2026</a>', 'UPSC Latest', 'https://example.com');
-    expect(job.status).toBe('unverified');
+    expect(job.status).toBe('expired');
   } finally { vi.useRealTimers(); }
 });
 
@@ -1813,7 +1813,7 @@ it('recomputes status after Stage-2 supplies a past deadline', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html><body><main>Recruitment notice</main><aside>Unrelated vacancy</aside></body></html>')));
   try {
     const result = await enrichJobDetail(job);
-    expect(result).toMatchObject({ lastDate: '2020-12-02', status: 'unverified' });
+    expect(result).toMatchObject({ lastDate: '2020-12-02', status: 'expired' });
     expect(spy.mock.calls[0][0]).not.toContain('Unrelated vacancy');
   } finally { spy.mockRestore(); vi.unstubAllGlobals(); }
 });
@@ -1979,6 +1979,37 @@ it('keeps undated rows and applies both inclusive age limits before the fallback
     const result = await syncAllPortals();
     expect(result.jobs.some(job => /\/articles\/(OldPost|OldDeadline)$/.test(job.sourceUrl))).toBe(false);
   } finally { vi.unstubAllGlobals(); vi.useRealTimers(); }
+});
+
+it('follows a canonical portal redirect during scraper sync', async () => {
+  const initial = 'https://www.freejobalert.com/latest-notifications/';
+  const canonical = 'https://freejobalert.com/latest-notifications/';
+  const fetchMock = vi.fn(async (input: string | URL) => {
+    if (String(input) === initial) return new Response(null, { status: 301, headers: { location: canonical } });
+    if (String(input) === canonical) return new Response('<a href="/articles/canonical">SSC CGL Recruitment 2099</a>');
+    throw new Error('Offline');
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const result = await syncAllPortals();
+    expect(result.portals.find(portal => portal.id === 'free-job-alert')?.status).toBe('ok');
+    expect(result.jobs.some(job => job.sourceUrl === 'https://freejobalert.com/articles/canonical')).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(canonical, expect.objectContaining({ redirect: 'manual' }));
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it.each([
+  'http://localhost/', 'http://127.0.0.1/', 'http://10.0.0.1/', 'http://192.168.1.1/',
+  'http://169.254.169.254/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/',
+  'http://[fc00::1]/', 'http://[fe80::1]/', 'https://other.freejobalert.com/', 'http://',
+])('rejects an unapproved scraper redirect to %s without fetching it', async location => {
+  const fetchMock = vi.fn(async () => new Response(null, { status: 302, headers: { location } }));
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const result = await syncAllPortals();
+    expect(fetchMock).toHaveBeenCalledTimes(getInitialPortalStatuses().length);
+    expect(result.portals.every(portal => portal.error === 'Invalid or unapproved portal redirect')).toBe(true);
+  } finally { vi.unstubAllGlobals(); }
 });
 
 it('blocks requests to disabled hosts from stored links and redirects', async () => {
