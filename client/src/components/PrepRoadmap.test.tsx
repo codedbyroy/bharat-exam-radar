@@ -2,8 +2,9 @@ import { parseHTML } from 'linkedom';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { roadmaps } from '../data/roadmaps';
+import { buildRoadmapForJob, roadmaps } from '../data/roadmaps';
 import PrepRoadmap, { PREP_STORAGE_KEY } from './PrepRoadmap';
+import RoadmapHub from './RoadmapHub';
 
 describe('PrepRoadmap', () => {
   let container: HTMLElement;
@@ -124,6 +125,38 @@ describe('PrepRoadmap', () => {
       expect(links.some(link => link.hostname === 'www.youtube.com')).toBe(true);
       expect(links.some(link => link.hostname !== 'www.youtube.com')).toBe(true);
       expect(links.every(link => ['http:', 'https:'].includes(link.protocol))).toBe(true);
+    }
+  });
+
+  it('matches UPSC Civil Services to UPSC CSE, excludes unrelated exams, and handles short timelines', () => {
+    const upscCivil = { id: 'seed-1', title: 'UPSC Civil Services', organization: 'UPSC', category: 'UPSC', examDate: '2026-12-10' };
+    const nda = { id: 'seed-8', title: 'NDA Examination', organization: 'UPSC', category: 'Defence' };
+    const chsl = { id: 'seed-3', title: 'SSC CHSL', organization: 'SSC', category: 'SSC' };
+
+    expect(buildRoadmapForJob(upscCivil).name).toBe('UPSC CSE');
+    expect(buildRoadmapForJob(upscCivil).isFallback).toBeUndefined();
+    expect(buildRoadmapForJob(nda).isFallback).toBe(true);
+    expect(buildRoadmapForJob(chsl).isFallback).toBe(true);
+
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-08T10:00:00+05:30'));
+    try {
+      act(() => root.render(<RoadmapHub activeJob={upscCivil} onViewNotices={() => {}} />));
+      expect(container.textContent).toContain('D-2');
+      expect(container.textContent).toContain('finishing on 10 Dec 2026');
+      expect(container.textContent).toContain('Checklist progress:');
+      expect(container.textContent).not.toContain('% ready');
+      expect(container.textContent).toContain('matched to UPSC CSE outline');
+
+      const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+      checkbox.checked = true;
+      act(() => checkbox.dispatchEvent(new window.Event('click', { bubbles: true })));
+      expect(container.textContent).toContain('Checklist progress: 1 of');
+
+      act(() => root.render(<RoadmapHub onViewNotices={() => {}} initialExamId="UPSC CSE" />));
+      expect(container.textContent).toContain('Checklist progress: 1 of');
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

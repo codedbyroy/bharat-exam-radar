@@ -21,6 +21,15 @@
 .roadmap-topic-content a { color: #4338ca; overflow-wrap: anywhere; }
 .roadmap-check { line-height: 1.4; }
 .roadmap-hub :focus-visible { outline: 3px solid #f59e0b; outline-offset: 3px; }
+.roadmap-banner { margin: 0 0 1rem; padding: .75rem 1rem; border-radius: 10px; border: 1px solid #c7d2fe; background: #eef2ff; color: #1e1b4b; font-size: .92rem; line-height: 1.45; }
+.roadmap-banner--warning, .roadmap-banner--urgent { border-color: #f59e0b; background: #fef3c7; color: #78350f; }
+.roadmap-banner--past { border-color: #cbd5e1; background: #e2e8f0; color: #334155; }
+.roadmap-d-badge { display: inline-block; padding: .15rem .5rem; margin-right: .45rem; border-radius: 999px; background: #312e81; color: #fff; font-size: .78rem; font-weight: 700; }
+.roadmap-banner--urgent .roadmap-d-badge { background: #b45309; }
+.roadmap-progress { margin: 0 0 1.25rem; padding: .85rem 1rem; border-radius: 12px; border: 1px solid #c7d2fe; background: #fff; }
+.roadmap-progress-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.roadmap-progress progress { width: 100%; height: 10px; margin: .45rem 0; accent-color: #4338ca; }
+.roadmap-progress-note { margin: 0; font-size: .82rem; color: #475569; }
 @media (max-width: 600px) { .roadmap-hub { padding: 1rem; } .roadmap-stage { padding-left: .8rem; } .roadmap-subjects { display: block; } .roadmap-subject { margin-bottom: .6rem; box-shadow: none; } }
 
 @media (max-width: 390px) {

@@ -439,3 +439,32 @@ it('returns the existing job when enrichment throws', async () => {
   expect(log).toHaveBeenCalledWith('Job enrichment failed:', error)
  } finally { spy.mockRestore(); log.mockRestore(); state.jobs = [] }
 })
+
+it('preserves all 43 seed notices sharing organization homepages and hides expired timed deadlines', async () => {
+ const actualStore = await vi.importActual<typeof import('../services/store.js')>('../services/store.js')
+ const { seedJobs } = await import('../data/seedJobs.js')
+ const { filterJobs } = await import('../services/filterEngine.js')
+ const fs = await import('node:fs/promises')
+ const path = await import('node:path')
+ const os = await import('node:os')
+ const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'radar-seed-test-'))
+ vi.stubEnv('STORE_PATH', path.join(dir, 'store.json'))
+ try {
+  const initial = await actualStore.readStore()
+  expect(initial.jobs).toHaveLength(seedJobs.length)
+  expect(initial.jobs.length).toBe(43)
+  expect(initial.jobs.some(j => j.title === 'SSC CHSL')).toBe(true)
+  expect(initial.jobs.some(j => j.title === 'Junior Engineer')).toBe(true)
+  expect(initial.jobs.some(j => j.title === 'NDA Examination')).toBe(true)
+  expect(initial.jobs.every(j => j.applyUrl === '')).toBe(true)
+
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-08T10:00:00+05:30'))
+  const timedExpired = { ...seedJobs[0], id: 'timed-expired', lastDate: '2026-12-08T09:00:00+05:30' }
+  const timedOpen = { ...seedJobs[0], id: 'timed-open', lastDate: '2026-12-08T18:00:00+05:30' }
+  expect(filterJobs([timedExpired, timedOpen], { hideExpired: true }).map(j => j.id)).toEqual(['timed-open'])
+ } finally {
+  vi.useRealTimers()
+  await fs.rm(dir, { recursive: true, force: true })
+ }
+})

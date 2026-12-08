@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { fuzzySearchMatch, istToday, deadline, matchesCenter, readFilters, matchesProfile, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView } from './App'
+import { fuzzySearchMatch, istToday, deadline, applicationDeadlineCutoff, isExpired, hasConfiguredPreferences, matchesCenter, readFilters, matchesProfile, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { defaultFilters, emptyProfile, type Job } from './types'
@@ -224,3 +224,23 @@ it('excludes upcoming notices until their application window opens', () => {
  expect(statusMatches(job, 'closing_soon', Date.parse('2026-12-07T12:00:00Z'))).toBe(true)
  expect(statusMatches({ ...job, startDate: undefined }, 'closing_soon', Date.parse('2026-12-07T12:00:00Z'))).toBe(false)
 })
+
+it('treats same-day timed IST deadlines as expired once the cutoff passes and detects configured preferences', () => {
+ const timed: Job = { id: '1', title: 'Timed Notice', organization: 'UPSC', category: 'UPSC', status: 'closing_soon', lastDate: '2026-12-06T09:00:00+05:30' }
+ const beforeCutoff = Date.parse('2026-12-06T08:30:00+05:30')
+ const afterCutoff = Date.parse('2026-12-06T10:00:00+05:30')
+ expect(isExpired(timed, beforeCutoff)).toBe(false)
+ expect(showUnexpired(timed, defaultFilters, beforeCutoff)).toBe(true)
+ expect(statusMatches(timed, 'closing_soon', beforeCutoff)).toBe(true)
+ expect(applicationDeadlineCutoff(timed, beforeCutoff)).toBe(Date.parse('2026-12-06T09:00:00+05:30'))
+
+ expect(isExpired(timed, afterCutoff)).toBe(true)
+ expect(showUnexpired(timed, defaultFilters, afterCutoff)).toBe(false)
+ expect(statusMatches(timed, 'closing_soon', afterCutoff)).toBe(false)
+ expect(applicationDeadlineCutoff(timed, afterCutoff)).toBe(Infinity)
+
+ expect(hasConfiguredPreferences(null)).toBe(false)
+ expect(hasConfiguredPreferences(emptyProfile)).toBe(false)
+ expect(hasConfiguredPreferences({ ...emptyProfile, age: 90 })).toBe(true)
+})
+

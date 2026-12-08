@@ -129,9 +129,19 @@ function deadline(value: string): string {
   return parseDate(text);
 }
 
-function daysLeft(date: string): number | undefined {
-  if (!date || Number.isNaN(Date.parse(date))) return undefined;
-  return Math.round((Date.parse(date) - Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()))) / day);
+function daysLeft(date?: string, nowMs = Date.now()): number | undefined {
+  const trimmed = (date ?? '').trim();
+  if (!trimmed) return undefined;
+  const iso = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?$/i.exec(trimmed);
+  if (iso) {
+    const parsed = Date.parse(`${iso[1]}T${iso[2]}${iso[3] || '+05:30'}`);
+    if (Number.isFinite(parsed) && nowMs > parsed) return -1;
+  }
+  const dayKey = iso ? iso[1] : /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : '';
+  const targetMs = dayKey ? Date.parse(`${dayKey}T00:00:00Z`) : Date.parse(trimmed);
+  if (!Number.isFinite(targetMs)) return undefined;
+  const istDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(nowMs));
+  return Math.round((targetMs - Date.parse(istDay)) / day);
 }
 
 export function updateStatus(job: JobPosting): void {
@@ -388,12 +398,31 @@ function canonicalSourceUrl(sourceUrl: string): string {
   } catch { return sourceUrl; }
 }
 
+function dedupSourceUrl(sourceUrl: string): string {
+  try {
+    const url = new URL(sourceUrl);
+    const cleanPath = url.pathname.replace(/\/+$/, '');
+    if (!cleanPath && !url.search) return '';
+    return canonicalSourceUrl(sourceUrl);
+  } catch {
+    const cleaned = sourceUrl.replace(/#.*$/, '').replace(/\/+$/, '');
+    return /^[a-z]+:\/\/[^/?#]+$/i.test(cleaned) ? '' : cleaned;
+  }
+}
+
+function compatibleUrlTitles(a?: string, b?: string): boolean {
+  const norm = (v?: string) => (v || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const left = norm(a), right = norm(b);
+  if (!left || !right) return true;
+  return left === right || left.includes(right) || right.includes(left);
+}
+
 export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
   const groups: { job: JobPosting; urls: Set<string>; ids: Set<string>; keys: Set<string> }[] = [];
   for (const job of jobs) {
-    const url = canonicalSourceUrl(job.sourceUrl);
+    const url = dedupSourceUrl(job.sourceUrl);
     const key = jobKey(job);
-    const matches = groups.filter(group => (url && group.urls.has(url)) || (job.id && group.ids.has(job.id)) || group.keys.has(key));
+    const matches = groups.filter(group => (url && group.urls.has(url) && compatibleUrlTitles(group.job.title, job.title)) || (job.id && group.ids.has(job.id)) || group.keys.has(key));
     const group = matches[0] ?? { job: { ...job }, urls: new Set<string>(), ids: new Set<string>(), keys: new Set<string>() };
     if (!matches.length) groups.push(group);
     const combine = (other: JobPosting) => {
@@ -456,8 +485,8 @@ const populatedStageOne = (value: unknown) => Array.isArray(value) ? value.lengt
 
 export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[], syncStartedAt = 0, bookmarks: string[] = [], okPortalNames?: Set<string>, initialJobIds?: Set<string>, changedDuringSync?: Set<string>, changedFieldsById?: Map<string, Set<string>>): JobPosting[] {
   freshJobs = freshJobs.map(job => job.enrichedAt ? job : { ...job, stageOneHash: stageOneHash(job) });
-  const previous = new Map(currentStoreJobs.map(job => [canonicalSourceUrl(job.sourceUrl), job]));
-  const freshByUrl = new Map(freshJobs.map(job => [canonicalSourceUrl(job.sourceUrl), job]));
+  const previous = new Map(currentStoreJobs.flatMap(job => { const u = dedupSourceUrl(job.sourceUrl); return u ? [[u, job] as const] : []; }));
+  const freshByUrl = new Map(freshJobs.flatMap(job => { const u = dedupSourceUrl(job.sourceUrl); return u ? [[u, job] as const] : []; }));
   const merge = (old: JobPosting, job: JobPosting, crossUrl = false): JobPosting => {
     const merged = {...job, id: old.id, sourceUrl: old.sourceUrl};
     if (crossUrl) {
@@ -514,13 +543,15 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
     return merged;
   };
   const jobs = freshJobs.map(job => {
-    const old = previous.get(canonicalSourceUrl(job.sourceUrl)) ?? currentStoreJobs.find(old => old.id === job.id);
+    const u = dedupSourceUrl(job.sourceUrl);
+    const byUrl = u ? previous.get(u) : undefined;
+    const old = (byUrl && compatibleUrlTitles(byUrl.title, job.title) ? byUrl : undefined) ?? currentStoreJobs.find(old => old.id === job.id);
     return old ? merge(old, job) : job;
   });
   const matchedIds = new Set(jobs.map(job => job.id));
   const preserve = (job: JobPosting) => bookmarks.includes(job.id) || changedDuringSync?.has(job.id) || (initialJobIds && !initialJobIds.has(job.id)) || (syncStartedAt > 0 && Date.parse(job.postedAt) >= syncStartedAt);
   const preserved = currentStoreJobs.filter(job => preserve(job) && !matchedIds.has(job.id));
-  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && (freshByUrl.has(canonicalSourceUrl(job.sourceUrl)) || freshJobs.some(fresh => jobKey(fresh) === jobKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || !job.lastDate || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key' || job.status === 'syllabus' ? 45 : 14) * day))];
+  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && ((() => { const u = dedupSourceUrl(job.sourceUrl); const match = u ? freshByUrl.get(u) : undefined; return Boolean(match && compatibleUrlTitles(match.title, job.title)); })() || freshJobs.some(fresh => jobKey(fresh) === jobKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || !job.lastDate || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key' || job.status === 'syllabus' ? 45 : 14) * day))];
   const priority = (job: JobPosting) => [Date.parse(job.dateModified ?? '') || 0, Number(Boolean(job.enrichedAt)), Date.parse(job.postedAt) || 0];
   const rankedFresh = [...freshJobs].sort((a, b) => {
     const left = priority(a), right = priority(b);
@@ -529,8 +560,9 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   const currentIds = new Set(currentStoreJobs.map(job => job.id));
   const reconciled = candidates.map(job => {
     if (!currentIds.has(job.id) || matchedIds.has(job.id)) return job;
-    const sameUrlFresh = freshByUrl.get(canonicalSourceUrl(job.sourceUrl));
-    if (sameUrlFresh) return merge(job, sameUrlFresh, false);
+    const u = dedupSourceUrl(job.sourceUrl);
+    const sameUrlFresh = u ? freshByUrl.get(u) : undefined;
+    if (sameUrlFresh && compatibleUrlTitles(sameUrlFresh.title, job.title)) return merge(job, sameUrlFresh, false);
     const fresh = rankedFresh.find(candidate => candidate.sourceUrl !== job.sourceUrl && jobKey(candidate) === jobKey(job));
     return fresh ? merge(job, fresh, true) : job;
   }).map(job => { const updated = {...job}; updateStatus(updated); refreshCanonicalExam(updated); return updated; })

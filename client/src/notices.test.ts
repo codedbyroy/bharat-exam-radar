@@ -1,5 +1,5 @@
 import { noticeSummary } from './components/summary'
-import { formatStatus } from './components/format'
+import { formatDate, formatDeadlineDate, formatStatus } from './components/format'
 import { describe, expect, it, vi } from 'vitest'
 import { api } from './api'
 import { parseHTML } from 'linkedom'
@@ -7,7 +7,7 @@ import { act, createElement, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ProfileModal } from './components/ProfileModal'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { eligibilityMatches, badgeEligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs } from './App'
+import { eligibilityMatches, badgeEligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs, isExpired, showUnexpired } from './App'
 import { JobCard } from './components/JobCard'
 import { JobDetailModal, destinationLabel, hasDistinctOfficialLink, loadCurrentDetail } from './components/JobDetailModal'
 import { SyncStatusBar } from './components/SyncStatusBar'
@@ -274,4 +274,48 @@ it('locks background scroll while ProfileModal is mounted and restores it on unm
     }
   }
   expect(document.body.style.overflow).toBe(previousOverflow)
+})
+
+it('treats timed deadlines as expired after cutoff and aligns IST dates across card and modal', () => {
+  const morningCutoff = Date.parse('2026-12-08T10:00:00+05:30')
+  const timedJob: Job = { ...job, lastDate: '2026-12-08T09:00:00+05:30', status: 'active' }
+  expect(isExpired(timedJob, morningCutoff)).toBe(true)
+  expect(showUnexpired(timedJob, { hideExpired: true, search: '', level: 'All', state: '', category: '', categories: [], includeNational: true, centers: [], qualification: '', age: '', status: '', sort: 'Latest', bookmarked: false }, morningCutoff)).toBe(false)
+  const closedCard = renderToStaticMarkup(createElement(JobCard, { job: timedJob, now: morningCutoff, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
+  expect(closedCard).toContain('Closed')
+  expect(closedCard).not.toContain('Closes today')
+
+  const utcLateJob: Job = { ...job, lastDate: '2026-12-08T20:00:00Z', status: 'active' }
+  const beforeLate = Date.parse('2026-12-08T20:00:00+05:30')
+  const card = renderToStaticMarkup(createElement(JobCard, { job: utcLateJob, now: beforeLate, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
+  const modal = renderToStaticMarkup(createElement(JobDetailModal, { job: utcLateJob, close: () => {}, bookmarked: false, onBookmark: () => {} }))
+  expect(card).toContain('9 Dec 2026, 1:30 am IST')
+  expect(modal).toContain('09 Dec 2026, 1:30 am IST')
+  expect(modal).not.toContain('08 Dec 2026')
+  expect(formatDate('2026-12-08')).toBe('08 Dec 2026')
+  expect(formatDeadlineDate('2026-12-08')).toContain('time unconfirmed')
+})
+
+it('classifies homepages, IndGovtJobs links, and inline modal bookmark errors accurately', () => {
+  const sampleHomepage = renderToStaticMarkup(createElement(JobDetailModal, {
+    job: { ...job, applyUrl: 'https://upsc.gov.in', notificationUrl: '', sourceUrl: 'https://upsc.gov.in', isSample: true },
+    close: () => {},
+    bookmarked: false,
+    onBookmark: () => {},
+  }))
+  expect(sampleHomepage).toContain('Official site on upsc.gov.in')
+  expect(sampleHomepage).not.toContain('Apply on upsc.gov.in')
+  expect(sampleHomepage).toContain('Official application link unavailable')
+
+  const aggregatorLink = renderToStaticMarkup(createElement(JobDetailModal, {
+    job: { ...job, applyUrl: 'https://www.indgovtjobs.in/2026/ssc-notice.html', notificationUrl: '', sourcePortal: 'IndGovtJobs', sourceUrl: 'https://www.indgovtjobs.in/2026/ssc-notice.html' },
+    close: () => {},
+    bookmarked: false,
+    onBookmark: () => {},
+    bookmarkError: 'Could not update bookmark. Please try again.',
+  }))
+  expect(aggregatorLink).toContain('View notice on www.indgovtjobs.in')
+  expect(aggregatorLink).not.toContain('Apply on www.indgovtjobs.in')
+  expect(aggregatorLink).toContain('Could not update bookmark. Please try again.')
+  expect(aggregatorLink).toContain('Retry')
 })

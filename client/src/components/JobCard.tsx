@@ -1,46 +1,8 @@
 import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowUpRight, Bookmark, CalendarDays, Users } from 'lucide-react'
 import type { Job } from '../types'
+import { isDeadlinePast, istToday, parseNoticeDate } from './format'
 import { SpotlightCard } from './reactbits/SpotlightCard'
-
-const istCalendar = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Kolkata',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-const deadlineFormat = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Asia/Kolkata',
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-})
-
-function calendarDay(value: Date | number) {
-  const parts = istCalendar.formatToParts(value)
-  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(value => value.type === type)?.value
-  return Date.parse(`${part('year')}-${part('month')}-${part('day')}T00:00:00Z`)
-}
-
-function strictDateOnly(value?: string) {
-  if (!value) return null
-  const trimmed = value.trim()
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null
-  const day = Date.parse(`${trimmed}T00:00:00Z`)
-  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== trimmed) return null
-  return { value: trimmed, day, label: deadlineFormat.format(day) }
-}
-
-function strictNoticeDate(value?: string) {
-  if (!value) return null
-  const trimmed = value.trim()
-  const dateOnly = strictDateOnly(trimmed)
-  if (dateOnly) return dateOnly
-  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed) && !strictDateOnly(trimmed.slice(0, 10))) return null
-  const timestamp = Date.parse(trimmed)
-  if (!Number.isFinite(timestamp)) return null
-  return { value: trimmed, day: calendarDay(timestamp), label: deadlineFormat.format(timestamp) }
-}
 
 function istWeekEnd(todayDay: number) {
   const dow = new Date(todayDay).getUTCDay()
@@ -64,8 +26,8 @@ function releaseDateFromImportantDates(job: Job, status: 'result' | 'admit_card'
     if (!label || excludes.test(label) || !pattern.test(label)) continue
     if (status === 'result' && /\b(admit\s*card|answer\s*key)\b/i.test(label)) continue
     if (status === 'admit_card' && /\b(result|answer\s*key)\b/i.test(label)) continue
-    const parsed = strictNoticeDate(entry.date)
-    if (parsed) return parsed
+    const parsed = parseNoticeDate(entry.date)
+    if (parsed) return { value: parsed.raw, day: parsed.dayMs, label: parsed.cardFormatted }
   }
   return null
 }
@@ -77,83 +39,92 @@ type CountdownInfo = {
   deadlineLabel: string
 }
 
-type ParsedDate = { value: string; day: number; label: string }
+type DisplayDate = { value: string; day: number; label: string }
 
 type JobTimingResult = {
   label: string
-  date?: ParsedDate
+  date?: DisplayDate
   secondaryLabel?: string
-  secondaryDate?: ParsedDate
+  secondaryDate?: DisplayDate
   urgent?: boolean
   countdown?: CountdownInfo
 }
 
-function jobTiming(job: Job): JobTimingResult {
+function jobTiming(job: Job, now = Date.now()): JobTimingResult {
   const status = job.status?.trim().toLowerCase().replace(/[\s-]+/g, '_')
   switch (status) {
     case 'result': {
       const release = releaseDateFromImportantDates(job, 'result')
       if (release) return { label: 'Result released', date: release }
-      const exam = strictNoticeDate(job.examDate)
-      return exam ? { label: 'Result · Exam date', date: exam } : { label: 'Result · Check notice' }
+      const exam = parseNoticeDate(job.examDate)
+      return exam ? { label: 'Result · Exam date', date: { value: exam.raw, day: exam.dayMs, label: exam.cardFormatted } } : { label: 'Result · Check notice' }
     }
     case 'admit_card': {
       const release = releaseDateFromImportantDates(job, 'admit_card')
       if (release) return { label: 'Admit card date', date: release }
-      const exam = strictNoticeDate(job.examDate)
-      return exam ? { label: 'Admit card · Exam date', date: exam } : { label: 'Admit card · Check notice' }
+      const exam = parseNoticeDate(job.examDate)
+      return exam ? { label: 'Admit card · Exam date', date: { value: exam.raw, day: exam.dayMs, label: exam.cardFormatted } } : { label: 'Admit card · Check notice' }
     }
     case 'answer_key': {
       const release = releaseDateFromImportantDates(job, 'answer_key')
       if (release) return { label: 'Answer key date', date: release }
-      const exam = strictNoticeDate(job.examDate)
-      return exam ? { label: 'Answer key · Exam date', date: exam } : { label: 'Answer key · Check notice' }
+      const exam = parseNoticeDate(job.examDate)
+      return exam ? { label: 'Answer key · Exam date', date: { value: exam.raw, day: exam.dayMs, label: exam.cardFormatted } } : { label: 'Answer key · Check notice' }
     }
     case 'syllabus':
       return { label: 'Syllabus · Check notice' }
   }
 
-  const today = calendarDay(new Date())
-  const deadline = strictNoticeDate(job.lastDate)
-  if (status === 'closed' || status === 'expired') return { label: 'Closed', date: deadline ?? undefined }
+  const today = Date.parse(`${istToday(now)}T00:00:00Z`)
+  const deadline = parseNoticeDate(job.lastDate)
+  if (status === 'closed' || status === 'expired') {
+    return { label: 'Closed', date: deadline ? { value: deadline.raw, day: deadline.dayMs, label: deadline.cardFormatted } : undefined }
+  }
 
-  const start = strictNoticeDate(job.startDate)
-  if (start && start.day > today) {
+  const start = parseNoticeDate(job.startDate)
+  const startInFuture = start ? (start.hasTime ? now < start.timestampMs : start.dayMs > today) : false
+  if (start && startInFuture) {
     return {
       label: 'Application opens',
-      date: start,
-      ...(deadline && deadline.day >= start.day ? { secondaryLabel: 'Closes', secondaryDate: deadline } : {}),
+      date: { value: start.raw, day: start.dayMs, label: start.cardFormatted },
+      ...(deadline && deadline.cutoffMs >= start.timestampMs
+        ? { secondaryLabel: 'Closes', secondaryDate: { value: deadline.raw, day: deadline.dayMs, label: deadline.cardDeadline } }
+        : {}),
     }
   }
   if (status === 'upcoming') {
     return {
       label: 'Application opens · upcoming',
-      ...(deadline && deadline.day >= today ? { secondaryLabel: 'Closes', secondaryDate: deadline } : {}),
+      ...(deadline && !isDeadlinePast(deadline, now)
+        ? { secondaryLabel: 'Closes', secondaryDate: { value: deadline.raw, day: deadline.dayMs, label: deadline.cardDeadline } }
+        : {}),
     }
   }
   if (!deadline) {
     return { label: status === 'closing_soon' ? 'Closing soon · date unverified' : 'Check notice' }
   }
 
-  const days = Math.round((deadline.day - today) / 86_400_000)
-  if (days < 0) return { label: 'Closed', date: deadline }
+  if (isDeadlinePast(deadline, now)) {
+    return { label: 'Closed', date: { value: deadline.raw, day: deadline.dayMs, label: deadline.cardFormatted } }
+  }
 
+  const days = Math.round((deadline.dayMs - today) / 86_400_000)
   const weekEnd = istWeekEnd(today)
-  const inWeek = deadline.day <= weekEnd
+  const inWeek = deadline.dayMs <= weekEnd
   const urgency = days === 0 ? 'today' : inWeek ? 'week' : null
-  const progress = start && start.day <= today && deadline.day > start.day
-    ? Math.min(100, Math.max(0, Math.round(((today - start.day) / (deadline.day - start.day)) * 100)))
+  const progress = start && !startInFuture && deadline.dayMs > start.dayMs
+    ? Math.min(100, Math.max(0, Math.round(((today - start.dayMs) / (deadline.dayMs - start.dayMs)) * 100)))
     : undefined
 
   return {
     label: days === 0 ? 'Closes today' : `Closes in ${days} ${days === 1 ? 'day' : 'days'}`,
-    date: deadline,
+    date: { value: deadline.raw, day: deadline.dayMs, label: deadline.cardDeadline },
     urgent: inWeek,
     countdown: {
       days,
       urgency,
       progress,
-      deadlineLabel: deadline.label,
+      deadlineLabel: deadline.cardDeadline,
     },
   }
 }
@@ -181,6 +152,7 @@ type JobCardProps = {
   eligibilityMatch?: boolean
   matchScore?: number
   independentDetails?: boolean
+  now?: number
 }
 
 export function JobCard({
@@ -192,9 +164,10 @@ export function JobCard({
   eligibilityMatch,
   matchScore,
   independentDetails = false,
+  now = Date.now(),
 }: JobCardProps) {
   const reduced = useReducedMotion()
-  const timing = jobTiming(job)
+  const timing = jobTiming(job, now)
   const hasKnownVacancies = typeof job.vacancies === 'number' && Number.isFinite(job.vacancies) && job.vacancies >= 0
   const knownVacancies = hasKnownVacancies ? job.vacancies! : null
   const bookmarkLabel = bookmarked ? 'Saved' : 'Save'
