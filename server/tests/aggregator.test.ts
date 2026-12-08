@@ -1981,3 +1981,19 @@ it('upgrades official site anchors and preserves HTTP on lookalike hostnames', a
     expect(await enrichJobDetail(job)).toMatchObject({ officialSiteUrl: 'https://jobs.nic.in/', applyUrl: 'http://gov.in.example.com/apply' });
   } finally { vi.unstubAllGlobals(); }
 });
+
+it('assigns multi-category tags with Defence before UPSC for NDA/CDS and preserves distinct notice phases during deduplication', () => {
+  const html = `
+    <a href="/articles/nda-1">UPSC NDA Examination 2099</a>
+    <a href="/articles/cgl-form">SSC CGL Recruitment 2099</a>
+  `;
+  const parsed = parseHtmlToJobs(html, 'FreeJobAlert', 'https://www.freejobalert.com');
+  const nda = parsed.find(j => j.title.includes('NDA'));
+  expect(nda).toMatchObject({ category: 'Defence', categories: ['Defence', 'UPSC'] });
+
+  // Two distinct phases sharing the same canonical URL / exam must both survive deduplication.
+  const formJob = parsed.find(j => j.title.includes('SSC CGL'));
+  expect(formJob).toBeDefined();
+  const admitJob = { ...formJob!, id: 'admit-1', title: 'SSC CGL 2099 Admit Card', status: 'admit_card' as const, examPhase: 'admit_card' as const };
+  expect(deduplicateJobs([formJob!, admitJob])).toHaveLength(2);
+});

@@ -30,12 +30,23 @@
 .roadmap-progress-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
 .roadmap-progress progress { width: 100%; height: 10px; margin: .45rem 0; accent-color: #4338ca; }
 .roadmap-progress-note { margin: 0; font-size: .82rem; color: #475569; }
+.roadmap-category-outlines { margin: -.5rem 0 1.25rem; }
+.roadmap-outline-label { display: block; font-size: .78rem; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: .06em; margin-bottom: .45rem; }
+.roadmap-exams--secondary { margin: 0; }
+.roadmap-exams--secondary button { font-size: .85rem; padding: .45rem .85rem; }
+.roadmap-alert-text { margin: 0 0 .5rem; }
+.roadmap-alert-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.roadmap-inline-btn { border: 1px solid #4338ca; border-radius: 999px; padding: .35rem .8rem; background: #fff; color: #312e81; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
+.roadmap-inline-btn:hover { background: #eef2ff; }
+.roadmap-export-box { margin: 0 0 1rem; padding: .85rem 1rem; border-radius: 12px; border: 1px solid #c7d2fe; background: #fff; }
+.roadmap-export-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; margin-bottom: .5rem; }
+.roadmap-export-box textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: .78rem; padding: .5rem; border: 1px solid #cbd5e1; border-radius: 8px; color: #0f172a; background: #f8fafc; }
 @media (max-width: 600px) { .roadmap-hub { padding: 1rem; } .roadmap-stage { padding-left: .8rem; } .roadmap-subjects { display: block; } .roadmap-subject { margin-bottom: .6rem; box-shadow: none; } }
 
 @media (max-width: 390px) {
   .roadmap-hub { padding: 0.75rem; border-radius: 14px; }
   .roadmap-stage { padding-left: 0.6rem; }
-  .roadmap-exams button { min-height: 44px; }
+  .roadmap-exams button, .roadmap-inline-btn { min-height: 44px; }
   .roadmap-topic-content a { overflow-wrap: anywhere; }
   .roadmap-subject { padding: 0.75rem; }
 }

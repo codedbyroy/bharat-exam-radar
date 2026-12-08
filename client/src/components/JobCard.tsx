@@ -92,7 +92,7 @@ function jobTiming(job: Job, now = Date.now()): JobTimingResult {
         : {}),
     }
   }
-  if (status === 'upcoming') {
+  if (status === 'upcoming' && !start) {
     return {
       label: 'Application opens · upcoming',
       ...(deadline && !isDeadlinePast(deadline, now)
@@ -151,6 +151,8 @@ type JobCardProps = {
   onUrgency?: (window: 'today' | 'week') => void
   eligibilityMatch?: boolean
   matchScore?: number
+  matchNote?: string
+  matchInsufficient?: boolean
   independentDetails?: boolean
   now?: number
 }
@@ -163,6 +165,8 @@ export function JobCard({
   onUrgency,
   eligibilityMatch,
   matchScore,
+  matchNote,
+  matchInsufficient,
   independentDetails = false,
   now = Date.now(),
 }: JobCardProps) {
@@ -187,15 +191,25 @@ export function JobCard({
         : `Closes in ${countdown.days} days (${countdown.deadlineLabel})${progressNote}. View notice details for ${job.title}`
     : undefined
 
+  const categoryDisplay = job.categories && job.categories.length > 1 ? job.categories.join(' · ') : (job.category || 'Government job')
+
   return (
     <SpotlightCard className="job-card">
       <div className="job-card-head">
         <div>
-          <small>{job.category || 'Government job'}</small>
-          {(job.isSample || matchScore !== undefined) && (
+          <small>{categoryDisplay}</small>
+          {(job.isSample || matchScore !== undefined || matchInsufficient) && (
             <div className="job-tags">
               {job.isSample && <span>Sample</span>}
-              {matchScore !== undefined && <span className="match">{matchScore}% profile match</span>}
+              {matchInsufficient ? (
+                <span className="match match-insufficient" title={matchNote}>
+                  Insufficient match data{matchNote ? ` · ${matchNote}` : ''}
+                </span>
+              ) : matchScore !== undefined ? (
+                <span className="match" title={matchNote}>
+                  {matchNote ? `${matchScore}% profile match (${matchNote})` : `${matchScore}% profile match`}
+                </span>
+              ) : null}
             </div>
           )}
         </div>

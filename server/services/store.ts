@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { seedJobs } from '../data/seedJobs.js';
+import { detectExamPhase } from './canonicalExam.js';
 import type { AspirantProfile, JobPosting, PortalStatus, TrendingItem } from '../types.js';
 export interface Store { jobs:JobPosting[]; bookmarks:string[]; profile:AspirantProfile; portalStatuses:PortalStatus[]; portalCache?:Record<string,JobPosting[]>; trending?:TrendingItem[] }
 export const storePath=()=>process.env.STORE_PATH || (process.env.VITEST ? path.join(os.tmpdir(),`bharat-exam-radar-vitest-${process.pid}-${process.env.VITEST_POOL_ID || '0'}.json`) : path.resolve('server/data/store.json'));
@@ -22,8 +23,15 @@ const canonicalNoticeUrl=(value?:string)=>{
  }
 };
 const normalizeTitle = (title?: string) => (title || '').toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const compatibleUrlTitles = (a?: string, b?: string) => {
- const left = normalizeTitle(a), right = normalizeTitle(b);
+const noticePhase = (job: Pick<JobPosting, 'status' | 'examPhase' | 'title'>) => {
+ if (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key' || job.status === 'syllabus') return job.status;
+ if (job.examPhase === 'result' || job.examPhase === 'admit_card' || job.examPhase === 'answer_key' || job.examPhase === 'syllabus') return job.examPhase;
+ const detected = detectExamPhase(job.title || '');
+ return detected === 'result' || detected === 'admit_card' || detected === 'answer_key' || detected === 'syllabus' ? detected : 'application';
+};
+const compatibleUrlRecords = (a: JobPosting, b: JobPosting) => {
+ if (noticePhase(a) !== noticePhase(b)) return false;
+ const left = normalizeTitle(a.title), right = normalizeTitle(b.title);
  if (!left || !right) return true;
  return left === right || left.includes(right) || right.includes(left);
 };
@@ -53,7 +61,7 @@ function normalizeJobGroups(jobs:JobPosting[]) {
  const groups:{job:JobPosting;ids:Set<string>;urls:Set<string>}[]=[];
  for (const job of jobs) {
   const id=job.id, url=canonicalNoticeUrl(job.sourceUrl);
-  const matches=groups.filter(group=>(id && group.ids.has(id)) || (url && group.urls.has(url) && compatibleUrlTitles(group.job.title, job.title)));
+  const matches=groups.filter(group=>(id && group.ids.has(id)) || (url && group.urls.has(url) && compatibleUrlRecords(group.job, job)));
   if (!matches.length) { groups.push({job,ids:new Set(id?[id]:[]),urls:new Set(url?[url]:[])}); continue; }
   const target=matches[0]; target.job=mergeJobs(target.job,job); if(id) target.ids.add(id); if(url) target.urls.add(url);
   for (const group of matches.slice(1)) { target.job=mergeJobs(target.job,group.job); group.ids.forEach(value=>target.ids.add(value)); group.urls.forEach(value=>target.urls.add(value)); groups.splice(groups.indexOf(group),1); }

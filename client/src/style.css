@@ -858,6 +858,12 @@ h3 {
   border-color: #10b98133;
 }
 
+.job-tags .match.match-insufficient {
+  color: var(--accent-warn);
+  background: #f59e0b14;
+  border-color: #f59e0b36;
+}
+
 /* Interactive Countdown Ring & Bar */
 .countdown-control {
   flex-shrink: 0;
@@ -1650,6 +1656,18 @@ h3 {
   width: 100%;
   min-height: 46px;
   margin-top: 12px;
+}
+
+.drawer-apply-error {
+  margin-top: 10px;
+  flex-shrink: 0;
+}
+
+.roadmap-loading {
+  padding: 48px 0;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
 /* Command Palette Header */

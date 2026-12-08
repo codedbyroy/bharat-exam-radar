@@ -234,3 +234,28 @@ it('recalculates retained job statuses using start and closing dates', async () 
  const output = execFileSync('sqlite3', [':memory:'], { input: `CREATE TABLE jobs (id TEXT, status TEXT, last_date TEXT, data TEXT);\n${inserts}\n${activeFuture}\n${sql};\nSELECT id, status, json_extract(data, '$.status') FROM jobs ORDER BY id;`, encoding: 'utf8' });
  expect(output.trim().split('\n')).toEqual(['active-future|upcoming|upcoming', 'empty|active|active', 'expired|expired|expired', 'future|upcoming|upcoming', 'future-expired|expired|expired', 'past|active|active', 'soon|closing_soon|closing_soon', 'syllabus|syllabus|syllabus', 'today|active|active', 'today-timestamp|active|active', 'undated-empty|upcoming|upcoming', 'undated-future|upcoming|upcoming', 'undated-past|active|active', 'undated-today|active|active', 'unverified|closing_soon|closing_soon', 'unverified-syllabus|unverified|unverified']);
 });
+
+it('filters multi-category notices via json_each on /api/jobs', async () => {
+  let executedSql = '';
+  let executedBindings: unknown[] = [];
+  const multiJob = { id: 'nda-1', title: 'UPSC NDA 2099', organization: 'UPSC', shortName: 'UPSC', level: 'national', state: 'All India', category: 'Defence', categories: ['Defence', 'UPSC'], vacancies: 400, qualification: ['12th'], minAge: 16, maxAge: 19, feeGeneral: '', feeReserved: '', startDate: '', lastDate: '2099-01-10', examCenters: [], postingLocations: [], status: 'active', applyUrl: '', notificationUrl: '', sourcePortal: 'Test', sourceUrl: 'https://upsc.gov.in', summary: '', selectionProcess: [], postedAt: '2026-12-01' };
+  const db = {
+    prepare: (sql: string) => ({
+      bind: (...values: unknown[]) => ({
+        all: async () => {
+          if (sql.includes('FROM jobs')) {
+            executedSql = sql;
+            executedBindings = values;
+            return { results: [{ data: JSON.stringify(multiJob) }] };
+          }
+          return { results: [] };
+        },
+      }),
+    }),
+  };
+  const response = await worker.fetch(new Request('https://example.com/api/jobs?category=UPSC'), { DB: db as never, ASSETS: { fetch: vi.fn() } });
+  expect(response.status).toBe(200);
+  expect(executedSql).toContain('json_each');
+  expect(executedBindings).toContain('UPSC');
+  expect(await response.json()).toMatchObject([{ id: 'nda-1', categories: ['Defence', 'UPSC'] }]);
+});

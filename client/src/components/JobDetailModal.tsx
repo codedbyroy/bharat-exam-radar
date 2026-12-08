@@ -1,10 +1,10 @@
-import { formatDate, formatDeadlineDate, formatStatus, istDateKey } from './format'
+import { formatDate, formatDeadlineDate, formatStatus, isDeadlinePast, istDateKey, istToday, parseNoticeDate } from './format'
 import { noticeSummary } from './summary'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { motion, useReducedMotion } from 'framer-motion'
 import { Bookmark, ExternalLink, X } from 'lucide-react'
-import { isSafeHttpUrl, type SafeUrl } from '../data/roadmaps'
+import { isSafeHttpUrl, type SafeUrl } from '../data/safeUrl'
 import type { Job } from '../types'
 import './detail-modal.css'
 
@@ -58,7 +58,7 @@ function classifyModalLink(
   if (aggregator) {
     return { kind: 'View notice', label: `View notice on ${safeUrl.hostname}`, isDirectApply: false }
   }
-  if ((kind === 'Apply' || kind === 'Notification PDF') && isBareHomepage(safeUrl.href)) {
+  if (isBareHomepage(safeUrl.href)) {
     return { kind: 'Official site', label: `Official site on ${safeUrl.hostname}`, isDirectApply: false }
   }
   return {
@@ -85,6 +85,69 @@ function isClosingDateLabel(label?: string): boolean {
   return !!label && /\b(?:last\s*date|closing\s*date|end\s*date|apply\s*(?:till|until|by)|deadline)\b/i.test(label)
 }
 
+function isApplicationClosingLabel(label?: string): boolean {
+  return isClosingDateLabel(label) && !/\b(?:fee|correction|objection|admit\s*card|result|exam)\b/i.test(label || '')
+}
+
+function prepareImportantDates(job: Job): {
+  rows: { label: string; date: string }[]
+  showTrailingLastDate: boolean
+} {
+  const examDayKey = istDateKey(job.examDate)
+  const lastParsed = parseNoticeDate(job.lastDate)
+  const lastDayKey = lastParsed?.istDayKey || istDateKey(job.lastDate)
+
+  const candidates = (job.importantDates ?? []).flatMap(row => {
+    if (!row?.date) return []
+    const parsed = parseNoticeDate(row.date)
+    const rowDayKey = parsed?.istDayKey || istDateKey(row.date)
+    if (job.examDate && /exam date/i.test(row.label) && (rowDayKey ? rowDayKey === examDayKey : formatDate(row.date) === formatDate(job.examDate))) {
+      return []
+    }
+    if (lastParsed?.hasTime && isApplicationClosingLabel(row.label) && parsed && !parsed.hasTime && rowDayKey === lastDayKey) {
+      return [{ label: row.label, date: job.lastDate! }]
+    }
+    return [{ label: row.label, date: row.date }]
+  })
+
+  const slotOrder: string[] = []
+  const bySlot = new Map<string, { label: string; date: string; parsed: ReturnType<typeof parseNoticeDate> }[]>()
+  for (const row of candidates) {
+    const parsed = parseNoticeDate(row.date)
+    const slotKey = JSON.stringify([row.label?.trim().toLowerCase() ?? '', parsed?.istDayKey || row.date.trim()])
+    let bucket = bySlot.get(slotKey)
+    if (!bucket) {
+      bucket = []
+      bySlot.set(slotKey, bucket)
+      slotOrder.push(slotKey)
+    }
+    const trimmed = row.date.trim()
+    if (bucket.some(existing => existing.date.trim() === trimmed)) continue
+    if (parsed?.hasTime) {
+      const timed = bucket.filter(existing => existing.parsed?.hasTime)
+      if (!timed.some(existing => existing.parsed?.timestampMs === parsed.timestampMs)) {
+        timed.push({ ...row, parsed })
+      }
+      bySlot.set(slotKey, timed)
+    } else if (!bucket.some(existing => existing.parsed?.hasTime) && bucket.length === 0) {
+      bucket.push({ ...row, parsed })
+    }
+  }
+
+  const rows = slotOrder.flatMap(key => (bySlot.get(key) ?? []).map(({ label, date }) => ({ label, date })))
+  const showTrailingLastDate = Boolean(
+    job.lastDate &&
+    !rows.some(row => {
+      if (!row.date || !isApplicationClosingLabel(row.label)) return false
+      const rp = parseNoticeDate(row.date)
+      const sameDay = (rp?.istDayKey && rp.istDayKey === lastDayKey) || formatDate(row.date) === formatDate(job.lastDate!)
+      if (!sameDay) return false
+      return !lastParsed?.hasTime || Boolean(rp?.hasTime)
+    }),
+  )
+  return { rows, showTrailingLastDate }
+}
+
 export function JobDetailModal({
   job: initialJob,
   close,
@@ -98,6 +161,7 @@ export function JobDetailModal({
   next,
   syncGeneration = 0,
   currentSyncGeneration,
+  now = Date.now(),
 }: {
   syncGeneration?: number
   currentSyncGeneration?: { current: number }
@@ -111,6 +175,7 @@ export function JobDetailModal({
   onOpenRoadmap?: (job: Job) => void
   previous?: () => void
   next?: () => void
+  now?: number
 }) {
   const reduced = useReducedMotion()
   const closeRef = useRef(close)
@@ -186,8 +251,21 @@ export function JobDetailModal({
     .filter(({ href }, index, links) => links.findIndex(link => link.href === href) === index)
 
   const hasDirectApplyLink = modalLinks.some(link => link.isDirectApply)
-  const examDayKey = istDateKey(job.examDate)
-  const lastDayKey = istDateKey(job.lastDate)
+  const { rows: importantDateRows, showTrailingLastDate } = prepareImportantDates(job)
+  const parsedLastDate = parseNoticeDate(job.lastDate)
+  const parsedStartDate = parseNoticeDate(job.startDate)
+  const todayDayMs = Date.parse(`${istToday(now)}T00:00:00Z`)
+  const startInFuture = parsedStartDate
+    ? (parsedStartDate.hasTime ? now < parsedStartDate.timestampMs : parsedStartDate.dayMs > todayDayMs)
+    : false
+  const normalizedJobStatus = (job.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  const displayStatus = parsedLastDate &&
+    ['active', 'open', 'closing_soon', 'upcoming', 'unverified'].includes(normalizedJobStatus) &&
+    isDeadlinePast(parsedLastDate, now)
+    ? 'closed'
+    : normalizedJobStatus === 'upcoming' && parsedStartDate && !startInFuture
+      ? 'active'
+      : job.status
 
   return (
     <div className="modal-backdrop" onClick={close}>
@@ -262,7 +340,7 @@ export function JobDetailModal({
                 <strong>{job.minAge && job.maxAge ? `${job.minAge}–${job.maxAge}` : job.minAge ? `From ${job.minAge}` : `Up to ${job.maxAge}`}</strong>
               </div>
             )}
-            {job.status && <div className="detail-row"><span>Status</span><strong>{formatStatus(job.status)}</strong></div>}
+            {displayStatus && <div className="detail-row"><span>Status</span><strong>{formatStatus(displayStatus)}</strong></div>}
           </div>
           <div className="detail-block">
             <h3>About this notice</h3>
@@ -272,18 +350,13 @@ export function JobDetailModal({
             <h3>Important dates</h3>
             {job.publishedAt && <div className="detail-row"><span>Posted Date</span><strong>{formatDate(job.publishedAt)}</strong></div>}
             {job.examDate && <div className="detail-row"><span>Exam Date</span><strong>{formatDate(job.examDate)}</strong></div>}
-            {job.importantDates?.filter((x, i, rows) => {
-              if (!x.date) return false
-              const rowDayKey = istDateKey(x.date)
-              if (job.examDate && /exam date/i.test(x.label) && (rowDayKey ? rowDayKey === examDayKey : formatDate(x.date) === formatDate(job.examDate))) return false
-              return rows.findIndex(y => y.label?.trim().toLowerCase() === x.label?.trim().toLowerCase() && y.date?.trim() === x.date.trim()) === i
-            }).map((x, i) => (
+            {importantDateRows.map((x, i) => (
               <div className="detail-row" key={i}>
                 <span>{x.label}</span>
                 <strong>{isClosingDateLabel(x.label) ? formatDeadlineDate(x.date) : formatDate(x.date)}</strong>
               </div>
             ))}
-            {job.lastDate && !job.importantDates?.some(x => x.date && /last date/i.test(x.label) && ((istDateKey(x.date) && istDateKey(x.date) === lastDayKey) || formatDate(x.date) === formatDate(job.lastDate!))) && (
+            {showTrailingLastDate && job.lastDate && (
               <div className="detail-row"><span>Last date to apply</span><strong>{formatDeadlineDate(job.lastDate)}</strong></div>
             )}
           </div>
@@ -331,3 +404,5 @@ export function JobDetailModal({
     </div>
   )
 }
+
+export default JobDetailModal

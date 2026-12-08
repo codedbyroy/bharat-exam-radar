@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { fuzzySearchMatch, istToday, deadline, applicationDeadlineCutoff, isExpired, hasConfiguredPreferences, matchesCenter, readFilters, matchesProfile, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView } from './App'
+import { parseHTML } from 'linkedom'
+import { fuzzySearchMatch, jobMatchesCategory, istToday, deadline, applicationDeadlineCutoff, isExpired, hasConfiguredPreferences, matchesCenter, readFilters, matchesProfile, evaluateProfileMatch, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView, selectRoadmapNoticeFilters } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
+import { rankCommandNotices } from './components/CommandPalette'
 import { defaultFilters, emptyProfile, type Job } from './types'
 
 it('matches typos and prefixes across searchable job fields', () => {
@@ -242,5 +244,78 @@ it('treats same-day timed IST deadlines as expired once the cutoff passes and de
  expect(hasConfiguredPreferences(null)).toBe(false)
  expect(hasConfiguredPreferences(emptyProfile)).toBe(false)
  expect(hasConfiguredPreferences({ ...emptyProfile, age: 90 })).toBe(true)
+})
+
+it('prevents fuzzy edit matches on short tokens, matches multi-category notices, and ranks exact command matches first', () => {
+ const nda: Job = { id: 'nda', title: 'UPSC NDA Examination', organization: 'UPSC', category: 'Defence', categories: ['Defence', 'UPSC'] }
+ const cgl: Job = { id: 'cgl', title: 'SSC CGL Notification', organization: 'SSC', category: 'SSC' }
+ const rrb: Job = { id: 'rrb', title: 'RRB NTPC Recruitment', organization: 'RRB', category: 'Railways' }
+ expect(fuzzySearchMatch(cgl, 'cds')).toBe(false)
+ expect(fuzzySearchMatch(cgl, 'hsc')).toBe(false)
+ expect(fuzzySearchMatch(cgl, 'ssc')).toBe(true)
+ expect(jobMatchesCategory(nda, 'UPSC')).toBe(true)
+ expect(jobMatchesCategory(nda, 'Defence')).toBe(true)
+ expect(jobMatchesCategory(nda, 'SSC')).toBe(false)
+ expect(rankCommandNotices([rrb, cgl, nda], 'ssc').map(j => j.id)).toEqual(['cgl'])
+ expect(rankCommandNotices([rrb, { ...cgl, id: 'cgl-2', title: 'Combined Graduate Exam', organization: 'SSC' }, cgl], 'ssc')[0].id).toBe('cgl')
+})
+
+it('distinguishes confirmed_open from openings and prevents cross-commission roadmap homonym mismatches', () => {
+ const openJob: Job = { id: '1', title: 'UPSC Civil Services', organization: 'UPSC', category: 'UPSC', status: 'active' }
+ const upcomingJob: Job = { id: '2', title: 'Future Form', organization: 'SSC', category: 'SSC', status: 'upcoming' }
+ const unverifiedJob: Job = { id: '3', title: 'Unverified Notice', organization: 'SSC', category: 'SSC', status: 'unverified' }
+ expect(statusMatches(openJob, 'confirmed_open')).toBe(true)
+ expect(statusMatches(upcomingJob, 'confirmed_open')).toBe(false)
+ expect(statusMatches(unverifiedJob, 'confirmed_open')).toBe(false)
+
+ const bpsc: Job = { id: 'bpsc', title: 'BPSC Civil Services Examination', organization: 'BPSC', category: 'State PSC' }
+ expect(selectRoadmapNoticeFilters([bpsc], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toEqual({ search: 'UPSC Civil Services' })
+ const nda: Job = { id: 'nda', title: 'NDA Examination', organization: 'UPSC', category: 'Defence', categories: ['Defence', 'UPSC'] }
+ expect(selectRoadmapNoticeFilters([nda], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toEqual({ category: 'UPSC', categories: ['UPSC'] })
+})
+
+it('normalizes comparable profile match percentages and flags insufficient data honestly', () => {
+ const notice: Job = { id: '1', title: 'SSC CGL', organization: 'SSC', category: 'SSC', state: 'All India', level: 'National' }
+ const evalWithMissing = evaluateProfileMatch(notice, { ...emptyProfile, targetExams: ['SSC'], age: 24 })
+ expect(evalWithMissing.score).toBe(100)
+ expect(evalWithMissing.insufficient).toBe(false)
+ expect(evalWithMissing.note).toContain('omits age')
+
+ const centersOnlyEval = evaluateProfileMatch(notice, { ...emptyProfile, preferredCenters: ['Patna'] })
+ expect(centersOnlyEval.score).toBeNull()
+ expect(centersOnlyEval.insufficient).toBe(true)
+ expect(centersOnlyEval.note).toContain('centres')
+})
+
+it('keeps invalid age drafts out of committed filter state and signals drawer validation', async () => {
+ const { window, document } = parseHTML('<html><body><main></main></body></html>')
+ Object.defineProperty(document, 'oninput', { value: null, configurable: true })
+ vi.stubGlobal('window', window)
+ vi.stubGlobal('document', document)
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+ vi.resetModules()
+ const { createElement: h, act: domAct } = await import('react')
+ const { createRoot: createDomRoot } = await import('react-dom/client')
+ const { FilterSidebar: Sidebar } = await import('./components/FilterSidebar')
+ const container = document.querySelector('main')!
+ const root = createDomRoot(container)
+ const setFilters = vi.fn()
+ const onAgeInvalidChange = vi.fn()
+ try {
+  domAct(() => root.render(h(Sidebar, { filters: defaultFilters, setFilters, clear: () => {}, hasCenters: false, hasDeadlines: false, onAgeInvalidChange })))
+  const ageInput = container.querySelector('input[type="number"]') as HTMLInputElement
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!
+  domAct(() => {
+   setter.call(ageInput, '12')
+   ageInput.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+  expect(setFilters).not.toHaveBeenCalled()
+  expect(ageInput.getAttribute('aria-invalid')).toBe('true')
+  expect(container.textContent).toContain('Enter a whole age between 16 and 100.')
+  expect(onAgeInvalidChange).toHaveBeenLastCalledWith(true)
+ } finally {
+  domAct(() => root.unmount())
+  vi.unstubAllGlobals()
+ }
 })
 

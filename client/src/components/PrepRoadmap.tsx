@@ -1,17 +1,46 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { roadmaps, safeResourceUrl, type ExamRoadmap } from '../data/roadmaps';
+import {
+  migrateLegacyStudyProgress,
+  roadmaps,
+  safeResourceUrl,
+  STUDY_PROGRESS_KEY,
+  type ExamRoadmap,
+} from '../data/roadmaps';
 
 export const PREP_STORAGE_KEY = 'bharat-exam-radar:prep-roadmap:v1';
 
-function loadChecklist(fallback: string[] = []): string[] {
+function readStorageState(fallback: string[] = [], extraRoadmaps: readonly ExamRoadmap[] = []): {
+  items: string[];
+  persistenceError: boolean;
+} {
+  let base: string[] = [];
+  let readFailed = false;
   try {
-    const saved: unknown = JSON.parse(window.localStorage.getItem(PREP_STORAGE_KEY) ?? '[]');
-    if (Array.isArray(saved) && saved.every(item => typeof item === 'string')) return saved;
+    const raw = window.localStorage.getItem(PREP_STORAGE_KEY);
+    if (raw) {
+      const saved: unknown = JSON.parse(raw);
+      if (Array.isArray(saved) && saved.every(item => typeof item === 'string')) {
+        base = saved;
+      }
+    }
   } catch {
-    // Storage can be unavailable or contain invalid JSON.
-    return fallback;
+    readFailed = true;
+    base = fallback;
   }
-  return [];
+
+  try {
+    const migrated = migrateLegacyStudyProgress(base, window.localStorage, extraRoadmaps, PREP_STORAGE_KEY);
+    return {
+      items: migrated.checklist,
+      persistenceError: readFailed || migrated.persistenceFailed,
+    };
+  } catch {
+    return { items: base, persistenceError: true };
+  }
+}
+
+function loadChecklist(fallback: string[] = [], extraRoadmaps: readonly ExamRoadmap[] = []): string[] {
+  return readStorageState(fallback, extraRoadmaps).items;
 }
 
 const tapTarget: CSSProperties = {
@@ -35,30 +64,44 @@ function ResourceLinks({ links }: { links: { label: string; url: string }[] }) {
  */
 export default function PrepRoadmap({ exams = roadmaps }: { exams?: readonly ExamRoadmap[] } = {}) {
   const [selected, setSelected] = useState(0);
-  const [checked, setChecked] = useState(loadChecklist);
+  const [initialState] = useState(() => readStorageState([], exams));
+  const [checked, setChecked] = useState<string[]>(initialState.items);
+  const [saveError, setSaveError] = useState(initialState.persistenceError);
 
   useEffect(() => {
     function syncChecklist(event: StorageEvent) {
-      if (event.key === PREP_STORAGE_KEY || event.key === null) {
-        setChecked(loadChecklist());
+      if (event.key === PREP_STORAGE_KEY || event.key === STUDY_PROGRESS_KEY || event.key === null) {
+        const next = readStorageState([], exams);
+        setChecked(next.items);
+        setSaveError(next.persistenceError);
       }
     }
 
     window.addEventListener('storage', syncChecklist);
     return () => window.removeEventListener('storage', syncChecklist);
-  }, []);
+  }, [exams]);
 
   function toggleItem(id: string, complete: boolean) {
     const updateItem = (items: string[]) =>
       complete ? [...new Set([...items, id])] : items.filter(item => item !== id);
 
-    const next = updateItem(loadChecklist(checked));
+    const next = updateItem(loadChecklist(checked, exams));
     try {
       window.localStorage.setItem(PREP_STORAGE_KEY, JSON.stringify(next));
       setChecked(next);
+      setSaveError(false);
     } catch {
-      // Keep the in-memory checklist usable when writes are unavailable.
       setChecked(updateItem);
+      setSaveError(true);
+    }
+  }
+
+  function retrySave() {
+    try {
+      window.localStorage.setItem(PREP_STORAGE_KEY, JSON.stringify(checked));
+      setSaveError(false);
+    } catch {
+      setSaveError(true);
     }
   }
 
@@ -87,6 +130,12 @@ export default function PrepRoadmap({ exams = roadmaps }: { exams?: readonly Exa
           {exams.map((entry, index) => <option key={entry.name} value={index}>{entry.name}</option>)}
         </select>
       </label>
+      {saveError && (
+        <div role="alert">
+          Could not save checklist progress to browser storage. Changes apply to this session only.{' '}
+          <button type="button" onClick={retrySave}>Retry save</button>
+        </div>
+      )}
       <p role="status">{completed} of {items.length} syllabus items complete</p>
       <progress aria-label="Syllabus progress" value={completed} max={items.length || 1} style={{ width: '100%' }} />
       {stages.map(stage => (

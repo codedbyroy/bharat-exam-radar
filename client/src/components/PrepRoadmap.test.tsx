@@ -2,7 +2,7 @@ import { parseHTML } from 'linkedom';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildRoadmapForJob, roadmaps } from '../data/roadmaps';
+import { buildRoadmapForJob, examCatalog, genericOutlineCategories, migrateLegacyStudyProgress, roadmaps, STUDY_PROGRESS_KEY } from '../data/roadmaps';
 import PrepRoadmap, { PREP_STORAGE_KEY } from './PrepRoadmap';
 import RoadmapHub from './RoadmapHub';
 
@@ -128,7 +128,7 @@ describe('PrepRoadmap', () => {
     }
   });
 
-  it('matches UPSC Civil Services to UPSC CSE, excludes unrelated exams, and handles short timelines', () => {
+  it('matches UPSC Civil Services to UPSC CSE and SSC CHSL to SSC CHSL while excluding unrelated exams and handling short timelines', () => {
     const upscCivil = { id: 'seed-1', title: 'UPSC Civil Services', organization: 'UPSC', category: 'UPSC', examDate: '2026-12-10' };
     const nda = { id: 'seed-8', title: 'NDA Examination', organization: 'UPSC', category: 'Defence' };
     const chsl = { id: 'seed-3', title: 'SSC CHSL', organization: 'SSC', category: 'SSC' };
@@ -136,7 +136,10 @@ describe('PrepRoadmap', () => {
     expect(buildRoadmapForJob(upscCivil).name).toBe('UPSC CSE');
     expect(buildRoadmapForJob(upscCivil).isFallback).toBeUndefined();
     expect(buildRoadmapForJob(nda).isFallback).toBe(true);
-    expect(buildRoadmapForJob(chsl).isFallback).toBe(true);
+    expect(buildRoadmapForJob(chsl).name).toBe('SSC CHSL');
+    expect(buildRoadmapForJob(chsl).isFallback).toBeUndefined();
+    expect(examCatalog).toHaveLength(13);
+    expect(genericOutlineCategories.length).toBeGreaterThanOrEqual(7);
 
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-12-08T10:00:00+05:30'));
@@ -158,5 +161,35 @@ describe('PrepRoadmap', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('migrates legacy study progress without dropping unmappable entries and surfaces storage write errors', () => {
+    const legacyId = JSON.stringify(['SSC CGL', 'Tier I', 'Quantitative Aptitude', 'Arithmetic', 'Percentages, ratio and proportion']);
+    const unmappableId = JSON.stringify(['Custom Legacy Exam', 'Stage 1', 'Subject', 'Topic', 'Legacy Item']);
+    storage.set(STUDY_PROGRESS_KEY, JSON.stringify({
+      'ssc-cgl': { [legacyId]: true },
+      'custom-legacy': { [unmappableId]: true },
+    }));
+    const memoryStorage = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    };
+    const migrated = migrateLegacyStudyProgress([], memoryStorage, [], PREP_STORAGE_KEY);
+    expect(migrated.migratedCount).toBe(1);
+    expect(migrated.checklist).toHaveLength(1);
+    expect(JSON.parse(storage.get(STUDY_PROGRESS_KEY)!)).toEqual({ 'custom-legacy': { [unmappableId]: true } });
+
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: () => { throw new Error('QuotaExceededError'); },
+      removeItem: (key: string) => { storage.delete(key); },
+    });
+    act(() => root.render(<RoadmapHub onViewNotices={() => {}} />));
+    const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    checkbox.checked = true;
+    act(() => checkbox.dispatchEvent(new window.Event('click', { bubbles: true })));
+    expect(container.textContent).toContain('Retry save');
+    expect(container.textContent).toContain('Export progress');
   });
 });

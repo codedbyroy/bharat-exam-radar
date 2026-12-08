@@ -318,4 +318,21 @@ it('classifies homepages, IndGovtJobs links, and inline modal bookmark errors ac
   expect(aggregatorLink).not.toContain('Apply on www.indgovtjobs.in')
   expect(aggregatorLink).toContain('Could not update bookmark. Please try again.')
   expect(aggregatorLink).toContain('Retry')
+
+  const liveBareHomepage = renderToStaticMarkup(createElement(JobDetailModal, {
+    job: { ...job, applyUrl: 'https://ssc.gov.in/', notificationUrl: '', sourceUrl: 'https://ssc.gov.in/' },
+    close: () => {},
+    bookmarked: false,
+    onBookmark: () => {},
+  }))
+  expect(liveBareHomepage).toContain('Official site on ssc.gov.in')
+  expect(liveBareHomepage).not.toContain('Apply on ssc.gov.in')
+})
+
+it('tracks timed startDate openings transitions on job cards', () => {
+  const timedStart: Job = { ...job, status: 'upcoming', startDate: '2026-12-08T10:00:00+05:30', lastDate: '2026-12-12T18:00:00+05:30' }
+  const beforeOpen = Date.parse('2026-12-08T09:30:00+05:30')
+  const afterOpen = Date.parse('2026-12-08T10:05:00+05:30')
+  expect(renderToStaticMarkup(createElement(JobCard, { job: timedStart, now: beforeOpen, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))).toContain('Application opens')
+  expect(renderToStaticMarkup(createElement(JobCard, { job: timedStart, now: afterOpen, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))).toContain('Closes in 4 days')
 })

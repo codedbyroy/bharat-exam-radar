@@ -102,3 +102,23 @@ it('retains syllabus notices with past deadlines when hiding expired jobs', () =
   const syllabus = {...base, status: 'syllabus' as const, lastDate: '2000-01-01'};
   expect(filterJobs([syllabus], {hideExpired: true})).toEqual([syllabus]);
 });
+
+it('matches and facets multi-category notices and supports confirmed_open + timed deadlines', () => {
+  const multi: JobPosting = { ...base, id: 'multi', title: 'UPSC NDA Examination 2026', organization: 'UPSC', category: 'Defence', categories: ['Defence', 'UPSC'], lastDate: '2026-12-06T18:00:00+05:30' };
+  const upcoming: JobPosting = { ...base, id: 'upcoming', status: 'upcoming', lastDate: '2026-12-20' };
+  const unverified: JobPosting = { ...base, id: 'unverified', status: 'unverified', lastDate: '2026-12-20' };
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date('2026-12-06T17:59:00+05:30'));
+    expect(filterJobs([multi], { category: 'UPSC', hideExpired: true }).map(j => j.id)).toEqual(['multi']);
+    expect(filterJobs([multi], { category: 'Defence', hideExpired: true }).map(j => j.id)).toEqual(['multi']);
+    expect(filterJobs([multi], { categories: ['UPSC'], hideExpired: true }).map(j => j.id)).toEqual(['multi']);
+    expect(getFacets([multi]).category).toEqual({ Defence: 1, UPSC: 1 });
+    expect(filterJobs([multi, upcoming, unverified], { status: 'confirmed_open' }).map(j => j.id)).toEqual(['multi']);
+
+    vi.setSystemTime(new Date('2026-12-06T18:01:00+05:30'));
+    expect(filterJobs([multi], { hideExpired: true })).toHaveLength(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});

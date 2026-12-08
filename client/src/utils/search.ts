@@ -1,0 +1,31 @@
+import type { Job } from '../types'
+
+export function jobMatchesCategory(job: Pick<Job, 'category' | 'categories'>, target: string): boolean {
+  if (!target) return true
+  const cats = job.categories?.length ? job.categories : (job.category ? [job.category] : [])
+  return cats.some(c => c.toLowerCase() === target.toLowerCase())
+}
+
+export function fuzzySearchMatch(job: Job, search: string): boolean {
+  const term = search.trim().toLowerCase()
+  if (!term) return true
+  const fields = [job.title, job.organization, job.category, ...(job.categories ?? []), job.state]
+    .filter((value): value is string => !!value)
+    .map(value => value.toLowerCase())
+  if (fields.some(value => value.includes(term))) return true
+  const words = fields.flatMap(value => value.split(/[^\p{L}\p{N}]+/u)).filter(Boolean)
+  return term.split(/\s+/).every(query => words.some(word => {
+    if (word.startsWith(query)) return true
+    const limit = query.length >= 8 ? 2 : query.length >= 5 ? 1 : 0
+    if (!limit) return false
+    let previous = Array.from({ length: word.length + 1 }, (_, index) => index)
+    for (let i = 1; i <= query.length; i++) {
+      const current = [i]
+      for (let j = 1; j <= word.length; j++) {
+        current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + Number(query[i - 1] !== word[j - 1]))
+      }
+      previous = current
+    }
+    return previous.slice(Math.max(1, query.length - limit), query.length + limit + 1).some(distance => distance <= limit)
+  }))
+}
