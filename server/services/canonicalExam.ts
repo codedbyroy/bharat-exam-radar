@@ -12,7 +12,7 @@ function normalize(part: string): string {
   return part.toLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
-export function buildCanonicalExamKey({ organization, title }: Pick<JobPosting, 'organization' | 'advtNo' | 'title'>): string {
+export function buildCanonicalExamKey({ organization, title, advtNo }: Pick<JobPosting, 'organization' | 'advtNo' | 'title'>): string {
   const normalizedTitle = title.toLowerCase().normalize('NFKC');
   const year = normalizedTitle.match(/(?<!\d)20\d{2}(?!\d)/)?.[0] ?? 'unknown';
   const withoutVacancyCount = normalizedTitle.replace(/(?<![\p{L}\p{N}])\d[\d,]*\s*vacanc(?:y|ies)(?![\p{L}\p{N}])/gu, ' ');
@@ -21,7 +21,13 @@ export function buildCanonicalExamKey({ organization, title }: Pick<JobPosting, 
     .replace(/(?<!\S)(?:admit ?cards?|hall ?tickets?|call letters?|interview letters?|results?|score ?cards?|answer ?keys?|syllabus|cut ?off|merit list|pet|pst|out|extended|revised|recruitment|notifications?|online form)(?!\S)/g, ' ')
     .replace(/(?<!\S)(?:prelims|mains|(?:tier|phase|stage) (?:i|ii|1|2|v)|provisional|final)(?!\S)/g, ' ')
     .replace(/\s+/g, ' ').trim();
-  return [normalize(organization), year, strippedTitle].join('\0');
+  const employer = normalize(organization);
+  const identity = strippedTitle
+    .replace(/(?<!\S)(?:\d+|vacanc(?:y|ies)|jobs?|examinations?|exams?|posts?|apply online)(?!\S)/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+  const advertisement = advtNo ? normalize(advtNo) : '';
+  const disambiguator = advertisement && (!identity || identity === employer) ? ['advt ' + advertisement] : [];
+  return [employer, year, strippedTitle, ...disambiguator].join('\0');
 }
 
 export function refreshCanonicalExam(job: JobPosting): void {

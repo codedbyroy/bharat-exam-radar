@@ -17,6 +17,19 @@ const portals = [
   {id:'upsc',name:'UPSC Latest',url:'https://www.freejobalert.com/exams/upsc-jobs/'},
   {id:'indgovtjobs',name:'IndGovtJobs',url:'https://www.indgovtjobs.in/'},
 ];
+const approvedPortalHosts = new Set([
+  ...portals.map(portal => new URL(portal.url).hostname),
+  'freejobalert.com',
+  'indgovtjobs.in',
+]);
+
+function portalRedirect(location: string, base: string | URL): URL | undefined {
+  try {
+    const url = new URL(location, base);
+    if (/^https?:$/.test(url.protocol) && !url.username && !url.password && approvedPortalHosts.has(url.hostname)) return url;
+  } catch { return undefined; }
+}
+
 const disabledPortalHost = /(?:^|\.)(?:sarkariresult|rojgarresult)\.com\.?$/i;
 
 let trendingItems: TrendingItem[] = [];
@@ -136,10 +149,14 @@ function daysLeft(date: string): number | undefined {
 export function updateStatus(job: JobPosting): void {
   if (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key' || job.status === 'syllabus') return;
   if (/\bsyllabus\b/i.test(job.title)) { job.status = 'syllabus'; return; }
-  const days = daysLeft(job.lastDate);
-  if (days !== undefined && days < 0) { job.status = 'unverified'; return; }
+  const date = job.lastDate?.slice(0, 10) ?? '';
+  const timestamp = Date.parse(date + 'T00:00:00Z');
+  const validDeadline = Number.isFinite(timestamp) && Number.isFinite(Date.parse(job.lastDate))
+    && new Date(timestamp).toISOString().slice(0, 10) === date;
+  const days = validDeadline ? daysLeft(date) : undefined;
+  if (days !== undefined && days < 0) { job.status = 'expired'; return; }
   if (job.startDate && job.startDate.slice(0, 10) > new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())) { job.status = 'upcoming'; return; }
-  if (days !== undefined) job.status = days < 0 ? 'unverified' : days <= 7 ? 'closing_soon' : 'active';
+  if (days !== undefined) job.status = days <= 7 ? 'closing_soon' : 'active';
   else if (job.status === 'upcoming') job.status = 'active';
 }
 
@@ -572,8 +589,8 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       for (let redirects = 0; [301, 302, 303, 307, 308].includes(response.status); redirects++) {
         const location = response.headers.get('location');
         if (!location || redirects >= 20) break;
-        const target = new URL(location, portalUrl);
-        if (!/^https?:$/.test(target.protocol) || disabledPortalHost.test(target.hostname)) break;
+        const target = portalRedirect(location, portalUrl);
+        if (!target) throw new Error('Invalid or unapproved portal redirect');
         portalUrl = target.href;
         response = await fetch(portalUrl, request);
       }
@@ -752,8 +769,8 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       if (response.status < 300 || response.status >= 400) break;
       const location = response.headers.get('location');
       if (!location || redirects >= 3) return job;
-      const target = new URL(location, url);
-      if (!/^https?:$/.test(target.protocol) || !isAggregatorHost(target.hostname) || disabledPortalHost.test(target.hostname)) return job;
+      const target = portalRedirect(location, url);
+      if (!target) return job;
       url = target;
     }
     if (!response.ok) return job;
