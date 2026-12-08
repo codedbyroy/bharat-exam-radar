@@ -6,6 +6,7 @@ import {
   saveProgress, STUDY_PROGRESS_KEY, stepperFor, type ProgressMap,
 } from '../data/roadmaps';
 import type { Job } from '../types';
+import { CalendarReminder } from './JobCard';
 import './roadmap.css';
 
 export interface RoadmapHubProps {
@@ -149,6 +150,7 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
           <h2>Exam preparation plan</h2>
           <p>Choose an exam, plan your study weeks, and track your preparation.</p>
         </div>
+        {selectedJob && <CalendarReminder job={selectedJob} now={now} className="roadmap-notices" />}
         <button type="button" className="roadmap-notices" onClick={() => onViewNotices(plan.examName)}>
           View live notices
         </button>

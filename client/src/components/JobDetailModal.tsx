@@ -39,6 +39,7 @@ export function JobDetailModal({ job: initialJob, close, bookmarked, onBookmark,
  const total = phases.reduce((sum, phase) => sum + phase.total, 0)
  const pct = total ? Math.round(100 * done / total) : 0
 
+ const roadmapLabel = job.status?.trim().toLowerCase() === 'syllabus' ? 'Syllabus & Roadmap' : 'Exam Pattern & Roadmap'
  const topics = plan.phases.reduce((sum, phase) => sum + phase.topicIds.length, 0)
  const daysLeft = plan.daysLeftRaw ?? 0
  const weeksLeft = Math.ceil(daysLeft / 7)
@@ -53,7 +54,7 @@ export function JobDetailModal({ job: initialJob, close, bookmarked, onBookmark,
 {job.title && <div className="prep-cta">
  <p className="prep-cta__timing">Prep plan · {prepTiming}</p>
  <p className="prep-cta__meta">{plan.phases.length} phases · {topics} topics · {pct}% ready</p>
- <button type="button" className="primary-button prep-cta__button" onClick={() => onOpenRoadmap?.(job)}>Start prep plan</button>
+ <button type="button" className="primary-button prep-cta__button" disabled={!onOpenRoadmap} onClick={() => onOpenRoadmap?.(job)}>{onOpenRoadmap ? roadmapLabel : 'Start prep plan'}</button>
 </div>}
 <div className="detail-tabs detail-modal__tabs" role="tablist" aria-label="Notice details">{['Overview & Dates', 'Vacancy & Fees', 'Selection & Links'].map((label, index)=><button key={label} role="tab" aria-selected={tab===index} aria-controls={`detail-panel-${index}`} id={`detail-tab-${index}`} onClick={()=>setTab(index)}>{tab===index && <motion.span className="detail-tab-indicator" layoutId="detail-tab" transition={reduced ? {duration:0} : {type:'spring',stiffness:320,damping:28}}/>}<span>{label}</span></button>)}</div>
 <div role="tabpanel" id="detail-panel-0" aria-labelledby="detail-tab-0" hidden={tab!==0}>
@@ -66,7 +67,7 @@ export function JobDetailModal({ job: initialJob, close, bookmarked, onBookmark,
 <div className="detail-block"><h3>Important dates</h3>{job.publishedAt && <div className="detail-row"><span>Posted Date</span><strong>{formatDate(job.publishedAt)}</strong></div>}{job.examDate && <div className="detail-row"><span>Exam Date</span><strong>{formatDate(job.examDate)}</strong></div>}{job.importantDates?.filter((x,i,rows)=>x.date && !(job.examDate && /exam date/i.test(x.label) && formatDate(x.date)===formatDate(job.examDate)) && rows.findIndex(y=>y.label?.trim().toLowerCase()===x.label?.trim().toLowerCase() && y.date?.trim()===x.date.trim())===i).map((x,i)=><div className="detail-row" key={i}><span>{x.label}</span><strong>{formatDate(x.date)}</strong></div>)}{job.lastDate && !job.importantDates?.some(x=>x.date && /last date/i.test(x.label) && formatDate(x.date)===formatDate(job.lastDate!)) && <div className="detail-row"><span>Last date to apply</span><strong>{formatDate(job.lastDate)}</strong></div>}</div></div>
 <div role="tabpanel" id="detail-panel-1" aria-labelledby="detail-tab-1" hidden={tab!==1}><div className="detail-block"><h3>Vacancy & fee breakdown</h3>{[...(job.vacancyBreakdown || []),...(job.fees || [])].length ? [...(job.vacancyBreakdown || []),...(job.fees || [])].map((x,i)=><div className="detail-row" key={i}><span>{x.label}</span><strong>{x.value}</strong></div>) : <p>{job.vacancies != null && job.vacancies > 0 ? `${job.vacancies.toLocaleString('en-IN')} total vacancies. ` : ''}Refer to the official notification for details.</p>}</div></div>
 <div role="tabpanel" id="detail-panel-2" aria-labelledby="detail-tab-2" hidden={tab!==2}><div className="detail-block"><h3>Selection process</h3>{job.selectionProcess?.length ? <ol>{job.selectionProcess.map(x=><li key={x}>{x}</li>)}</ol> : <p>Refer to the official notification.</p>}</div>{job.examCenters?.length ? <div className="detail-block"><h3>Exam centres</h3><p>{job.examCenters.join(', ')}</p></div> : null}{job.sourcePortal && <p className="muted">Source: {job.sourcePortal}</p>}</div>
-<div className="modal-actions detail-modal__actions"><button className="secondary-button" onClick={()=>onOpenRoadmap?.(job)}>Syllabus, PYQs &amp; Roadmap</button><button className="secondary-button" disabled={!previous} onClick={previous}>Previous</button><button className="secondary-button" disabled={!next} onClick={next}>Next</button>{([['Apply',job.applyUrl],['View notice',job.sourceUrl],['Notification PDF',job.notificationUrl],['Official site',job.officialSiteUrl]] as const).flatMap(([kind, value]) => {
+<div className="modal-actions detail-modal__actions">{!onOpenRoadmap && <button type="button" className="secondary-button" hidden disabled>Syllabus, PYQs &amp; Roadmap</button>}<button className="secondary-button" disabled={!previous} onClick={previous}>Previous</button><button className="secondary-button" disabled={!next} onClick={next}>Next</button>{([['Apply',job.applyUrl],['View notice',job.sourceUrl],['Notification PDF',job.notificationUrl],['Official site',job.officialSiteUrl]] as const).flatMap(([kind, value]) => {
  const url = isSafeHttpUrl(value)
  return url ? [{ kind, href: url.href, label: labelForHost(url.hostname, kind) }] : []
 }).filter(({ href }, index, links) => links.findIndex(link => link.href === href) === index)
