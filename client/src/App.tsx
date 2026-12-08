@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Menu, Radar, SlidersHorizontal, UserRound, X } from 'lucide-react'
 import { api, pickFresherJob } from './api'
 import { categories, defaultFilters, emptyProfile, type Filters, type Job, type Meta, type Profile, type TrendingItem } from './types'
-import { CountUp } from './components/reactbits/CountUp'
 import RoadmapHub from './components/RoadmapHub'
 import { FilterSidebar, getActiveFilters, type NoticeFilters } from './components/FilterSidebar'
 import { JobCard, validCalendarDay } from './components/JobCard'
@@ -13,7 +12,6 @@ import { ProfileModal } from './components/ProfileModal'
 import { SyncStatusBar } from './components/SyncStatusBar'
 import { TrendingTicker } from './components/TrendingTicker'
 import { GridBackground } from './components/reactbits/GridBackground'
-const primaryCategories = ['UPSC', 'SSC', 'Banking', 'Railways', 'Defence', 'State PSC', 'Police', 'Teaching']
 const dayMs = 86_400_000
 const istOffset = 330 * 60_000
 
@@ -187,10 +185,10 @@ function matchEvidence(job: Job, profile: Profile | null) {
  compare(10, !!qualification && !!job.qualification?.some(value => value.trim()), !!job.qualification?.includes(qualification))
  return { score: comparable ? Math.round(matched / comparable * 100) : null, comparable }
 }
-export function rankForYou(jobs: Job[], profile: Profile | null): Job[] {
+export function rankForYou(jobs: Job[], profile: Profile | null, requireMatch = false): Job[] {
  const strict = jobs.filter(job => matchesProfile(job, profile))
  const normalized = normalizeProfile(profile)
- return (strict.length ? strict : jobs)
+ return (strict.length || requireMatch ? strict : jobs)
   .map(job => ({ job, ...matchEvidence(job, normalized) }))
   .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.comparable - a.comparable)
   .map(({ job }) => job)
@@ -199,7 +197,6 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  const profileMutationGeneration=useRef(0); const pendingBookmarks=useRef(new Set<string>()); const bookmarkMutations=useRef<BookmarkMutation[]>([]); const bookmarkSequence=useRef(0); const syncGeneration=useRef(0); const syncCommitted=useRef(0); const bookmarksSyncCommitted=useRef(0); const [generation,setGeneration]=useState(0);
  const [todayKey,setTodayKey]=useState(()=>istToday());
  const configuredProfile = hasConfiguredPreferences(profile) ? profile : null
- const [ageError, setAgeError] = useState('')
  const [syncStatus, setSyncStatus] = useState('')
  const [scrollRequest, setScrollRequest] = useState<{ id: 'opportunities' | 'roadmap-view' } | null>(null)
  const scheduleScroll = (id: 'opportunities' | 'roadmap-view' = 'opportunities') => setScrollRequest({ id })
@@ -211,24 +208,18 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  const storageGeneration=useRef(0);
  const drawerRef = useRef<HTMLDialogElement>(null)
  const filterTriggerRef = useRef<HTMLButtonElement>(null)
+ const drawerCloseRef = useRef<HTMLButtonElement>(null)
+ const drawerDoneRef = useRef<HTMLButtonElement>(null)
+ const backdropPress = useRef(false)
  useEffect(() => {
   if (!drawer || !drawerRef.current) return
   const dialog = drawerRef.current
   const trigger = filterTriggerRef.current
-  const mobile = window.matchMedia('(max-width: 767px)')
-  const closeOnDesktop = () => {
-   if (!mobile.matches) setDrawer(false)
-  }
-  if (!mobile.matches) {
-   closeOnDesktop()
-   return
-  }
   const previousOverflow = document.body.style.overflow
-  document.body.style.overflow = 'hidden'
   dialog.showModal()
-  mobile.addEventListener('change', closeOnDesktop)
+  document.body.style.overflow = 'hidden'
+  drawerCloseRef.current?.focus()
   return () => {
-   mobile.removeEventListener('change', closeOnDesktop)
    dialog.close()
    document.body.style.overflow = previousOverflow
    trigger?.focus({ preventScroll: true })
@@ -253,9 +244,9 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  const filtered=useMemo(()=>{const term=filters.search.trim().toLowerCase(); const now=Date.now(); const candidates=jobsForView(jobs,savedJobs,view==='saved'||filters.bookmarked).filter(j=>{return showUnexpired(j,filters,now) && fuzzySearchMatch(j,term) && (filters.level==='All'||j.level===filters.level) && (!filters.state||j.state===filters.state||(filters.includeNational&&j.level==='National')) && (!selectedCategory||selectedCategory===j.category) && (view!=='saved'||bookmarks.some(id=>String(id)===String(j.id))) && (!filters.centers.length||filters.centers.some(center=>j.examCenters?.some(value=>matchesCenter(center,value)))) && explicitEligibilityMatches(j,filters.qualification,normalizeAgeParam(filters.age) ? Number(filters.age) : '') && statusMatches(j,filters.status,now) && (!filters.bookmarked||bookmarks.some(id=>String(id)===String(j.id))) });
   const { urgency } = filters;
   const matching = urgency ? candidates.filter(job => isConfirmedUrgency(job, urgency, now)) : candidates;
-  const filtered = view === 'forYou' ? rankForYou(matching, profile) : matching.sort((a,b)=>!filters.status && filters.sort==='Latest' ? (Number(['result','admit_card','answer_key','syllabus'].includes(normalizeStatus(a.status || ''))) - Number(['result','admit_card','answer_key','syllabus'].includes(normalizeStatus(b.status || '')))) || ((b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0)) : filters.sort==='Closing Soonest'?(urgencyDeadline(a.lastDate)-urgencyDeadline(b.lastDate)):filters.sort==='Most Vacancies'?(b.vacancies||0)-(a.vacancies||0):(b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0));
+  const filtered = view === 'forYou' ? rankForYou(matching, configuredProfile, !!configuredProfile) : matching.sort((a,b)=>!filters.status && filters.sort==='Latest' ? (Number(['result','admit_card','answer_key','syllabus'].includes(normalizeStatus(a.status || ''))) - Number(['result','admit_card','answer_key','syllabus'].includes(normalizeStatus(b.status || '')))) || ((b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0)) : filters.sort==='Closing Soonest'?(urgencyDeadline(a.lastDate)-urgencyDeadline(b.lastDate)):filters.sort==='Most Vacancies'?(b.vacancies||0)-(a.vacancies||0):(b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0));
   return filtered;
- },[jobs,savedJobs,filters,bookmarks,view,profile,today,selectedCategory]);
+ },[jobs,savedJobs,filters,bookmarks,view,configuredProfile,today,selectedCategory]);
  useEffect(()=>setVisibleCount(24),[filters,view,quickState,profile]);
  useEffect(()=>{if(view!=='roadmaps' && !drawerRef.current?.open && !loading && (!error || view==='saved') && filtered.length===0) document.getElementById('opportunities')?.scrollIntoView({behavior:reduced?'auto':'smooth',block:'start'})},[filters,view,loading,error,filtered.length,reduced]);
  const stateBaseline = profile?.homeState || quickState || 'Bihar'
@@ -279,121 +270,89 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
   remove: () => setFilters(current => ({ ...current, urgency: undefined })),
  })
  const resultsLoading = loading && !(view === 'saved' && savedJobsLoaded)
- const selectCategory = (category: string) => setFilters(current => ({
-  ...current, categories: category ? [category] : [],
- }))
- const categoryButton = (category: string) => (
-  <button key={category} type="button" aria-pressed={selectedCategory === category}
-   onClick={event => {
-    selectCategory(category)
-    event.currentTarget.closest('details')?.removeAttribute('open')
-   }}>{category || 'All'}</button>
- )
- const scopes = [['all', 'All Notices'], ['state', 'My State'], ['forYou', 'For You'], ['saved', 'Saved']] as const
- const statuses = [['', 'All'], ['today', 'Expiring Today'], ['week', 'This Week'], ['admit_card', 'Admit Card'], ['result', 'Result']] as const
-
+ const scopes = [['all', 'All Notices'], ['state', 'My State'], ['saved', 'Saved']] as const
  const status = normalizeStatus(filters.status)
- const otherStatus = status && status !== 'admit_card' && status !== 'result'
+ const eligibilitySelected = view === 'forYou'
+ const quickFilters = [['', 'All'], ['week', 'Closing This Week'], ['eligible', 'Eligible for Me'], ['admit_card', 'Admit Card'], ['result', 'Result']] as const
+ const selectQuickFilter = (id: typeof quickFilters[number][0]) => {
+  if (id === 'eligible') {
+   setView('forYou')
+   if (!configuredProfile) setProfileOpen(true)
+  } else if (eligibilitySelected) {
+   setView('all')
+  }
+  setFilters(current => ({
+   ...current,
+   urgency: id === 'week' ? 'week' : undefined,
+   status: id === 'admit_card' || id === 'result' ? id : '',
+   hideExpired: id === 'eligible' && view === 'saved' ? defaultFilters.hideExpired : current.hideExpired,
+  }))
+ }
  const applyUrgency = (urgency: 'today' | 'week') => {
   setFilters(current => ({ ...current, urgency, status: '' }))
   scheduleScroll()
  }
  const savedCount = jobsForView(jobs, savedJobs, true).filter(job => bookmarks.some(id => String(id) === String(job.id))).length
- const countsAvailable = !loading && !error
- const reportedVacancies = jobs.flatMap(job => typeof job.vacancies === 'number' && Number.isFinite(job.vacancies) && job.vacancies >= 0 ? [job.vacancies] : [])
- const portals = meta.portals
- const stats = [
-  ['Open Notices', countsAvailable ? activeJobCount(jobs) : null],
-  ['Closing This Week', countsAvailable ? jobs.filter(job => isConfirmedUrgency(job, 'week')).length : null],
-  ['Reported Vacancies', countsAvailable && reportedVacancies.length ? reportedVacancies.reduce((sum, value) => sum + value, 0) : null],
-  ['Portals OK/Reported', portals ? `${portals.filter(portal => portal.status === 'ok').length}/${portals.length}` : null],
- ] as const
- const onOpenPalette=()=>setPaletteOpen(true);
  const switchView=(id:'all'|'state'|'forYou'|'saved'|'roadmaps')=>{ setView(id); setFilters(id==='state'?{...defaultFilters,state:stateBaseline}:{...defaultFilters,hideExpired:id!=='saved'}); scheduleScroll(id === 'roadmaps' ? 'roadmap-view' : 'opportunities') };
  const bookmark=async(job:Job)=>{const id=String(job.id); if(pendingBookmarks.current.has(id))return; pendingBookmarks.current.add(id); const saved=bookmarks.some(id=>String(id)===String(job.id)); try {if(saved)await api.removeBookmark(job.id); else await api.saveBookmark(job.id,job); const mutation={id:job.id,saved:!saved,sequence:++bookmarkSequence.current}; bookmarkMutations.current.push(mutation); setBookmarks(old=>reconcileBookmarks(old,[mutation],0));setSavedJobs(old=>saved?old.filter(item=>String(item.id)!==String(job.id)):uniqueJobs([job,...old]));setNotice('')}catch{setNotice('Could not update bookmark. Please try again.')}finally{pendingBookmarks.current.delete(id)}};
  const sync=async()=>{const storageStart=storageGeneration.current;const syncStartedAt=Date.now();const bookmarkStart=bookmarkSequence.current;const syncId=++syncGeneration.current;let committed=false;setGeneration(syncGeneration.current);setSyncing(true);setSyncStatus('');setNotice('');try{const result=await api.sync();if(syncId!==syncGeneration.current)return;const [jobsResult,metaResult,bookmarksResult]=await Promise.allSettled([api.jobs(),api.meta(),api.bookmarks()]);if(syncId!==syncGeneration.current)return;if(jobsResult.status==='rejected')throw jobsResult.reason;if(metaResult.status==='rejected')throw metaResult.reason;let j=jobsResult.value;const m=metaResult.value;let snapshots:Job[]|null=null;try{j=await api.mergeSavedJobs(j);snapshots=await api.savedJobs()}catch{}if(syncId!==syncGeneration.current)return;syncGeneration.current++;setGeneration(syncGeneration.current);syncCommitted.current++;committed=true;const mutations=bookmarkMutations.current.slice(); if(snapshots!==null && storageStart===storageGeneration.current) setSavedJobs(old=>reconcileSavedJobs(snapshots,old,mutations,bookmarkStart));setJobs(old=>mergeSyncJobs(j,old,syncStartedAt));if(bookmarksResult.status==='fulfilled' && storageStart===storageGeneration.current){bookmarksSyncCommitted.current++;const b=bookmarksResult.value;setBookmarks(reconcileBookmarks(Array.isArray(b)?b:b.bookmarks,bookmarkMutations.current,bookmarkStart))}setError('');setSelected(old=>old ? mergeSyncJobs(j,[old],syncStartedAt).find(job=>String(job.id)===String(old.id)) || null : null);const statuses=result.portalStatuses;setMeta({...m,portals:statuses.map(p=>({name:p.name,status:p.status,lastSynced:p.lastSyncedAt,error:p.error,fetchedCount:p.fetchedCount}))}); const ok=statuses.filter(p=>p.status==='ok').length; setSyncStatus(ok > 0 && ok === statuses.length ? 'Sync complete' : ok > 0 ? 'Sync partially failed' : 'Sync failed'); setNotice(ok===statuses.length && ok>0?(snapshots===null?'Sync succeeded, but saved snapshots could not be refreshed.':'Sync succeeded.'):ok>0?(snapshots===null?'Sync partially failed. Saved snapshots could not be refreshed.':'Sync partially failed. Retained listings may be stale.'):(snapshots===null?'Sync failed. Saved snapshots could not be refreshed.':'Sync failed. Retained listings may be stale.'))}catch{if(syncId===syncGeneration.current){setSyncStatus('Sync failed');setNotice('Could not sync portals. Please try again.')}}finally{if(syncGeneration.current===syncId || (committed && syncGeneration.current===syncId+1))setSyncing(false)}};
- return <><GridBackground/><header className="sticky-header"><div className="header wrap"><a href="#top" className="brand"><span className="brand-icon"><Radar size={21}/></span><span>BHARAT <b>EXAM RADAR</b></span></a><button className="profile-button desktop-roadmaps" onClick={() => switchView(view === 'roadmaps' ? 'all' : 'roadmaps')}>
-  {view === 'roadmaps' ? 'Notices' : 'Roadmaps'}
- </button><button className="profile-button header-search" aria-keyshortcuts="Meta+K Control+K" onClick={onOpenPalette}><span>Search<span className="search-shortcut"> / Ctrl/⌘ K</span></span></button>
- <button className="profile-button header-preferences" aria-label="Preferences" onClick={()=>setProfileOpen(true)}><UserRound size={16} aria-hidden="true"/> <span>Preferences</span></button></div></header><main id="top">
- {view !== 'roadmaps' && <div className="quick-filter-area wrap">
-  <div className="quick-exams" role="group" aria-label="Exam category">
-   <div className="quick-exams-rail">{['', ...primaryCategories].map(categoryButton)}</div>
-   <details className="quick-disclosure">
-    <summary>More</summary>
-    <div className="quick-popover">{categories.filter(category => !primaryCategories.includes(category)).map(categoryButton)}</div>
-   </details>
+ return <><GridBackground/>
+ <header className="sticky-header">
+  <div className="header wrap">
+   <a href="#top" className="brand" aria-label="Bharat Exam Radar" onClick={event => {
+    event.preventDefault()
+    switchView('all')
+   }}>
+    <span className="brand-icon"><Radar size={21} aria-hidden="true"/></span>
+    <span className="brand-name">BHARAT <b>EXAM RADAR</b></span>
+   </a>
+   <button className="profile-button header-search" aria-keyshortcuts="Meta+K Control+K" onClick={() => setPaletteOpen(true)}>Search</button>
+   <button className="profile-button" aria-current={view === 'roadmaps' ? 'page' : undefined}
+    onClick={() => switchView('roadmaps')}>
+    Roadmaps
+   </button>
+   <button className="profile-button" aria-current={view === 'saved' ? 'page' : undefined} onClick={() => switchView('saved')}>
+    Saved{savedCount > 0 && <span className="count-badge">{savedCount}</span>}
+   </button>
+   <button className="profile-button header-preferences" aria-label="Preferences" onClick={() => setProfileOpen(true)}>
+    <UserRound size={18} aria-hidden="true"/><span>Preferences</span>
+   </button>
   </div>
-  <div className="status-segment" role="group" aria-label="Notice status">
-   {statuses.map(([id, label]) => <button key={label} type="button"
-    aria-pressed={id === '' ? !filters.urgency && !status :
-     id === 'today' || id === 'week' ? filters.urgency === id : !filters.urgency && status === id}
-    onClick={() => setFilters(current => ({
-     ...current,
-     urgency: id === 'today' || id === 'week' ? id : undefined,
-     status: id === 'admit_card' || id === 'result' ? id : '',
-    }))}>{label}</button>)}
-   {otherStatus && <button type="button" aria-pressed="true"
-    onClick={() => setFilters(current => ({ ...current, status: '' }))}>
-    Other status: {status.split('_').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ')} ×
-   </button>}
-  </div>
-  <div className="eligibility-strip" role="group" aria-label="Eligibility">
-   {['10th', '12th', 'Graduate'].map(qualification => <button key={qualification} type="button"
-    aria-pressed={filters.qualification === qualification}
-    onClick={() => setFilters(current => ({ ...current, qualification: current.qualification === qualification ? '' : qualification }))}>{qualification}</button>)}
-   <details className="quick-disclosure age-disclosure" onToggle={event => { if (!event.currentTarget.open) setAgeError('') }}>
-    <summary>{filters.age ? `Age ${filters.age}` : 'Age'}</summary>
-    <form key={filters.age} className="quick-popover age-popover" noValidate onSubmit={event => {
-     event.preventDefault()
-     const form = event.currentTarget
-     const input = form.elements.namedItem('age') as HTMLInputElement
-     const age = normalizeAgeParam(input.value)
-     if (input.validity.badInput || (input.value && !age)) {
-      setAgeError('Enter a whole age from 16 to 100.')
-      return
-     }
-     setAgeError('')
-     setFilters(current => ({ ...current, age }))
-     form.closest('details')?.removeAttribute('open')
-    }}>
-     <label htmlFor="quick-age">Age (16–100)</label>
-     <input id="quick-age" name="age" type="number" min="16" max="100" defaultValue={filters.age}
-      onChange={() => setAgeError('')} aria-invalid={!!ageError} aria-describedby={ageError ? 'quick-age-error' : undefined}/>
-     <p id="quick-age-error" className="error" role="status">{ageError}</p>
-     <button type="submit">Apply</button>
-     {filters.age && <button type="button" onClick={event => {
-      event.currentTarget.closest('details')?.removeAttribute('open')
-      setFilters(current => ({ ...current, age: '' }))
-     }}>Clear</button>}
-    </form>
-   </details>
+ </header>
+ <main id="top">
+ {view !== 'roadmaps' && <div id="opportunities" className="quick-filter-area wrap">
+  <div className="eligibility-strip" role="group" aria-label="Eligibility and urgency">
+   <div className="eligibility-options">
+    {quickFilters.map(([id, label]) => <button key={id} type="button"
+     aria-label={id === 'week' ? label : undefined}
+     aria-pressed={id === 'eligible' ? eligibilitySelected : !eligibilitySelected &&
+      (id === 'week' ? filters.urgency === id : !filters.urgency && status === id)}
+     onClick={() => selectQuickFilter(id)}>
+     {id === 'week' ? <><span className="week-full">{label}</span><span className="week-short">This Week</span></> : label}
+    </button>)}
+   </div>
+   <button ref={filterTriggerRef} type="button" aria-haspopup="dialog" aria-expanded={drawer} aria-controls="filter-drawer"
+    onClick={() => setDrawer(true)}>
+    <SlidersHorizontal size={16} aria-hidden="true"/> Filters
+    {activeFilters.length > 0 && <span className="count-badge">{activeFilters.length}</span>}
+   </button>
   </div>
  </div>}
- {view==='state'&&<div className="state-controls wrap">{!profile?.homeState&&<label>State <select value={quickState} onChange={e=>{setQuickState(e.target.value);setFilters({...filters,state:e.target.value})}}>{['Bihar','Uttar Pradesh','Delhi','Rajasthan','Maharashtra'].map(x=><option key={x}>{x}</option>)}</select></label>}<label><input type="checkbox" checked={filters.includeNational} onChange={e=>setFilters({...filters,includeNational:e.target.checked})}/> Include All-India Exams</label></div>}{view==='forYou'&&!configuredProfile&&<div className="preference-strip wrap">Set your age or qualification preferences to filter notices. <button onClick={()=>setProfileOpen(true)}>Set preferences</button></div>}{view==='roadmaps'?<div id="roadmap-view" className="roadmap-view"><RoadmapHub activeJob={roadmapJob} onViewNotices={query=>{setView('all');setFilters({...defaultFilters,search:query});scheduleScroll()}}/></div>:<section className="listings wrap" id="opportunities">{notice && <p className="notice" role="status">{notice}</p>}<div className="listing-layout"><div className="desktop-filter">{!drawer&&<FilterSidebar filters={filters} setFilters={updateSidebarFilters} baseline={baseline} clear={clearFilters} hasCenters={hasCenters} hasDeadlines={hasDeadlines}/>}</div><div className="results">{activeFilters.length>0&&<div className="active-filters">{activeFilters.map((x,i)=><button key={i} onClick={x.remove}>{x.label} ×</button>)}<button onClick={clearFilters}>Clear all</button></div>}<div className="results-heading">
+ {view==='state'&&<div className="state-controls wrap">{!profile?.homeState&&<label>State <select value={quickState} onChange={e=>{setQuickState(e.target.value);setFilters({...filters,state:e.target.value})}}>{['Bihar','Uttar Pradesh','Delhi','Rajasthan','Maharashtra'].map(x=><option key={x}>{x}</option>)}</select></label>}<label><input type="checkbox" checked={filters.includeNational} onChange={e=>setFilters({...filters,includeNational:e.target.checked})}/> Include All-India Exams</label></div>}{view==='forYou'&&!configuredProfile&&<div className="preference-strip wrap">Set your age or qualification preferences to filter notices. <button onClick={()=>setProfileOpen(true)}>Set preferences</button></div>}{view==='roadmaps'?<div id="roadmap-view" className="roadmap-view"><RoadmapHub activeJob={roadmapJob} onViewNotices={query=>{setView('all');setFilters({...defaultFilters,search:query});scheduleScroll()}}/></div>:<section className="listings wrap">{notice && <p className="notice" role="status">{notice}</p>}<div className="results">{activeFilters.length>0&&<div className="active-filters">{activeFilters.map((x,i)=><button key={i} onClick={x.remove}>{x.label} ×</button>)}<button onClick={clearFilters}>Clear all</button></div>}<div className="results-heading">
   <strong aria-live="polite">{resultsLoading ? 'Finding notices' : error && view !== 'saved' ? 'Notices unavailable' : `${filtered.length} notice${filtered.length === 1 ? '' : 's'}`}</strong>
   <div className="scope-switcher" role="group" aria-label="Notice scope">
    {scopes.map(([id, label]) => <button key={id} aria-pressed={view === id} onClick={() => switchView(id)}>{label}</button>)}
   </div>
-  <select className="mobile-scope-picker" aria-label="Notice scope" value={view}
+  <select className="mobile-scope-picker" aria-label="Notice scope" value={eligibilitySelected ? 'all' : view}
    onChange={event => {
     const scope = scopes.find(([id]) => id === event.target.value)
     if (scope) switchView(scope[0])
    }}>
    {scopes.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
   </select>
- </div>{resultsLoading?<div className="jobs-grid">{Array.from({length:4},(_,i)=><div className="skeleton" key={i}><div/><div/><div/></div>)}</div>:error && view!=='saved'?<div className="empty-state"><h3>We couldn’t reach the radar.</h3><p>{error}</p><button className="secondary-button" onClick={()=>window.location.reload()}>Try again</button></div>:filtered.length?<LayoutGroup><motion.div layout={!reduced} className="jobs-grid"><AnimatePresence mode="popLayout">{filtered.slice(0,visibleCount).map((job,i)=>{const matchScore = view === 'forYou' ? computeMatchScore(job, configuredProfile) : undefined; return <motion.div layout={!reduced} key={job.id} initial={reduced?false:{opacity:0,y:12}} animate={{opacity:1,y:0}} exit={reduced?{}:{opacity:0,scale:.97}} transition={{layout:{type:'spring',stiffness:320,damping:28},opacity:{duration:.2,delay:reduced?0:Math.min(i*.025,.3)}}}><JobCard job={job} matchScore={matchScore ?? undefined} onUrgency={isConfirmedUrgency(job, 'week') ? applyUrgency : undefined} eligibilityMatch={view === 'forYou' && !!configuredProfile && badgeEligibilityMatches(job, configuredProfile.qualification, configuredProfile.age)} bookmarked={bookmarks.some(id=>String(id)===String(job.id))} onBookmark={()=>void bookmark(job)} onOpen={()=>setSelected(job)}/>{matchScore === null && <p className="match-unavailable muted">Match unavailable</p>}</motion.div>})}</AnimatePresence></motion.div>{visibleCount<filtered.length&&<button className="secondary-button" onClick={()=>setVisibleCount(count=>count+24)}>Show more ({filtered.length-visibleCount} remaining)</button>}</LayoutGroup>:<div className="empty-state"><Menu size={27}/><h3>No notices found</h3>{view==='saved' && savedCount===0?<><p>No saved notices yet</p><button className="secondary-button" onClick={()=>{setView('all');setFilters(defaultFilters);scheduleScroll()}}>Browse all notices</button></>:view!=='saved' && jobs.length===0?<><p>No listings available yet. Verify extracted links and eligibility at the source.</p><button className="secondary-button" onClick={()=>void sync()} disabled={syncing}>{import.meta.env.VITE_CF_DEPLOY?'Refresh listings':'Sync portals'}</button></>:<><p>Try another search or clear your filters to see more.</p><button className="secondary-button" onClick={clearFilters}>Clear filters</button></>}</div>}</div></div></section>}{view !== 'roadmaps' && !!meta.trending?.length && <details className="trending-disclosure wrap"><summary>Trending notices</summary><TrendingTicker items={meta.trending || []} onSelect={item=>{const match=findTrendingJob(jobs,item); if(match){setSelected(match);return} setView('all');setFilters({...defaultFilters,search:item.title});scheduleScroll()}}/></details>}</main><footer className="wrap footer"><SyncStatusBar meta={meta} sync={sync} syncing={syncing} syncStatus={syncStatus}/>
- <div className="kpi-strip">{stats.map(([label,value])=><div className="kpi-card" key={label}><span>{label}</span><strong>{value == null ? '—' : typeof value === 'number' ? <CountUp value={value}/> : value}</strong></div>)}</div>
- <div className="brand"><span className="brand-icon"><Radar size={18}/></span><span>BHARAT <b>EXAM RADAR</b></span></div><span className="footer-disclaimer">Notices are automated leads and not verified — please verify dates, fees, and eligibility at the official source.</span><span>YOUR AMBITION DESERVES DIRECTION.</span><span>MADE FOR INDIA'S ASPIRANTS ✳</span></footer><nav className="mobile-bottom-nav" aria-label="Main navigation">
-  <button aria-current={view !== 'saved' && view !== 'roadmaps' ? 'page' : undefined} onClick={() => switchView('all')}>Notices</button>
-  <button aria-current={view === 'saved' ? 'page' : undefined} onClick={() => switchView('saved')}>Saved</button>
-  <button aria-current={view === 'roadmaps' ? 'page' : undefined} onClick={() => switchView('roadmaps')}>Roadmaps</button>
-  <button onClick={onOpenPalette}>Search</button>
-  <button ref={filterTriggerRef} aria-expanded={drawer} aria-controls="filter-drawer" onClick={() => {
-   if (view === 'roadmaps') switchView('all')
-   setDrawer(true)
-  }}><SlidersHorizontal size={16} aria-hidden="true"/>Filters</button>
- </nav><CommandPalette open={paletteOpen} setOpen={setPaletteOpen} jobs={jobs} onJob={setSelected} onFilter={(patch, saved)=>{setView(saved?'saved':'all');setFilters({...defaultFilters,...patch,categories:patch.categories?.slice(0, 1) ?? [],hideExpired:!saved});scheduleScroll()}}/>{selected&&<JobDetailModal job={selected} onOpenRoadmap={job=>{setRoadmapJob(job);setSelected(null);setView('roadmaps');scheduleScroll('roadmap-view')}} syncGeneration={generation} currentSyncGeneration={syncGeneration} onEnrich={async updated=>{if(generation!==syncGeneration.current)return;if(bookmarks.some(id=>String(id)===String(updated.id)))try{await api.mergeSavedJobs([updated])}catch{/* Keep the enriched job in memory if snapshot persistence fails. */}if(generation!==syncGeneration.current)return;setJobs(old=>uniqueJobs(updateJob(old,updated)));setSavedJobs(old=>updateJob(old,updated));setSelected(old=>old && String(old.id)===String(updated.id)?updated:old)}} close={()=>setSelected(null)} bookmarked={bookmarks.some(id=>String(id)===String(selected.id))} onBookmark={()=>void bookmark(selected)} previous={filtered.findIndex(j=>j.id===selected.id)>0?()=>setSelected(filtered[filtered.findIndex(j=>j.id===selected.id)-1]):undefined} next={filtered.findIndex(j=>j.id===selected.id)>=0&&filtered.findIndex(j=>j.id===selected.id)<filtered.length-1?()=>setSelected(filtered[filtered.findIndex(j=>j.id===selected.id)+1]):undefined}/ >}{profileOpen&&<ProfileModal profile={profile||emptyProfile} close={()=>setProfileOpen(false)} save={async p=>{const normalized = normalizeProfile(p) ?? emptyProfile; await api.saveProfile(normalized);profileMutationGeneration.current++;setProfile(normalized)}}/>}<dialog
+ </div>{resultsLoading?<div className="jobs-grid">{Array.from({length:4},(_,i)=><div className="skeleton" key={i}><div/><div/><div/></div>)}</div>:error && view!=='saved'?<div className="empty-state"><h3>We couldn’t reach the radar.</h3><p>{error}</p><button className="secondary-button" onClick={()=>window.location.reload()}>Try again</button></div>:filtered.length?<LayoutGroup><motion.div layout={!reduced} className="jobs-grid"><AnimatePresence mode="popLayout">{filtered.slice(0,visibleCount).map((job,i)=>{const matchScore = view === 'forYou' ? computeMatchScore(job, configuredProfile) : undefined; return <motion.div layout={!reduced} key={job.id} initial={reduced?false:{opacity:0,y:12}} animate={{opacity:1,y:0}} exit={reduced?{}:{opacity:0,scale:.97}} transition={{layout:{type:'spring',stiffness:320,damping:28},opacity:{duration:.2,delay:reduced?0:Math.min(i*.025,.3)}}}><JobCard job={job} matchScore={matchScore ?? undefined} onUrgency={isConfirmedUrgency(job, 'week') ? applyUrgency : undefined} eligibilityMatch={view === 'forYou' && !!configuredProfile && badgeEligibilityMatches(job, configuredProfile.qualification, configuredProfile.age)} bookmarked={bookmarks.some(id=>String(id)===String(job.id))} onBookmark={()=>void bookmark(job)} onOpen={()=>setSelected(job)}/>{matchScore === null && <p className="match-unavailable muted">Match unavailable</p>}</motion.div>})}</AnimatePresence></motion.div>{visibleCount<filtered.length&&<button className="secondary-button" onClick={()=>setVisibleCount(count=>count+24)}>Show more ({filtered.length-visibleCount} remaining)</button>}</LayoutGroup>:<div className="empty-state"><Menu size={27}/><h3>No notices found</h3>{view==='saved' && savedCount===0?<><p>No saved notices yet</p><button className="secondary-button" onClick={()=>{setView('all');setFilters(defaultFilters);scheduleScroll()}}>Browse all notices</button></>:view!=='saved' && jobs.length===0?<><p>No listings available yet. Verify extracted links and eligibility at the source.</p><button className="secondary-button" onClick={()=>void sync()} disabled={syncing}>{import.meta.env.VITE_CF_DEPLOY?'Refresh listings':'Sync portals'}</button></>:<><p>Try another search or clear your filters to see more.</p><button className="secondary-button" onClick={clearFilters}>Clear filters</button></>}</div>}</div></section>}{view !== 'roadmaps' && !!meta.trending?.length && <details className="trending-disclosure wrap"><summary>Trending notices</summary><TrendingTicker items={meta.trending || []} onSelect={item=>{const match=findTrendingJob(jobs,item); if(match){setSelected(match);return} setView('all');setFilters({...defaultFilters,search:item.title});scheduleScroll()}}/></details>}</main><footer className="wrap footer"><SyncStatusBar meta={meta} sync={sync} syncing={syncing} syncStatus={syncStatus}/>
+ <p className="footer-disclaimer">Notices are automated leads and not verified — please verify dates, fees, and eligibility at the official source.</p>
+ </footer><CommandPalette open={paletteOpen} setOpen={setPaletteOpen} jobs={jobs} onJob={setSelected} onFilter={(patch, saved)=>{setView(saved?'saved':'all');setFilters({...defaultFilters,...patch,categories:patch.categories?.slice(0, 1) ?? [],hideExpired:!saved});scheduleScroll()}}/>{selected&&<JobDetailModal job={selected} onOpenRoadmap={job=>{setRoadmapJob(job);setSelected(null);setView('roadmaps');scheduleScroll('roadmap-view')}} syncGeneration={generation} currentSyncGeneration={syncGeneration} onEnrich={async updated=>{if(generation!==syncGeneration.current)return;if(bookmarks.some(id=>String(id)===String(updated.id)))try{await api.mergeSavedJobs([updated])}catch{/* Keep the enriched job in memory if snapshot persistence fails. */}if(generation!==syncGeneration.current)return;setJobs(old=>uniqueJobs(updateJob(old,updated)));setSavedJobs(old=>updateJob(old,updated));setSelected(old=>old && String(old.id)===String(updated.id)?updated:old)}} close={()=>setSelected(null)} bookmarked={bookmarks.some(id=>String(id)===String(selected.id))} onBookmark={()=>void bookmark(selected)} previous={filtered.findIndex(j=>j.id===selected.id)>0?()=>setSelected(filtered[filtered.findIndex(j=>j.id===selected.id)-1]):undefined} next={filtered.findIndex(j=>j.id===selected.id)>=0&&filtered.findIndex(j=>j.id===selected.id)<filtered.length-1?()=>setSelected(filtered[filtered.findIndex(j=>j.id===selected.id)+1]):undefined}/ >}{profileOpen&&<ProfileModal profile={profile||emptyProfile} close={()=>setProfileOpen(false)} save={async p=>{const normalized = normalizeProfile(p) ?? emptyProfile; await api.saveProfile(normalized);profileMutationGeneration.current++;setProfile(normalized)}}/>}<dialog
   id="filter-drawer"
   ref={drawerRef}
   className="drawer"
@@ -402,12 +361,24 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
    event.preventDefault()
    setDrawer(false)
   }}
+  onPointerDown={event => {
+   backdropPress.current = event.target === event.currentTarget
+  }}
   onClick={event => {
-   if (event.target !== event.currentTarget) return
-   const { top } = event.currentTarget.getBoundingClientRect()
-   if (event.clientY < top) setDrawer(false)
+   if (!backdropPress.current || event.target !== event.currentTarget) return
+   const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect()
+   if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) {
+    setDrawer(false)
+   }
   }}
   onKeyDown={event => {
+   const first = drawerCloseRef.current
+   const last = drawerDoneRef.current
+   if (event.key === 'Tab' && ((event.shiftKey && event.target === first) || (!event.shiftKey && event.target === last))) {
+    event.preventDefault()
+    const destination = event.shiftKey ? last : first
+    destination?.focus()
+   }
    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     event.stopPropagation()
@@ -415,8 +386,8 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
   }}
  >
   {drawer && <>
-   <button className="drawer-close" onClick={() => setDrawer(false)}><X size={18} aria-hidden="true"/> Close</button>
+   <button ref={drawerCloseRef} className="drawer-close" onClick={() => setDrawer(false)}><X size={18} aria-hidden="true"/> Close</button>
    <FilterSidebar filters={filters} setFilters={updateSidebarFilters} baseline={baseline} clear={clearFilters} hasCenters={hasCenters} hasDeadlines={hasDeadlines}/>
-   <button className="primary-button drawer-done" onClick={() => setDrawer(false)}>Show {filtered.length} notice{filtered.length === 1 ? '' : 's'}</button>
+   <button ref={drawerDoneRef} className="primary-button drawer-done" onClick={() => setDrawer(false)}>Show {filtered.length} notice{filtered.length === 1 ? '' : 's'}</button>
   </>}
  </dialog></> }
