@@ -2,7 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useId, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
   applyProgressToggle, buildRoadmapForJob, examCatalog, examIdFor, graphNodesFor,
-  loadProgress, planForJob, readiness, roadmapForExamId, safeResourceUrl,
+  loadProgress, planForJob, readiness, safeResourceUrl,
   saveProgress, STUDY_PROGRESS_KEY, stepperFor, type ProgressMap,
 } from '../data/roadmaps';
 import type { Job } from '../types';
@@ -56,7 +56,7 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
   const selectedJob = activeJob && examId === jobExamId ? activeJob : null;
   const entry = catalog.find(item => item.examId === examId) ?? initialSelection;
   const roadmap = selectedJob
-    ? roadmapForExamId(examId) ?? buildRoadmapForJob(selectedJob)
+    ? buildRoadmapForJob(selectedJob)
     : entry.exam;
   const schedule = planForJob(selectedJob ?? entry.job, now);
   const stages = graphNodesFor(roadmap, examId);
@@ -79,13 +79,8 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
     setPendingFocus(null);
   }, [pendingFocus]);
   const topicsById = new Map(topics.map(topic => [topic.id, topic]));
-  // The legacy job builder can return a curated syllabus for a custom exam ID.
-  const syllabusDiffers = schedule.phases.some(phase => phase.topicIds.some(id => !topicsById.has(id)));
-  const phases = schedule.phases.map((phase, index) => ({
-    ...phase,
-    topicIds: syllabusDiffers ? topics.filter((_, i) => i % schedule.phases.length === index).map(({ id }) => id) : phase.topicIds,
-  }));
-  const plan = { ...schedule, phases, examName: roadmap.name, stageCount: stages.length };
+  const { phases } = schedule;
+  const plan = { ...schedule, examName: roadmap.name, stageCount: stages.length };
   const steps = stepperFor(plan, stages);
   const selectedIndex = Math.max(0, steps.findIndex(step => step.id === selectedStepId));
   const selectedStep = steps[selectedIndex];
@@ -124,7 +119,9 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
   function navigateSteps(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
     switch (event.key) {
+      case 'ArrowDown':
       case 'ArrowRight': next = (index + 1) % steps.length; break;
+      case 'ArrowUp':
       case 'ArrowLeft': next = (index + steps.length - 1) % steps.length; break;
       case 'Home': next = 0; break;
       case 'End': next = steps.length - 1; break;
@@ -187,10 +184,6 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
 
       {selectedStep && <>
         <div className="roadmap-stepper" role="tablist" aria-label="Study stages">
-          <div className="roadmap-stepper__track" aria-hidden="true">
-            <motion.div className="roadmap-stepper__fill" initial={false}
-              animate={{ width: `${pct}%` }} transition={transition} />
-          </div>
           {steps.map((step, index) => {
             const selected = index === selectedIndex;
             const items = step.kind === 'stage' ? step.topics.flatMap(topic => topic.items) : [];
@@ -204,8 +197,8 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
                   else tabRefs.current.delete(index);
                 }}
                 onClick={() => setSelectedStepId(step.id)} onKeyDown={event => navigateSteps(event, index)}>
-                <span className="roadmap-step__dot" aria-hidden="true">{complete ? '✓' : index + 1}</span>
-                {step.name}
+                <span className="roadmap-step__node" aria-hidden="true">{complete ? '✓' : index + 1}</span>
+                <span className="roadmap-step__label">{step.name}</span>
                 {selected && <motion.span className="roadmap-step__indicator" aria-hidden="true"
                   layoutId={reduced ? undefined : 'roadmap-step-indicator'} transition={transition} />}
               </button>
@@ -220,48 +213,54 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
               initial={reduced ? false : { opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }} transition={transition}>
               <h3 className="roadmap-panel__head">{selectedStep.name}</h3>
-              <div className="roadmap-cards">
-                {selectedStep.kind === 'practice' ? selectedStep.phases.map(phase => (
-                  <article className="roadmap-card" key={phase.id}>
+              {(selectedStep.kind === 'practice'
+                ? selectedStep.phases.map(phase => ({
+                    phase,
+                    topics: phase.topicIds.flatMap(id => topicsById.get(id) ?? []),
+                  }))
+                : [{ phase: undefined, topics: selectedStep.topics }]
+              ).map(({ phase, topics: groupTopics }) => (
+                <div className="roadmap-cards" key={phase?.id ?? selectedStep.id}>
+                  {phase && <header className="roadmap-phase">
                     <h4>{phase.name}</h4>
                     <p><time dateTime={phase.startDate}>{phase.startDate}</time> – <time dateTime={phase.endDate}>{phase.endDate}</time></p>
-                  </article>
-                )) : selectedStep.topics.map(({ id, topic, subjectName, items }, index) => {
-                  const key = topicKey(id);
-                  const open = activeTopic === key;
-                  const detailId = `${graphId}-card-${selectedIndex}-${index}`;
-                  return (
-                    <article className="roadmap-card" key={key}>
-                      <button type="button" className="roadmap-card__head" aria-expanded={open}
-                        aria-controls={open ? detailId : undefined}
-                        onClick={() => setOpenTopicId(open ? null : key)}>
-                        <span><small>{subjectName}</small>{topic.name}</span>
-                        <span className="roadmap-card__count">{items.filter(item => isChecked(item.id)).length}/{items.length}</span>
-                        <span className="roadmap-card__chevron" aria-hidden="true" />
-                      </button>
-                      {open && <motion.div id={detailId} className="roadmap-card__panel"
-                        initial={reduced ? false : { opacity: 0, y: -4 }}
-                        animate={{ opacity: 1, y: 0 }} transition={transition}>
-                        <h5>Syllabus checklist</h5>
-                        <div className="roadmap-pill__actions">
-                          <button type="button" onClick={() => toggleTopic(items, true)}>Mark all</button>
-                          <button type="button" onClick={() => toggleTopic(items, false)}>Clear</button>
-                        </div>
-                        <div className="roadmap-pills">
-                          {items.map(item => {
-                            const checked = isChecked(item.id);
-                            return (
-                              <motion.button type="button" role="checkbox" aria-checked={checked}
-                                className="roadmap-pill" key={item.id} whileTap={reduced ? undefined : { scale: 0.97 }}
-                                transition={transition} onClick={() => toggle(item.id, !checked)}
-                                ref={node => {
-                                  if (node) pillRefs.current.set(item.id, node);
-                                  else pillRefs.current.delete(item.id);
-                                }}>
-                                <span className="roadmap-pill__box" aria-hidden="true">{checked ? '✓' : ''}</span>
-                                {item.label}
-                              </motion.button>
-                            );
+                  </header>}
+                  {groupTopics.map(({ id, topic, subjectName, items }, index) => {
+                    const key = topicKey(id);
+                    const open = activeTopic === key;
+                    const detailId = `${graphId}-card-${selectedIndex}-${phase?.id ?? "stage"}-${index}`;
+                    return (
+                      <article className="roadmap-card" key={key}>
+                        <button type="button" className="roadmap-card__head" aria-expanded={open}
+                          aria-controls={open ? detailId : undefined}
+                          onClick={() => setOpenTopicId(open ? null : key)}>
+                          <span><small>{subjectName}</small>{topic.name}</span>
+                          <span className="roadmap-card__count">{items.filter(item => isChecked(item.id)).length}/{items.length}</span>
+                          <span className="roadmap-card__chevron" aria-hidden="true" />
+                        </button>
+                        {open && <motion.div id={detailId} className="roadmap-card__panel"
+                          initial={reduced ? false : { opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }} transition={transition}>
+                            <h5>Syllabus checklist</h5>
+                            <div className="roadmap-pill__actions">
+                              <button type="button" onClick={() => toggleTopic(items, true)}>Mark all</button>
+                              <button type="button" onClick={() => toggleTopic(items, false)}>Clear</button>
+                            </div>
+                            <div className="roadmap-pills">
+                              {items.map(item => {
+                                const checked = isChecked(item.id);
+                                return (
+                                  <motion.button type="button" role="checkbox" aria-checked={checked}
+                                    className="roadmap-pill" key={item.id} whileTap={reduced ? undefined : { scale: 0.97 }}
+                                    transition={transition} onClick={() => toggle(item.id, !checked)}
+                                    ref={node => {
+                                      if (node) pillRefs.current.set(item.id, node);
+                                      else pillRefs.current.delete(item.id);
+                                    }}>
+                                    <span className="roadmap-pill__box" aria-hidden="true">{checked ? '✓' : ''}</span>
+                                    {item.label}
+                                  </motion.button>
+                                );
                           })}
                         </div>
                         <h5>Previous year questions</h5>
@@ -272,8 +271,9 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId, no
                       </motion.div>}
                     </article>
                   );
-                })}
-              </div>
+                  })}
+                </div>
+              ))}
             </motion.div>
           </AnimatePresence>
         </section>

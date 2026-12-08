@@ -66,6 +66,14 @@ export const resources = [
   { prefix: 'RRB NTPC', papers: 'https://testbook.com/rrb-ntpc/previous-year-papers', channel: 'Railway Adda247', youtube: 'https://www.youtube.com/@RailwayAdda247' },
 ];
 
+function pyqYearsFor(exam: string, topicName: string) {
+  return [2023, 2024].map(year => ({
+    year,
+    label: `Find ${topicName} questions`,
+    url: `https://www.google.com/search?q=${encodeURIComponent(`${exam} ${topicName} ${year} previous year questions`)}`,
+  }));
+}
+
 // Search links remain useful across exam cycles and let learners choose a suitable source.
 const topic = (
   exam: string, name: string, syllabusItems: string[],
@@ -76,13 +84,13 @@ const topic = (
   const youtube = resource && safeResourceUrl(resource.youtube);
   if (resource && papers && youtube) {
     return {
-      name, syllabusItems, weightage, difficulty,
+      name, syllabusItems, weightage, difficulty, pyqYears: pyqYearsFor(exam, name),
       pyqLinks: [{ label: `${resource.prefix} previous papers`, url: papers }],
       youtubePlaylists: [{ label: 'YouTube channel', channel: resource.channel, url: youtube }],
     };
   }
   return {
-    name, syllabusItems, weightage, difficulty,
+    name, syllabusItems, weightage, difficulty, pyqYears: pyqYearsFor(exam, name),
     pyqLinks: [{ label: `Find ${exam} ${name} previous papers`, url: `https://www.google.com/search?q=${encodeURIComponent(`${exam} ${name} previous year questions`)}` }],
     youtubePlaylists: [{ label: `${name} lectures`, channel: 'YouTube search', url: `https://www.youtube.com/results?search_query=${encodeURIComponent(`${exam} ${name} playlist`)}` }],
   };
@@ -126,68 +134,218 @@ export const roadmaps: ExamRoadmap[] = [
 ];
 
 
-export const categorySyllabus: Record<string, string[]> = {
-  UPSC: ['Indian polity, history and geography', 'Economy, environment and current affairs', 'Essay and answer writing'],
-  SSC: ['Quantitative aptitude and reasoning', 'English comprehension', 'General awareness and computer knowledge'],
-  Banking: ['Quantitative aptitude and data interpretation', 'Reasoning and English', 'Banking and financial awareness'],
-  Railways: ['Mathematics and reasoning', 'General science', 'General awareness and current affairs'],
-  Defence: ['Mathematics and general knowledge', 'English and reasoning', 'Physical fitness and service awareness'],
-  'State PSC': ['State history, geography and polity', 'Indian economy and current affairs', 'Essay and answer writing'],
-  Police: ['General knowledge and reasoning', 'Numerical ability and language', 'Physical fitness and relevant laws'],
-  Teaching: ['Child development and pedagogy', 'Language and subject knowledge', 'Teaching methods and assessment'],
-  PSU: ['Discipline-specific technical knowledge', 'Quantitative aptitude and reasoning', 'English and general awareness'],
-  Judiciary: ['Constitutional, civil and criminal law', 'Evidence and procedural law', 'Legal writing and current legal developments'],
-  Medical: ['Clinical and medical subject knowledge', 'Public health and current guidelines', 'Professional ethics and case practice'],
-  'State Govt': ['State general knowledge and current affairs', 'Reasoning and numerical ability', 'Language and post-specific knowledge'],
+export type CategoryTopic = [
+  name: string, weightage: number, difficulty: NonNullable<RoadmapTopic['difficulty']>, items: string[],
+];
+type CategorySubject = [name: string, topics: CategoryTopic[]];
+type CategoryStage = [name: string, subjects: CategorySubject[]];
+
+const arithmetic: CategorySubject = ['Quantitative Aptitude', [
+  ['Arithmetic', 80, 'foundation', ['Percentages', 'Ratio and proportion', 'Profit and loss', 'Simple and compound interest']],
+  ['Applied numeracy', 70, 'moderate', ['Time and work', 'Speed and distance', 'Mixtures and alligation', 'Weighted averages']],
+]];
+const reasoning: CategorySubject = ['Reasoning', [
+  ['Logical reasoning', 75, 'moderate', ['Syllogisms', 'Statement and conclusion', 'Direction sense', 'Blood relations']],
+  ['Patterns and puzzles', 65, 'moderate', ['Number series', 'Coding and decoding', 'Linear seating', 'Floor arrangements']],
+]];
+const english: CategorySubject = ['English', [
+  ['Grammar', 70, 'foundation', ['Subject–verb agreement', 'Tenses', 'Articles and prepositions', 'Active and passive voice']],
+  ['Comprehension', 65, 'moderate', ['Main idea', 'Inference', 'Vocabulary in context', 'Paragraph ordering']],
+]];
+const polity: CategorySubject = ['Indian Polity', [
+  ['Constitutional foundations', 85, 'moderate', ['Preamble', 'Fundamental rights', 'Directive principles', 'Constitutional amendments']],
+  ['Institutions', 80, 'moderate', ['Parliament', 'Union executive', 'Election Commission', 'Comptroller and Auditor General']],
+]];
+const dataAnalysis: CategorySubject = ['Data Interpretation', [
+  ['Charts and tables', 80, 'moderate', ['Bar charts', 'Pie charts', 'Line graphs', 'Two-way tables']],
+  ['Data sufficiency', 70, 'advanced', ['Missing values', 'Comparing growth rates', 'Caselet data', 'Independent and combined statements']],
+]];
+const computers: CategorySubject = ['Computer Skills', [
+  ['Digital literacy', 65, 'foundation', ['File extensions', 'Operating systems', 'Email attachments', 'Phishing recognition']],
+  ['Office tools', 60, 'foundation', ['Spreadsheet formulas', 'Cell references', 'Document formatting', 'Timed data entry']],
+]];
+const science: CategorySubject = ['General Science', [
+  ['Physical science', 75, 'foundation', ['Newton’s laws', 'Ohm’s law', 'Acids and bases', 'Metals and non-metals']],
+  ['Life science', 65, 'foundation', ['Cell structure', 'Human digestion', 'Photosynthesis', 'Heredity']],
+]];
+const stateStudies: CategorySubject = ['State Studies', [
+  ['State geography and economy', 85, 'moderate', ['River basins', 'Agro-climatic zones', 'Major industries', 'State budget allocations']],
+  ['State history and culture', 80, 'moderate', ['Regional dynasties', 'Freedom movement in the state', 'Folk arts', 'Tribal communities']],
+]];
+const administration: CategorySubject = ['Public Administration', [
+  ['Local governance', 80, 'moderate', ['Gram Sabha', 'Municipal functions', 'State Finance Commission', 'District administration']],
+  ['Accountability', 75, 'advanced', ['Right to Information', 'Social audits', 'Citizen charters', 'Grievance redressal']],
+]];
+const writing: CategorySubject = ['Descriptive Writing', [
+  ['Essay writing', 80, 'advanced', ['Thesis statements', 'Outline planning', 'Evidence and examples', 'Counterarguments']],
+  ['Answer writing', 75, 'advanced', ['Directive verbs', 'Timed introductions', 'Diagrams and tables', 'Concluding recommendations']],
+]];
+const fitness: CategorySubject = ['Physical Preparation', [
+  ['Running practice', 80, 'moderate', ['Dynamic warm-up', 'Timed runs', 'Lap pacing', 'Recovery intervals']],
+  ['Movement screening', 55, 'foundation', ['Standing broad jump technique', 'Balance drills', 'Mobility routine', 'Training log']],
+]];
+const publicHealth: CategorySubject = ['Community Health', [
+  ['Epidemiology', 80, 'moderate', ['Incidence and prevalence', 'Sensitivity and specificity', 'Cohort studies', 'Outbreak investigation']],
+  ['Preventive care', 75, 'moderate', ['Vaccine cold chain', 'Water sanitation', 'Health education', 'Disease surveillance']],
+]];
+const pedagogy: CategorySubject = ['Child Development and Pedagogy', [
+  ['Development theories', 90, 'moderate', ['Piaget’s stages', 'Vygotsky’s scaffolding', 'Kohlberg’s moral development', 'Individual differences']],
+  ['Inclusive learning', 85, 'moderate', ['Universal Design for Learning', 'Formative assessment', 'Differentiated instruction', 'Classroom accommodations']],
+]];
+
+const categoryMaps: Record<string, CategoryStage[]> = {
+  UPSC: [
+    ['Preliminary examination', [polity, arithmetic]],
+    ['Main examination', [administration, writing]],
+  ],
+  SSC: [
+    ['Tier I', [arithmetic, reasoning, english]],
+    ['Tier II / Skill test', [dataAnalysis, computers, english]],
+  ],
+  Banking: [
+    ['Preliminary examination', [arithmetic, reasoning, english]],
+    ['Main examination', [dataAnalysis, ['Banking Awareness', [
+      ['Banking operations', 85, 'moderate', ['Demand deposits', 'Priority sector lending', 'Non-performing assets', 'Know Your Customer']],
+      ['Monetary policy and payments', 80, 'advanced', ['Repo rate', 'Cash reserve ratio', 'UPI settlement', 'NEFT and RTGS']],
+    ]]]],
+  ],
+  Railways: [
+    ['Computer based test', [arithmetic, science]],
+    ['Second CBT / Aptitude test', [reasoning, dataAnalysis, computers]],
+  ],
+  Defence: [
+    ['Written examination', [arithmetic, english, science]],
+    ['Service selection / Physical test', [fitness, ['Interview and Assessment', [
+      ['Group assessment', 75, 'moderate', ['Picture perception', 'Group discussion', 'Group planning', 'Individual narration']],
+      ['Interview preparation', 70, 'advanced', ['Personal information questionnaire', 'Service roles', 'Current affairs briefing', 'Situational judgement']],
+    ]]]],
+  ],
+  'State PSC': [
+    ['Preliminary examination', [stateStudies, polity]],
+    ['Main examination', [administration, writing]],
+  ],
+  Police: [
+    ['Written examination', [stateStudies, reasoning, arithmetic]],
+    ['Physical test / Interview', [fitness, ['Police and Public Safety', [
+      ['Community policing', 65, 'foundation', ['Beat duties', 'Community liaison', 'Missing-person reporting', 'Public grievance handling']],
+      ['Incident response', 70, 'moderate', ['First response priorities', 'Emergency communication', 'Witness identification', 'Incident documentation']],
+    ]]]],
+  ],
+  Teaching: [
+    ['Paper I / Primary', [pedagogy, ['Primary Teaching', [
+      ['Early literacy', 80, 'moderate', ['Phonemic awareness', 'Decoding', 'Reading fluency', 'Story retelling']],
+      ['Early mathematics', 80, 'moderate', ['Place value', 'Number lines', 'Fractions with manipulatives', 'Measurement activities']],
+    ]]]],
+    ['Paper II / Upper primary', [pedagogy, ['Subject Pedagogy', [
+      ['Mathematics instruction', 85, 'moderate', ['Proportional reasoning', 'Algebraic misconceptions', 'Geometric construction', 'Interpreting graphs']],
+      ['Science instruction', 80, 'moderate', ['Inquiry questions', 'Fair tests', 'Observation records', 'Assessment rubrics']],
+    ]]]],
+  ],
+  PSU: [
+    ['Aptitude screening', [arithmetic, reasoning, dataAnalysis]],
+    ['Technical assessment / Interview', [['Engineering Fundamentals', [
+      ['Engineering mathematics', 80, 'advanced', ['Matrix rank', 'Eigenvalues', 'Differential equations', 'Probability distributions']],
+      ['Measurement and quality', 70, 'moderate', ['Instrument calibration', 'Measurement uncertainty', 'Control charts', 'Root cause analysis']],
+    ]], ['Project and Operations', [
+      ['Project planning', 65, 'moderate', ['Critical path', 'Resource scheduling', 'Cost variance', 'Risk register']],
+      ['Workplace safety', 60, 'foundation', ['Hazard identification', 'Hierarchy of controls', 'Permit-to-work systems', 'Incident reporting']],
+    ]]]],
+  ],
+  Judiciary: [
+    ['Preliminary examination', [polity, ['Substantive Law', [
+      ['Contracts', 85, 'moderate', ['Offer and acceptance', 'Consideration', 'Free consent', 'Breach and remedies']],
+      ['Criminal law', 85, 'advanced', ['Elements of offences', 'General exceptions', 'Abetment', 'Offences against property']],
+    ]]]],
+    ['Main examination', [['Procedure and Evidence', [
+      ['Civil procedure', 90, 'advanced', ['Jurisdiction', 'Pleadings', 'Interim orders', 'Execution of decrees']],
+      ['Evidence', 90, 'advanced', ['Relevance', 'Burden of proof', 'Witness examination', 'Electronic records']],
+    ]], ['Legal Writing', [
+      ['Judgment writing', 85, 'advanced', ['Framing issues', 'Recording findings', 'Evaluating testimony', 'Drafting operative orders']],
+      ['Legal language', 70, 'moderate', ['Statutory interpretation', 'Legal vocabulary', 'Precis writing', 'Translation of legal passages']],
+    ]]]],
+  ],
+  Medical: [
+    ['Written examination', [publicHealth, ['Clinical Sciences', [
+      ['Internal medicine', 85, 'advanced', ['Anaemia classification', 'Diabetes diagnosis', 'Asthma assessment', 'Hypertension evaluation']],
+      ['Maternal and child health', 80, 'advanced', ['Antenatal screening', 'Growth monitoring', 'Newborn assessment', 'Childhood nutrition']],
+    ]]]],
+    ['Clinical assessment / Interview', [['Clinical Skills', [
+      ['Patient assessment', 90, 'advanced', ['Presenting complaint', 'Medication history', 'Vital signs', 'Differential diagnosis']],
+      ['Clinical communication', 75, 'moderate', ['Structured handover', 'Informed consent', 'Discharge counselling', 'Clinical documentation']],
+    ]], ['Professional Practice', [
+      ['Medical ethics', 75, 'moderate', ['Confidentiality', 'Capacity', 'Shared decision-making', 'Professional boundaries']],
+      ['Patient safety', 80, 'moderate', ['Hand hygiene', 'Patient identification', 'Medication reconciliation', 'Adverse event reporting']],
+    ]]]],
+  ],
+  'State Govt': [
+    ['Written examination', [stateStudies, arithmetic, reasoning]],
+    ['Skill test / Interview', [computers, administration, english]],
+  ],
 };
 
+const categoryPaperArchives: Record<string, { label: string; url: string }> = {
+  Defence: { label: 'UPSC NDA and CDS paper archive', url: 'https://cms.upsc.gov.in/archived-exam-documents/question-papers/' },
+  Teaching: { label: 'CTET paper archive', url: 'https://ctet.nic.in/archive/' },
+  PSU: { label: 'GATE engineering paper archive', url: 'https://gate2025.iitr.ac.in/download.html' },
+  Medical: { label: 'UPSC Combined Medical Services paper archive', url: 'https://cms.upsc.gov.in/archived-exam-documents/question-papers/' },
+};
+
+const verificationSubjects: CategorySubject[] = [
+  ['Eligibility', [
+    ['Educational records', 65, 'foundation', ['Degree certificates', 'Marksheets', 'Equivalence certificates', 'Professional registration']],
+    ['Identity and residency', 60, 'foundation', ['Photo identification', 'Birth date proof', 'Domicile certificate', 'Name discrepancy records']],
+  ]],
+  ['Application Records', [
+    ['Application review', 55, 'foundation', ['Submitted application', 'Admit card', 'Fee receipt', 'Post preference']],
+    ['Claim verification', 50, 'foundation', ['Category certificate', 'Disability certificate', 'Experience letters', 'Employer clearance']],
+  ]],
+];
+
 export function buildRoadmapForJob(job: Job): ExamRoadmap {
-  const identity = `${job.title} ${job.organization}`;
-  const curated = /\bssc\b|staff selection commission/i.test(identity) ? roadmaps[0]
-    : /\bupsc\b|union public service commission/i.test(identity) ? roadmaps[1]
-    : /\bibps\b|institute of banking personnel selection/i.test(identity) ? roadmaps[2]
-    : /\bbpsc\b|bihar public service commission/i.test(identity) ? roadmaps[3]
-    : /\bntpc\b/i.test(identity) && /\brrb\b|railway/i.test(identity) ? roadmaps[4] : undefined;
-  return curated ?? buildCustomRoadmap(job);
+  return roadmapForExamId(examIdFor(job)) ?? buildCustomRoadmap(job);
 }
 
 function buildCustomRoadmap(job: Job): ExamRoadmap {
-  const query = `${job.title} ${job.organization} ${job.category}`;
-  const syllabus = categorySyllabus[job.category] ?? ['General awareness and current affairs', 'Reasoning and numerical ability', 'Post-specific knowledge'];
-  const stages = job.selectionProcess?.filter(Boolean).length
-    ? job.selectionProcess.filter(Boolean)
-    : ['Prelims / Written examination', 'Mains / Skill / PET (if applicable)', 'Interview / Document verification (if applicable)'];
+  const query = [job.title, job.organization, job.category].filter(Boolean).join(' ');
+  const mapped = Object.hasOwn(categoryMaps, job.category) ? categoryMaps[job.category] : categoryMaps['State Govt'];
+  const selection = [...new Set(job.selectionProcess?.map(name => name.trim()).filter(Boolean))];
+  const archive = Object.hasOwn(categoryPaperArchives, job.category) ? categoryPaperArchives[job.category] : undefined;
+  const stages: CategoryStage[] = selection.length === 1
+    ? [[selection[0], mapped.flatMap(([, subjects]) => subjects)]]
+    : selection.length
+      ? selection.map((name, index) => [name, /document verification/i.test(name)
+          ? verificationSubjects
+          : /(?:physical|\bpet\b|\bpst\b)/i.test(name)
+            ? [fitness, ...mapped[Math.min(index, mapped.length - 1)][1].filter(entry => entry !== fitness).slice(0, 2)]
+            : mapped[Math.min(index, mapped.length - 1)][1]])
+      : mapped;
   return {
     name: job.title,
     noticeQuery: job.title,
-    stages: stages.map(name => stage(name, [subject(job.category, [topic(`${query} ${name}`, name, [
-      ...syllabus,
-      `Review the official ${job.organization} notification for the ${name} syllabus and requirements`,
-    ])])])),
+    stages: stages.map(([name, subjects]) => stage(name, [...new Set(subjects)].map(([label, topics]) =>
+      subject(label, topics.map(([title, weight, difficulty, items]) => {
+        const entry = topic(query, title, items, weight, difficulty);
+        if (archive) entry.pyqLinks.push(archive);
+        return entry;
+      })),
+    ))),
   };
 }
 
 const slug = (value: string) => value.normalize('NFKC').toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
-type FlagshipTopic = RoadmapTopic & Required<Pick<RoadmapTopic, 'weightage' | 'difficulty' | 'pyqYears'>>;
 type FlagshipStage = [
   stageName: string, subjectName: string, topicName: string, weightage: number,
-  difficulty: FlagshipTopic['difficulty'], syllabusItems: string[],
+  difficulty: CategoryTopic[2], syllabusItems: string[],
 ];
 
 function flagship(name: string, category: string, aliases: string[], entries: FlagshipStage[]): ExamRoadmap {
   return {
     id: slug(name), name, category, aliases, noticeQuery: name,
-    stages: entries.map(([stageName, subjectName, topicName, weightage, difficulty, syllabusItems]) => {
-      const links = topic(name, topicName, syllabusItems);
-      const label = `${name} 2024 previous papers`;
-      const entry: FlagshipTopic = {
-        ...links, weightage, difficulty,
-        pyqYears: [{ year: 2024, label, url: `https://www.google.com/search?q=${encodeURIComponent(label)}` }],
-      };
-      return stage(stageName, [subject(subjectName, [entry])]);
-    }),
+    stages: entries.map(([stageName, subjectName, topicName, weightage, difficulty, syllabusItems]) =>
+      stage(stageName, [subject(subjectName, [topic(name, topicName, syllabusItems, weightage, difficulty)])]),
+    ),
   };
 }
 
@@ -389,7 +547,7 @@ export function planForJob(job: Job, now = Date.now()): StudyPlan {
     return { id: slug(name), name, weeks: weeks[index], startDate, endDate: dayKey(cursor), topicIds: [], stageNames: [] };
   });
   const examId = examIdFor(job);
-  const roadmap = roadmapForExamId(examId) ?? buildCustomRoadmap(job);
+  const roadmap = buildRoadmapForJob(job);
   const topics = roadmapTopics(roadmap).sort((a, b) =>
     (b.topic.weightage ?? 0) - (a.topic.weightage ?? 0) || a.topic.name.localeCompare(b.topic.name),
   );
