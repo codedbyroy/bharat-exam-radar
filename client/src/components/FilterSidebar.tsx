@@ -1,7 +1,8 @@
+import { useEffect, useState } from 'react'
 import { RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { categories, centers, defaultFilters, qualifications, states, type Filters } from '../types'
 
-export const urgencyFilters = [['today', 'Expiring Today'], ['week', 'Closing in 7 days']] as const
+export const urgencyFilters = [['today', 'Expiring Today'], ['week', 'This Week']] as const
 type Urgency = typeof urgencyFilters[number][0]
 export type NoticeFilters = Filters & { urgency?: Urgency }
 
@@ -44,12 +45,22 @@ interface FilterSidebarProps {
   baseline?: Filters
 }
 
+function isValidAge(value: string) {
+  const age = Number(value)
+  return value === '' || (Number.isInteger(age) && age >= 16 && age <= 100)
+}
+
 export function FilterSidebar({ filters: f, setFilters: set, clear, hasCenters, hasDeadlines, baseline }: FilterSidebarProps) {
   const activeFilterCount = getActiveFilters(f, set, baseline).length
-  const status = f.status.toLowerCase().replace(/\s+/g, '_')
+  const status = f.status.trim().toLowerCase().replace(/[\s-]+/g, '_')
+  const [invalidAge, setInvalidAge] = useState<string | null>(null)
+  const age = invalidAge ?? f.age
+  const ageError = invalidAge !== null || !isValidAge(age)
+  useEffect(() => setInvalidAge(null), [f.age])
+
   const activeUrgency = urgencyFilters.find(([id]) => id === f.urgency)
 
-  return <aside className="filter-panel"><div className="filter-heading"><div><SlidersHorizontal size={17}/> <strong>Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}</strong></div>{(activeFilterCount > 0)&&<button className="text-button" onClick={clear}><RotateCcw size={13}/> Clear all</button>}</div><div className="filter-body"><div className="filter-section"><label>LEVEL</label><div className="filter-segment">{(['All','National','State'] as const).map(v=><button aria-pressed={f.level===v} className={f.level===v?'active':''} onClick={()=>set({...f,level:v})} key={v}>{v}</button>)}</div></div><div className="filter-section"><label htmlFor="state">STATE / UT</label><select id="state" value={f.state} onChange={e=>set({...f,state:e.target.value})}><option value="">All states & UTs</option>{states.map(x=><option key={x}>{x}</option>)}</select><div className="chips">{['Uttar Pradesh','Bihar','Rajasthan','Delhi','Maharashtra'].map(x=><button key={x} aria-pressed={f.state===x} className={f.state===x?'active':''} onClick={()=>set({...f,state:f.state===x?'':x})}>{x}</button>)}</div></div>
+  return <aside className="filter-panel"><div className="filter-heading"><div><SlidersHorizontal size={17}/> <strong>Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}</strong></div>{(activeFilterCount > 0)&&<button className="text-button" onClick={() => { setInvalidAge(null); clear() }}><RotateCcw size={13}/> Clear all</button>}</div><div className="filter-body"><div className="filter-section"><label>LEVEL</label><div className="filter-segment">{(['All','National','State'] as const).map(v=><button aria-pressed={f.level===v} className={f.level===v?'active':''} onClick={()=>set({...f,level:v})} key={v}>{v}</button>)}</div></div><div className="filter-section"><label htmlFor="state">STATE / UT</label><select id="state" value={f.state} onChange={e=>set({...f,state:e.target.value})}><option value="">All states & UTs</option>{states.map(x=><option key={x}>{x}</option>)}</select><div className="chips">{['Uttar Pradesh','Bihar','Rajasthan','Delhi','Maharashtra'].map(x=><button key={x} aria-pressed={f.state===x} className={f.state===x?'active':''} onClick={()=>set({...f,state:f.state===x?'':x})}>{x}</button>)}</div></div>
   <div className="filter-section">
     <label>EXAM CATEGORY</label>
     <div className="chips">{categories.map(category => {
@@ -60,7 +71,21 @@ export function FilterSidebar({ filters: f, setFilters: set, clear, hasCenters, 
       </button>
     })}</div>
   </div>
-  <div className="filter-section"><label>EXAM CENTRE PREFERENCE</label><div className="chips">{centers.map(x=><button key={x} disabled={!hasCenters} aria-pressed={f.centers.includes(x)} className={f.centers.includes(x)?'active':''} onClick={()=>set({...f,centers:f.centers.includes(x)?f.centers.filter(c=>c!==x):[...f.centers,x]})}>{x}</button>)}</div></div><div className="filter-section"><label htmlFor="qualification">QUALIFICATION</label><select id="qualification" value={f.qualification} onChange={e=>set({...f,qualification:e.target.value})}><option value="">Any qualification</option>{qualifications.map(x=><option key={x}>{x}</option>)}</select></div><p className="filter-helper">Selected eligibility filters exclude notices with unknown requirements.</p><div className="filter-section"><label htmlFor="age">ASPIRANT AGE</label><input id="age" type="number" min="16" max="100" placeholder="Enter your age" value={f.age} onChange={e=>set({...f,age:e.target.value})}/></div>
+  <div className="filter-section"><label>EXAM CENTRE PREFERENCE</label><div className="chips">{centers.map(x=><button key={x} disabled={!hasCenters} aria-pressed={f.centers.includes(x)} className={f.centers.includes(x)?'active':''} onClick={()=>set({...f,centers:f.centers.includes(x)?f.centers.filter(c=>c!==x):[...f.centers,x]})}>{x}</button>)}</div></div><div className="filter-section"><label htmlFor="qualification">QUALIFICATION</label><select id="qualification" value={f.qualification} onChange={e=>set({...f,qualification:e.target.value})}><option value="">Any qualification</option>{qualifications.map(x=><option key={x}>{x}</option>)}</select></div><p className="filter-helper">Selected eligibility filters exclude notices with unknown requirements.</p><div className="filter-section">
+    <label htmlFor="age">ASPIRANT AGE</label>
+    <input id="age" type="number" min="16" max="100" step="1" placeholder="Enter your age"
+      value={age} aria-invalid={ageError} aria-describedby={ageError ? 'filter-age-error' : undefined}
+      onChange={event => {
+        const { value, validity } = event.currentTarget
+        if (validity.badInput || !isValidAge(value)) {
+          setInvalidAge(value)
+          return
+        }
+        setInvalidAge(null)
+        set({ ...f, age: value })
+      }}/>
+    {ageError && <p id="filter-age-error" className="filter-helper" role="alert">Enter a whole-number age from 16 to 100.</p>}
+  </div>
   <div className="filter-section">
     <label htmlFor="status">STATUS</label>
     <select id="status" value={activeUrgency?.[0] ?? status}
