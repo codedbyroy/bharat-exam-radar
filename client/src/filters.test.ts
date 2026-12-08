@@ -57,7 +57,7 @@ it('keeps unknown requirements while excluding known conflicts', () => {
  expect(matchesProfile({ ...job, qualification: ['Diploma'] }, profile)).toBe(false)
  const renderCard = (notice: Job) => renderToStaticMarkup(createElement(JobCard, { job: notice, eligibilityMatch: badgeEligibilityMatches(notice, profile.qualification, profile.age), bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
  expect(renderCard(job)).not.toContain('Eligibility unknown')
- expect(renderCard({ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] })).toContain('Eligibility match')
+ expect(renderCard({ ...job, minAge: 18, maxAge: 30, qualification: ['Graduate'] })).toContain('Eligibility: Matches your preferences')
 })
 
 it('ranks profile matches without requiring a preferred centre and falls back when strict matches are empty', () => {

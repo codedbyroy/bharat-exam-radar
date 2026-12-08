@@ -15,6 +15,17 @@ vi.mock('express', () => {
 vi.mock('../services/store.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../services/store.js')>()), readStore: async () => structuredClone(state), updateStore: vi.fn(async (update: (store: typeof state) => void) => { update(state); return state }) }))
 import '../index.js'
 
+function mockResponse(json = vi.fn()) {
+ const res = { json, set: vi.fn() }
+ return { ...res, status: vi.fn(() => res) }
+}
+
+it('sets no-store on health responses', async () => {
+ const res = mockResponse()
+ await handlers.get('/api/health')!({}, res)
+ expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
+})
+
 it('prefers newer source revisions or enrichment timestamps among enriched duplicates', async () => {
  const { normalizeJobs } = await import('../services/store.js')
  const old = {id:'same', title:'old', enrichedAt:'2026-01-01', dateModified:'2026-01-01'}
@@ -38,15 +49,18 @@ it('does not retain stale enrichment from an older source revision', async () =>
 })
 
 it('returns no seed records from empty store endpoints', async () => {
- const json = vi.fn()
- const status = vi.fn(() => ({ json }))
- const res = { json, status }
+ const res = mockResponse()
+ const { json, status, set } = res
  const next = vi.fn()
  await handlers.get('/api/jobs')!({ query: {} }, res, next)
  expect(json).toHaveBeenLastCalledWith([])
+ expect(set).toHaveBeenCalledWith('Cache-Control', 'public, max-age=300')
+ set.mockClear()
  await handlers.get('/api/jobs/:id')!({ params: { id: 'upsc-cse-2025' } }, res, next)
  expect(status).toHaveBeenCalledWith(404)
+ expect(set).not.toHaveBeenCalled()
  await handlers.get('/api/meta')!({}, res, next)
+ expect(set).toHaveBeenCalledWith('Cache-Control', 'public, max-age=300')
  expect(json.mock.lastCall?.[0].states).toEqual([])
  expect(json.mock.lastCall?.[0].facets.category).toEqual({})
  expect(next).not.toHaveBeenCalled()
@@ -59,7 +73,7 @@ it('accepts repeated and comma-separated category parameters in requests', async
   for (const query of ['category=SSC&category=UPSC', 'category=SSC,%20UPSC,,', 'targetCategories=SSC&targetCategories=UPSC', 'targetCategories=SSC,%20UPSC']) {
    const json = vi.fn()
    const next = vi.fn()
-   await handlers.get('/api/jobs')!({ query: parse(query) }, { json }, next)
+   await handlers.get('/api/jobs')!({ query: parse(query) }, mockResponse(json), next)
    expect(next).not.toHaveBeenCalled()
    expect(json).toHaveBeenCalled()
    expect(spy.mock.lastCall?.[1].categories).toEqual(['SSC', 'UPSC'])
@@ -68,18 +82,20 @@ it('accepts repeated and comma-separated category parameters in requests', async
 })
 
 
-it('enriches a rojgarresult notice on request', async () => {
+it('serves a stored Rojgar Result notice without fetching its source', async () => {
  const { parseHtmlToJobs } = await import('../services/aggregator.js')
  const [job] = parseHtmlToJobs('<a href="/notice/test">SSC Recruitment 2026</a>', 'Rojgar Result', 'https://rojgarresult.com')
  state.jobs = [job]
- vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>')))
+ vi.stubGlobal('fetch', vi.fn())
  try {
   const json = vi.fn(), next = vi.fn()
-  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
+  const res = mockResponse(json)
+  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, res, next)
+  expect(res.set).toHaveBeenCalledWith('Cache-Control', 'public, max-age=300')
   expect(next).not.toHaveBeenCalled()
-  expect(fetch).toHaveBeenCalled()
-  expect(json.mock.lastCall?.[0].lastDate).toBe('2027-01-01')
-  expect(state.jobs[0].lastDate).toBe('2027-01-01')
+  expect(fetch).not.toHaveBeenCalled()
+  expect(json).toHaveBeenCalledWith(job)
+  expect(state.jobs[0]).toEqual(job)
  } finally { state.jobs = []; vi.unstubAllGlobals() }
 })
 
@@ -90,12 +106,12 @@ it('enriches and persists article details on first request', async () => {
  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>')))
  try {
   const json = vi.fn(), next = vi.fn()
-  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
+  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, mockResponse(json), next)
   expect(next).not.toHaveBeenCalled()
   expect(json.mock.lastCall?.[0].lastDate).toBe('2027-01-01')
   expect(state.jobs[0].importantDates).toHaveLength(1)
   expect(state.jobs[0].enrichedAt).toBeUndefined()
-  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
+  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, mockResponse(json), next)
   expect(fetch).toHaveBeenCalledTimes(2)
  } finally { state.jobs = []; vi.unstubAllGlobals() }
 })
@@ -105,9 +121,9 @@ it('defaults to national jobs and supports hiding expired jobs', async () => {
  const filter = await import('../services/filterEngine.js')
  const spy = vi.spyOn(filter, 'filterJobs')
  try {
-  await handlers.get('/api/jobs')!({query:{}}, {json:vi.fn()}, vi.fn())
+  await handlers.get('/api/jobs')!({query:{}}, mockResponse(), vi.fn())
   expect(spy.mock.lastCall?.[1].includeNational).toBe(true)
-  await handlers.get('/api/jobs')!({query:{includeNational:'false',hideExpired:'true'}}, {json:vi.fn()}, vi.fn())
+  await handlers.get('/api/jobs')!({query:{includeNational:'false',hideExpired:'true'}}, mockResponse(), vi.fn())
   expect(spy.mock.lastCall?.[1]).toMatchObject({includeNational:false,hideExpired:true})
   const job = {lastDate:'2000-01-01',status:'active',postedAt:'', state:'',level:'state',category:'',examCenters:[],qualification:[],id:'x'} as any
   expect(filter.filterJobs([job,{...job,id:'r',status:'result'},{...job,id:'a',status:'admit_card'}],{hideExpired:true}).map(j=>j.id)).toEqual(['r','a'])
@@ -123,11 +139,14 @@ it('shares overlapping sync and retains existing enriched and missing jobs', asy
  state.jobs=[old,{id:'2',sourceUrl:'https://example.com/2'}]
  try {
   const a=vi.fn(), b=vi.fn(), next=vi.fn()
-  const first=handlers.get('/api/sync')!({}, {json:a}, next)
-  const second=handlers.get('/api/sync')!({}, {json:b}, next)
+  const firstResponse = mockResponse(a), secondResponse = mockResponse(b)
+  const first=handlers.get('/api/sync')!({}, firstResponse, next)
+  const second=handlers.get('/api/sync')!({}, secondResponse, next)
   await vi.waitFor(()=>expect(spy).toHaveBeenCalledTimes(1))
   resolve({jobs:[{...old,title:'fresh',enrichedAt:undefined}],portals:[]})
   await Promise.all([first,second])
+  expect(firstResponse.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
+  expect(secondResponse.set).toHaveBeenCalledWith('Cache-Control', 'no-store')
   expect(next).not.toHaveBeenCalled()
   expect(state.jobs).toHaveLength(2)
   expect(state.jobs[0].title).toBe('enriched')
@@ -147,7 +166,7 @@ it('preserves an expired job protected by bookmarkedIds during sync', async () =
  })
  try {
   const json=vi.fn(), next=vi.fn()
-  await handlers.get('/api/sync')!({body:{bookmarkedIds:['expired']}}, {json}, next)
+  await handlers.get('/api/sync')!({body:{bookmarkedIds:['expired']}}, mockResponse(json), next)
   expect(next).not.toHaveBeenCalled()
   expect(state.jobs).toContainEqual(stale)
  } finally { spy.mockRestore(); state.jobs=[] }
@@ -161,7 +180,7 @@ it('preserves concurrent store changes during detail extraction', async () => {
  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(r => { resolve = r })))
  try {
   const json=vi.fn(), next=vi.fn()
-  const pending=handlers.get('/api/jobs/:id')!({params:{id:job.id}}, {json}, next)
+  const pending=handlers.get('/api/jobs/:id')!({params:{id:job.id}}, mockResponse(json), next)
   await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
   state.jobs[0]={...job, title:'Concurrent title', dateModified:'2099-01-01'}
   resolve(new Response('<p>Last Date: 01/01/2027</p>'))
@@ -181,7 +200,7 @@ it('rejects stale detail extraction when stage-one facts change without a date c
  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(r => { resolve = r })))
  try {
   const json=vi.fn(), next=vi.fn()
-  const pending=handlers.get('/api/jobs/:id')!({params:{id:job.id}}, {json}, next)
+  const pending=handlers.get('/api/jobs/:id')!({params:{id:job.id}}, mockResponse(json), next)
   await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
   state.jobs[0]={...job, title:'Updated stage-one title', stageOneHash:'after'}
   resolve(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>'))
@@ -203,7 +222,7 @@ it('persists enriched arrays after separate store reads', async () => {
  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<table><tr><th>Important Dates</th></tr><tr><td>Last Date</td><td>01/01/2027</td></tr></table>')))
  try {
   const next = vi.fn()
-  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json: vi.fn() }, next)
+  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, mockResponse(), next)
   expect(next).not.toHaveBeenCalled()
   expect(state.jobs[0].importantDates).not.toEqual(job.importantDates)
  } finally { state.jobs = []; vi.unstubAllGlobals() }
@@ -272,7 +291,7 @@ it('normalizes duplicate IDs and canonical URLs after sync', async () => {
  vi.mocked(store.updateStore).mockImplementationOnce(update => actual.updateStore(s => { s.jobs.push(...jobs as any); s.bookmarks.push('other'); update(s) }))
  try {
   const json=vi.fn(), next=vi.fn()
-  await handlers.get('/api/sync')!({}, {json}, next)
+  await handlers.get('/api/sync')!({}, mockResponse(json), next)
   expect(next).not.toHaveBeenCalled()
   expect(json.mock.lastCall?.[0].jobs).toHaveLength(1)
   expect(json.mock.lastCall?.[0].jobs[0]).toMatchObject({id:'same',enrichedAt:'now'})
@@ -292,7 +311,7 @@ it('fallback sync keeps fresh stage-one fields and enriched details', async () =
  try {
   await import('../index.js')
   const json=vi.fn(), next=vi.fn()
-  await handlers.get('/api/sync')!({}, {json}, next)
+  await handlers.get('/api/sync')!({}, mockResponse(json), next)
   expect(next).not.toHaveBeenCalled()
   expect(state.jobs[0]).toMatchObject({lastDate:'2028-01-01',vacancies:20,summary:'Details'})
  } finally { vi.doUnmock('../services/aggregator.js'); state.jobs=[] }
@@ -307,9 +326,9 @@ it('collects bookmarks from overlapping sync callers', async () => {
  state.jobs = [{id:'first'}, {id:'second'}, {id:'unprotected'}]
  try {
   const next = vi.fn()
-  const first = handlers.get('/api/sync')!({body:{bookmarkedIds:['first']}}, {json:vi.fn()}, next)
+  const first = handlers.get('/api/sync')!({body:{bookmarkedIds:['first']}}, mockResponse(), next)
   await vi.waitFor(() => expect(spy).toHaveBeenCalled())
-  const second = handlers.get('/api/sync')!({body:{protectedBookmarkIds:['second']}}, {json:vi.fn()}, next)
+  const second = handlers.get('/api/sync')!({body:{protectedBookmarkIds:['second']}}, mockResponse(), next)
   release(); await Promise.all([first, second])
   expect(state.jobs.map(job => job.id)).toEqual(['first', 'second'])
   expect(next).not.toHaveBeenCalled()
@@ -328,9 +347,9 @@ it('starts a fresh sync for bookmarks arriving during endpoint store update', as
  vi.mocked(store.updateStore).mockImplementationOnce(async update => { entered(); await blocked; update(state); return state as any })
  try {
   const next = vi.fn()
-  const first = handlers.get('/api/sync')!({}, {json:vi.fn()}, next)
+  const first = handlers.get('/api/sync')!({}, mockResponse(), next)
   await updating
-  const second = handlers.get('/api/sync')!({body:{bookmarkedIds:['expired']}}, {json:vi.fn()}, next)
+  const second = handlers.get('/api/sync')!({body:{bookmarkedIds:['expired']}}, mockResponse(), next)
   release()
   await Promise.all([first, second])
   expect(sync).toHaveBeenCalledTimes(2)
@@ -355,9 +374,9 @@ it('starts a fresh protected sync after an endpoint store update fails', async (
  vi.mocked(store.updateStore).mockImplementationOnce(async () => { entered(); await blocked; throw error })
  try {
   const firstNext = vi.fn(), secondNext = vi.fn(), json = vi.fn()
-  const first = handlers.get('/api/sync')!({}, {json:vi.fn()}, firstNext)
+  const first = handlers.get('/api/sync')!({}, mockResponse(), firstNext)
   await updating
-  const second = handlers.get('/api/sync')!({body:{bookmarkedIds:['expired']}}, {json}, secondNext)
+  const second = handlers.get('/api/sync')!({body:{bookmarkedIds:['expired']}}, mockResponse(json), secondNext)
   release()
   await Promise.all([first, second])
   expect(firstNext).toHaveBeenCalledWith(error)
@@ -389,10 +408,10 @@ it('restores a pruned job bookmarked during the endpoint store update', async ()
  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
  try {
   const next = vi.fn(), json = vi.fn()
-  const first = handlers.get('/api/sync')!({}, {json:vi.fn()}, next)
+  const first = handlers.get('/api/sync')!({}, mockResponse(), next)
   await updating
   expect(state.jobs).toEqual([])
-  const second = handlers.get('/api/sync')!({body:{bookmarkedIds:[expired.id]}}, {json}, next)
+  const second = handlers.get('/api/sync')!({body:{bookmarkedIds:[expired.id]}}, mockResponse(json), next)
   release()
   await Promise.all([first, second])
   expect(next).not.toHaveBeenCalled()
@@ -414,7 +433,7 @@ it('returns the existing job when enrichment throws', async () => {
  const log = vi.spyOn(console, 'error').mockImplementation(() => {})
  try {
   const json = vi.fn(), next = vi.fn()
-  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, { json }, next)
+  await handlers.get('/api/jobs/:id')!({ params: { id: job.id } }, mockResponse(json), next)
   expect(json).toHaveBeenCalledWith(job)
   expect(next).not.toHaveBeenCalled()
   expect(log).toHaveBeenCalledWith('Job enrichment failed:', error)

@@ -2,7 +2,10 @@ import { noticeSummary } from './components/summary'
 import { formatStatus } from './components/format'
 import { describe, expect, it, vi } from 'vitest'
 import { api } from './api'
-import { createElement } from 'react'
+import { parseHTML } from 'linkedom'
+import { act, createElement, StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { ProfileModal } from './components/ProfileModal'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { eligibilityMatches, badgeEligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs } from './App'
 import { JobCard } from './components/JobCard'
@@ -12,6 +15,34 @@ import { emptyProfile, type Job } from './types'
 
 const job: Job = { id: '1', title: 'Exam notice', organization: 'Board', category: 'SSC', qualification: [], minAge: 0, maxAge: 0, state: 'All India', notificationUrl: 'https://example.org/notice', applyUrl: 'https://example.org/notice' }
 describe('notice presentation', () => {
+ it('renders sanitized links and mobile layout classes in the modal', () => {
+  const html = renderToStaticMarkup(createElement(JobDetailModal, {
+   job: {
+    ...job,
+    title: '<script>unsafe</script>',
+    applyUrl: 'https://alice:secret@example.org/notice',
+    sourceUrl: 'http://127.0.0.1:3001/notice',
+    officialSiteUrl: 'javascript:alert(1)',
+   },
+   close: () => {},
+   bookmarked: false,
+   onBookmark: () => {},
+  }))
+
+  expect(html).toContain('role="dialog"')
+  expect(html).toContain('aria-modal="true"')
+  expect(html).toContain('&lt;script&gt;unsafe&lt;/script&gt;')
+  expect(html).not.toContain('<script>')
+  for (const modifier of ['detail-modal--responsive', 'detail-modal__tabs', 'detail-modal__actions']) {
+   expect(html).toContain(modifier)
+  }
+  expect(html).not.toContain('alice:secret@example.org')
+  expect(html).not.toContain('127.0.0.1')
+  expect(html).not.toContain('Apply on example.org')
+  expect(html).not.toContain('alice')
+  expect(html).not.toContain('secret')
+ })
+
  it('formats syllabus status', () => { expect(formatStatus('syllabus')).toBe('Syllabus') })
  it('includes unknown eligibility in personalised results', () => {
   expect(eligibilityMatches(job, 'Graduate', '')).toBe(true)
@@ -22,20 +53,20 @@ describe('notice presentation', () => {
  it('shows eligibility match only when explicitly supplied', () => {
   const eligible = { ...job, qualification: ['Graduate'], minAge: 18, maxAge: 30 }
   const render = (eligibilityMatch: boolean) => renderToStaticMarkup(createElement(JobCard, { job: eligible, eligibilityMatch, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
-  expect(render(false)).not.toContain('Eligibility match')
-  expect(render(badgeEligibilityMatches(eligible, 'Graduate', 25))).toContain('Eligibility match')
-  expect(render(badgeEligibilityMatches(eligible, 'Graduate', 35))).not.toContain('Eligibility match')
-  expect(render(badgeEligibilityMatches(eligible, 'Graduate', ''))).not.toContain('Eligibility match')
-  expect(render(badgeEligibilityMatches(eligible, '', 25))).not.toContain('Eligibility match')
-  expect(render(badgeEligibilityMatches({ ...eligible, qualification: [] }, 'Graduate', 25))).not.toContain('Eligibility match')
-  expect(render(badgeEligibilityMatches({ ...eligible, maxAge: 0 }, 'Graduate', 25))).not.toContain('Eligibility match')
+  expect(render(false)).not.toContain('Eligibility: Matches your preferences')
+  expect(render(badgeEligibilityMatches(eligible, 'Graduate', 25))).toContain('Eligibility: Matches your preferences')
+  expect(render(badgeEligibilityMatches(eligible, 'Graduate', 35))).not.toContain('Eligibility: Matches your preferences')
+  expect(render(badgeEligibilityMatches(eligible, 'Graduate', ''))).not.toContain('Eligibility: Matches your preferences')
+  expect(render(badgeEligibilityMatches(eligible, '', 25))).not.toContain('Eligibility: Matches your preferences')
+  expect(render(badgeEligibilityMatches({ ...eligible, qualification: [] }, 'Graduate', 25))).not.toContain('Eligibility: Matches your preferences')
+  expect(render(badgeEligibilityMatches({ ...eligible, maxAge: 0 }, 'Graduate', 25))).not.toContain('Eligibility: Matches your preferences')
   expect(badgeEligibilityMatches(job, 'Graduate', '')).toBe(false)
  })
  it('hides missing details and displays distinct link actions', () => {
   const card = renderToStaticMarkup(createElement(JobCard, { job, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
   const detail = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...job, applyUrl: 'https://example.org/apply' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
   expect(card).toContain('Location: All India')
-  expect(card).not.toContain('Eligibility unknown')
+  expect(card).toContain('Eligibility: Check notice')
   expect(card).toContain('Check notice')
   expect(detail).not.toContain('Unknown')
   expect(card).not.toContain('% MATCH')
@@ -90,6 +121,8 @@ describe('notice presentation', () => {
   expect(html).toContain('Last successful sync:')
   expect(html).toContain('Not synced yet')
   expect(html).toContain('Retained listings may be stale')
+  expect(html).toMatch(/<details class="portals"><summary>Portal sync status<\/summary>.*Retained listings may be stale.*<\/details>/)
+  expect(html).not.toMatch(/<details[^>]*\sopen(?:=|>)/)
   expect(html).toContain('B · Last successful sync: Never')
   expect(html).not.toContain('online')
  })
@@ -110,6 +143,9 @@ it('labels aggregator and official destinations safely', () => {
  expect(destinationLabel('https://www.freejobalert.com/notice', 'Apply')).toBe('View notice on www.freejobalert.com')
  expect(destinationLabel('https://ibpsreg.ibps.in/apply', 'Apply')).toBe('Apply on ibpsreg.ibps.in')
  expect(destinationLabel('javascript:alert(1)', 'Apply')).toBe('')
+ expect(destinationLabel('http://LOCALHOST.:8080/notice', 'Apply')).toBe('')
+ expect(destinationLabel('http://127.1/notice', 'Apply')).toBe('')
+ expect(destinationLabel('https://alice:secret@example.org/notice', 'Apply')).toBe('')
 })
 
 it('syncs enriched details to the grid and matches trending source URLs', () => {
@@ -120,10 +156,11 @@ it('syncs enriched details to the grid and matches trending source URLs', () => 
  expect(findTrendingJob(jobs, { title: 'Exam notice', url: 'https://example.org/other' })).toBeUndefined()
  const card = renderToStaticMarkup(createElement(JobCard, { job: jobs[0], bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
  expect(card).toContain('42 vacancies')
- expect(card).toContain('Graduate')
- expect(card).toContain('First sentence. Second sentence.')
+ expect(card).not.toContain('Eligibility:')
+ expect(card).not.toContain('Graduate')
+ expect(card).not.toContain('First sentence. Second sentence.')
  const detail = renderToStaticMarkup(createElement(JobDetailModal, { job: { ...updated, publishedAt: '2026-12-01', examDate: '2027-02-01' }, close: () => {}, bookmarked: false, onBookmark: () => {} }))
- for (const value of ['Vacancies', 'Qualification', 'Posted Date', 'Exam Date', '01 Feb 2027']) expect(detail).toContain(value)
+ for (const value of ['Vacancies', 'Qualification', 'Posted Date', 'Exam Date', '01 Feb 2027', 'Graduate', 'First sentence. Second sentence.']) expect(detail).toContain(value)
 })
 
 it('discards a detail response that resolves after sync', async () => {
@@ -152,10 +189,89 @@ it('discards a detail response that resolves after sync', async () => {
   }
  })
 
+it.each([
+ 'http://127.0.0.0/',
+ 'http://127.255.255.255:3001/',
+ 'http://127.1/',
+ 'http://[::1]/',
+ 'http://[0:0:0:0:0:0:0:1]/',
+ 'http://::1/',
+ 'http://[::ffff:127.0.0.1]/',
+ 'https://[::FFFF:7FFF:FFFF]/',
+ 'https://Nested.App.LOCALHOST.:443/',
+])('rejects local notice links (%s)', url => {
+ expect(destinationLabel(url, 'Apply')).toBe('')
+ expect(hasDistinctOfficialLink('https://source.example/notice', [url])).toBe(false)
+})
+
+it.each([
+ ['http://128.0.0.1/', '128.0.0.1'],
+ ['http://[::ffff:128.0.0.1]/', '[::ffff:8000:1]'],
+ ['https://127.example/', '127.example'],
+ ['https://app.localhost.example/', 'app.localhost.example'],
+])('allows other notice hosts (%s)', (url, hostname) => {
+ expect(destinationLabel(url, 'Apply')).toBe(`Apply on ${hostname}`)
+})
+
 it('detects valid official links on a different hostname', () => {
  const source = 'https://source.example/notice'
- expect(hasDistinctOfficialLink(source, ['https://SOURCE.example/other', 'javascript://other.example', 'invalid'])).toBe(false)
+ expect(hasDistinctOfficialLink(source, ['https://SOURCE.example/other', 'javascript://other.example', 'http://127.0.0.1', 'http://localhost', 'invalid'])).toBe(false)
  expect(hasDistinctOfficialLink(source, ['https://source.example/other', 'http://official.gov/apply'])).toBe(true)
  expect(hasDistinctOfficialLink(source, [])).toBe(false)
  expect(hasDistinctOfficialLink('invalid', ['https://official.gov'])).toBe(false)
+})
+
+import { isSafeHttpUrl } from './data/roadmaps'
+
+it('rejects credentials in notice links', () => {
+ expect(destinationLabel('https://user:pass@evil.example/x', 'Apply')).toBe('')
+ expect(hasDistinctOfficialLink('https://src.example/n', ['https://user:pass@evil.example/x'])).toBe(false)
+})
+
+it.each([
+ 'http://10.0.0.1/',
+ 'http://172.16.0.1/',
+ 'http://192.168.0.5/',
+ 'http://169.254.169.254/latest',
+ 'http://0.0.0.0/',
+ 'http://[fd00::1]/',
+ 'http://[fe80::1]/',
+ 'http://[::ffff:192.168.0.5]/',
+])('rejects private and link-local URLs (%s)', url => {
+ expect(isSafeHttpUrl(url)).toBeUndefined()
+})
+
+it.each(['http://172.32.0.1/', 'http://128.0.0.1/'])('allows public IPv4 URLs (%s)', url => {
+ expect(isSafeHttpUrl(url)?.href).toBe(url)
+})
+
+it('normalizes the hostname to lowercase', () => {
+ expect(isSafeHttpUrl('https://SSC.gov.in/x')?.hostname).toBe('ssc.gov.in')
+})
+
+it('locks background scroll while ProfileModal is mounted and restores it on unmount', () => {
+  const { window, document } = parseHTML('<html><body><main></main></body></html>')
+  vi.stubGlobal('window', window)
+  vi.stubGlobal('document', document)
+  vi.stubGlobal('HTMLElement', window.HTMLElement)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+
+  document.body.style.overflow = 'scroll'
+  const previousOverflow = document.body.style.overflow
+  const root = createRoot(document.querySelector('main')!)
+  try {
+    act(() => root.render(createElement(StrictMode, null, createElement(ProfileModal, {
+      profile: emptyProfile,
+      close: vi.fn(),
+      save: vi.fn(),
+    }))))
+    expect(document.body.style.overflow).toBe('hidden')
+  } finally {
+    try {
+      act(() => root.unmount())
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  }
+  expect(document.body.style.overflow).toBe(previousOverflow)
 })
