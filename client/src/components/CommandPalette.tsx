@@ -3,6 +3,10 @@ import { Command } from 'cmdk'
 import { categories, states, type Filters, type Job } from '../types'
 import './command-palette.css'
 
+function normalizeStatus(status: string): string {
+  return status.trim().toLowerCase().replace(/[\s-]+/g, '_')
+}
+
 export function CommandPalette({ open, setOpen, jobs, onJob, onFilter }: { open: boolean; setOpen: (open: boolean) => void; jobs: Job[]; onJob: (job: Job) => void; onFilter: (filters: Partial<Filters>, saved?: boolean) => void }) {
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
@@ -44,7 +48,13 @@ export function CommandPalette({ open, setOpen, jobs, onJob, onFilter }: { open:
     <Command.List>
       <Command.Empty>No matches found.</Command.Empty>
       <Command.Group heading="Status">
-        {([['Active', 'active'], ['Closing Soon', 'closing_soon'], ['Admit Card', 'admit_card'], ['Result', 'result'], ['Saved', 'saved']] as const).filter(([label]) => matches(label)).map(([label, value]) => <Command.Item key={value} value={label} onSelect={() => select(() => onFilter(value === 'saved' ? {} : { status: value }, value === 'saved'))}>{label}</Command.Item>)}
+        {['Active', 'Closing Soon', 'Admit Card', 'Result', 'Saved']
+          .filter(label => normalizeStatus(label).includes(normalizeStatus(normalizedQuery)))
+          .map(label => {
+            const status = normalizeStatus(label)
+            const saved = status === 'saved'
+            return <Command.Item key={status} value={label} onSelect={() => select(() => onFilter(saved ? {} : { status }, saved))}>{label}</Command.Item>
+          })}
       </Command.Group>
       <Command.Group heading="Exam categories">{categories.filter(matches).map(category => <Command.Item key={category} value={`category ${category}`} onSelect={() => select(() => onFilter({ category: '', categories: [category] }))}>{category}</Command.Item>)}</Command.Group>
       <Command.Group heading="States">{states.filter(matches).map(state => <Command.Item key={state} value={`state ${state}`} onSelect={() => select(() => onFilter({ state }))}>{state}</Command.Item>)}</Command.Group>
