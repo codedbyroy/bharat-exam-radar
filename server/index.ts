@@ -2,15 +2,23 @@ try { process.loadEnvFile('.env'); } catch {}
 import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
-import { getInitialPortalStatuses, enrichJobDetail, supportsEnrichment } from './services/aggregator.js';
+import { getInitialPortalStatuses } from './services/aggregator.js';
 import { filterJobs, getFacets } from './services/filterEngine.js';
-import { normalizeJobs, readStore, updateStore } from './services/store.js';
+import { readStore, updateStore } from './services/store.js';
 import type { ExamCategory, FilterQuery } from './types.js';
 const app=express(); app.use(cors()); app.use(express.json());
 app.get('/api/health',(_req,res)=>{res.set('Cache-Control', 'no-store'); res.json({status:'ok'});});
 app.get('/api/jobs',async(req,res,next)=>{try {const s=await readStore(); const q=req.query as Record<string,string>; const query:FilterQuery & {hideExpired?:boolean}={...q,category:undefined,categories:[req.query.category,req.query.targetCategories].flatMap(value=>Array.isArray(value)?value:[value]).flatMap(value=>typeof value==='string'?value.split(','):[]).map(c=>c.trim()).filter(Boolean) as ExamCategory[],includeNational:q.includeNational!=='false',hideExpired:q.hideExpired==='true',age:q.age?Number(q.age):undefined,bookmarkedOnly:q.bookmarkedOnly==='true',bookmarks:s.bookmarks}; res.set('Cache-Control', 'public, max-age=300'); res.json(filterJobs(s.jobs,query));}catch(e){next(e)}});
-const sameValue = (a: unknown, b: unknown) => (typeof a === 'object' && a !== null) || (typeof b === 'object' && b !== null) ? JSON.stringify(a) === JSON.stringify(b) : a === b;
-app.get('/api/jobs/:id',async(req,res,next)=>{try {const s=await readStore(); let job=s.jobs.find(j=>j.id===req.params.id); if(!job) return res.status(404).json({error:'Job not found'}); if(!job.enrichedAt && supportsEnrichment(job.sourceUrl)) { const original=job; let enriched; try { enriched=await enrichJobDetail(original); } catch (error) { console.error('Job enrichment failed:', error); res.set('Cache-Control', 'public, max-age=300'); return res.json(original); } await updateStore(store=>{store.jobs=normalizeJobs(store.jobs); const index=store.jobs.findIndex(j=>j.id===original.id); if(index<0) return; const current=store.jobs[index]; if ((current.enrichedAt && current.enrichedAt !== original.enrichedAt) || (current.dateModified ?? '') !== (original.dateModified ?? '') || (current.stageOneHash ?? '') !== (original.stageOneHash ?? '')) { job=current; return; } const merged={...current}; for(const key of Object.keys(enriched) as (keyof typeof enriched)[]) { const value=enriched[key], before=original[key], now=current[key]; const empty=now == null || now === '' || now === 0 || (Array.isArray(now) && !now.length); if (!sameValue(value, before) && (empty || sameValue(now, before))) Object.assign(merged,{[key]:value}); } store.jobs[index]=merged; job=merged;}); } res.set('Cache-Control', 'public, max-age=300'); res.json(job);}catch(e){next(e)}});
+// Sync enriches the stored listings. Detail reads serve that snapshot in both runtimes.
+app.get('/api/jobs/:id', async (req, res, next) => {
+  try {
+    const { jobs } = await readStore();
+    const job = jobs.find(job => job.id === req.params.id);
+    if (!job) return res.status(404).json({ error: 'Job not found' });
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json(job);
+  } catch (error) { next(error); }
+});
 app.get('/api/exams/:key', async (req, res, next) => {
   try {
     const { jobs } = await readStore();
