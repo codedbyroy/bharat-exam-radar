@@ -13,20 +13,26 @@ const deadlineFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Kolkata',
   day: 'numeric',
   month: 'short',
+  year: 'numeric',
 })
 
 function calendarDay(value: Date | number) {
   const parts = istCalendar.formatToParts(value)
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(value => value.type === type)?.value
-  return Date.parse(`${part('year')}-${part('month')}-${part('day')}T00:00:00Z`)
+  return Date.parse(`${part('year')?.padStart(4, '0')}-${part('month')}-${part('day')}T00:00:00Z`)
 }
 
 export function validCalendarDay(value?: string): number {
- const date = value?.trim() ?? ''
- const day = date.slice(0, 10)
- if (!/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(date) || !Number.isFinite(Date.parse(date))) return NaN
- const timestamp = Date.parse(day + 'T00:00:00Z')
- return Number.isFinite(timestamp) && new Date(timestamp).toISOString().slice(0, 10) === day ? timestamp : NaN
+  const date = value?.trim() ?? ''
+  const match = /^(\d{4}-\d{2}-\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(date)
+  if (!match || match[1].startsWith('0000-')) return NaN
+
+  const day = Date.parse(match[1] + 'T00:00:00Z')
+  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== match[1]) return NaN
+  if (date.length === 10) return day
+
+  const instant = Date.parse(match[2] ? date : date + '+05:30')
+  return Number.isFinite(instant) ? calendarDay(instant) : NaN
 }
 const dayMs = 86_400_000
 
@@ -47,29 +53,43 @@ function jobTiming(job: Job, today: number) {
     : status === 'admit_card' ? 'Admit card'
     : status === 'answer_key' ? 'Answer key' : null
   if (notice) {
+    const subject = notice.toLowerCase()
+    const action = notice === 'Result'
+      ? '(?:release|released|publication|published|declaration|declared|announcement|announced)'
+      : '(?:release|released|publication|published|issuance|issued|availability|available)'
+    const releaseLabel = new RegExp(
+      `^(?:${subject} ${action}|${action} of ${subject})(?: date)?$`,
+    )
+    for (const event of job.importantDates ?? []) {
+      const label = event.label.trim().toLowerCase().replace(/[\s_-]+/g, ' ')
+      if (!releaseLabel.test(label)) continue
+      const date = strictDateOnly(event.date)
+      if (date) return { label: `${notice} · Release date`, date }
+    }
     const exam = strictDateOnly(job.examDate)
     return exam ? { label: `${notice} · Exam date`, date: exam } : { label: `${notice} · Check notice` }
   }
   if (status === 'syllabus') return { label: 'Syllabus' }
 
   const deadline = strictDateOnly(job.lastDate)
-  if (status === 'closed' || status === 'expired') return { label: 'Closed', date: deadline }
-  if (status === 'closing_soon' && !deadline) return { label: 'Closing soon · date unverified' }
-
   const start = strictDateOnly(job.startDate)
-  const opening = start && start.day > today ? { label: 'Application opens', date: start }
-    : !start && status === 'upcoming' ? { label: 'Application opens · upcoming' } : undefined
-  if (!deadline) return opening ?? { label: 'Check notice' }
+  if (status === 'upcoming' || (start && start.day > today)) {
+    const opening = start ? { label: 'Application opens', date: start }
+      : { label: 'Application opens · upcoming' }
+    return deadline ? { label: 'Closes', date: deadline, opening } : opening
+  }
+  if (status === 'closed' || status === 'expired') return { label: 'Closed', date: deadline }
+  if (!deadline) return { label: status === 'closing_soon' ? 'Closing soon · date unverified' : 'Check notice' }
 
   const days = (deadline.day - today) / dayMs
-  if (days < 0) return opening ?? { label: 'Closed', date: deadline }
+  if (days < 0) return { label: 'Closed', date: deadline }
 
   const label = days === 0 ? 'Closes today' : `Closes in ${days} ${days === 1 ? 'day' : 'days'}`
   const urgency = days === 0 ? 'today' : deadline.day <= endOfCalendarWeek(today) ? 'week' : undefined
   const progress = start && start.day <= today && deadline.day > start.day
     ? (today - start.day) / (deadline.day - start.day) * 100
     : undefined
-  return { label, date: deadline, countdown: true, urgency, progress, opening } as const
+  return { label, date: deadline, countdown: true, urgency, progress } as const
 }
 
 function jobEligibility(job: Job, eligibilityMatch?: boolean) {
@@ -93,12 +113,13 @@ type JobCardProps = {
   onOpen: () => void
   onUrgency?: (urgency: 'today' | 'week') => void
   eligibilityMatch?: boolean
-  matchScore?: number
+  matchScore?: number | null
 }
 
 export function JobCard({ job, bookmarked, onBookmark, onOpen, onUrgency, eligibilityMatch, matchScore }: JobCardProps) {
   const reduced = useReducedMotion()
   const timing = jobTiming(job, calendarDay(new Date()))
+  const published = strictDateOnly(job.publishedAt)
   const vacancies = job.vacancies
   const bookmarkLabel = bookmarked ? 'Saved' : 'Save'
 
@@ -106,16 +127,17 @@ export function JobCard({ job, bookmarked, onBookmark, onOpen, onUrgency, eligib
     <SpotlightCard className="job-card">
       <div>
         <small>{job.category || 'Government job'}</small>
-        {(job.isSample || matchScore !== undefined) && (
+        {(job.isSample || matchScore != null) && (
           <div className="job-tags">
             {job.isSample && <span>Sample</span>}
-            {matchScore !== undefined && <span className="match">{matchScore}% profile match</span>}
+            {matchScore != null && <span className="match">{matchScore}% profile match</span>}
           </div>
         )}
         <h3>{job.title}</h3>
       </div>
       <div className="job-org">
         <span>{job.organization || 'Government organisation'}</span>
+        {published && <small>Published <time dateTime={published.value}>{published.label}</time></small>}
         {job.state && <small>Location: {job.state}</small>}
       </div>
       {timing.opening && (
@@ -126,6 +148,7 @@ export function JobCard({ job, bookmarked, onBookmark, onOpen, onUrgency, eligib
       )}
       {timing.countdown ? (
         <button type="button" className={`deadline countdown-chip${timing.urgency ? ' urgent' : ''}`}
+          aria-label={`${timing.label} · ${timing.date.label}`}
           onClick={() => timing.urgency && onUrgency ? onUrgency(timing.urgency) : onOpen()}>
           <CalendarDays size={15} aria-hidden="true" />
           <span>{timing.label} · <time dateTime={timing.date.value}>{timing.date.label}</time></span>
@@ -135,7 +158,7 @@ export function JobCard({ job, bookmarked, onBookmark, onOpen, onUrgency, eligib
           <CalendarDays size={15} aria-hidden="true" />
           <span>
             {timing.label}
-            {timing.date && <> · <time dateTime={timing.date.value}>{timing.date.label}</time></>}
+            {timing.date && <>{timing.label === 'Closes' ? ' ' : ' · '}<time dateTime={timing.date.value}>{timing.date.label}</time></>}
           </span>
         </p>
       )}
