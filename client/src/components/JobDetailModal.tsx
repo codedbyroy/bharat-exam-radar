@@ -53,7 +53,9 @@ export function JobDetailModal({ job: initialJob, close, bookmarked, onBookmark,
 {job.title && <div className="prep-cta">
  <p className="prep-cta__timing">Prep plan · {prepTiming}</p>
  <p className="prep-cta__meta">{plan.phases.length} phases · {topics} topics · {pct}% ready</p>
- <button type="button" className="primary-button prep-cta__button" onClick={() => onOpenRoadmap?.(job)}>Start prep plan</button>
+ <button type="button" className="primary-button prep-cta__button" onClick={() => onOpenRoadmap?.(job)}>
+  Start prep plan
+ </button>
 </div>}
 <div className="detail-tabs detail-modal__tabs" role="tablist" aria-label="Notice details">{['Overview & Dates', 'Vacancy & Fees', 'Selection & Links'].map((label, index)=><button key={label} role="tab" aria-selected={tab===index} aria-controls={`detail-panel-${index}`} id={`detail-tab-${index}`} onClick={()=>setTab(index)}>{tab===index && <motion.span className="detail-tab-indicator" layoutId="detail-tab" transition={reduced ? {duration:0} : {type:'spring',stiffness:320,damping:28}}/>}<span>{label}</span></button>)}</div>
 <div role="tabpanel" id="detail-panel-0" aria-labelledby="detail-tab-0" hidden={tab!==0}>
