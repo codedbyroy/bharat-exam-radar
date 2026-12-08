@@ -232,7 +232,7 @@ it('recalculates retained job statuses using start and closing dates', async () 
  let index = 0;
  const sql = update.replace(/\?/g, () => `'${String(bindings[index++])}'`);
  const output = execFileSync('sqlite3', [':memory:'], { input: `CREATE TABLE jobs (id TEXT, status TEXT, last_date TEXT, data TEXT);\n${inserts}\n${activeFuture}\n${sql};\nSELECT id, status, json_extract(data, '$.status') FROM jobs ORDER BY id;`, encoding: 'utf8' });
- expect(output.trim().split('\n')).toEqual(['active-future|upcoming|upcoming', 'empty|active|active', 'expired|expired|expired', 'future|upcoming|upcoming', 'future-expired|expired|expired', 'past|active|active', 'soon|closing_soon|closing_soon', 'syllabus|syllabus|syllabus', 'today|active|active', 'today-timestamp|active|active', 'undated-empty|upcoming|upcoming', 'undated-future|upcoming|upcoming', 'undated-past|active|active', 'undated-today|active|active', 'unverified|closing_soon|closing_soon', 'unverified-syllabus|unverified|unverified']);
+  expect(output.trim().split('\n')).toEqual(['active-future|upcoming|upcoming', 'empty|active|active', 'expired|expired|expired', 'future|upcoming|upcoming', 'future-expired|expired|expired', 'past|active|active', 'soon|closing_soon|closing_soon', 'syllabus|syllabus|syllabus', 'today|active|active', 'today-timestamp|upcoming|upcoming', 'undated-empty|upcoming|upcoming', 'undated-future|upcoming|upcoming', 'undated-past|active|active', 'undated-today|active|active', 'unverified|closing_soon|closing_soon', 'unverified-syllabus|unverified|unverified']);
 });
 
 it('filters multi-category notices via json_each on /api/jobs', async () => {

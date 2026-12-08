@@ -44,6 +44,25 @@ describe('portal aggregation', () => {
       expect(job.status).toBe('active');
     } finally { vi.useRealTimers(); }
   });
+  it.each([
+    ['7 December 2099 5 PM IST', '2099-12-07T17:00:00+05:30'],
+    ['7 December 2099 17:00 IST', '2099-12-07T17:00:00+05:30'],
+    ['7 December 2099 11:59 PM', '2099-12-07T23:59:00+05:30'],
+    ['7 December 2099 at 5 PM IST', '2099-12-07T17:00:00+05:30'],
+  ])('ingests ordinary whitespace-separated deadline times (%s)', (deadlineText, expected) => {
+    const [job] = parseHtmlToJobs(`<a href="/job">SSC CGL Recruitment Last date: ${deadlineText}</a>`, 'Sarkari Result', 'https://example.com');
+    expect(job.lastDate).toBe(expected);
+  });
+  it('does not tag a national UPSC civil services notice with a State PSC category', () => {
+    const [job] = parseHtmlToJobs('<a href="/job">UPSC Civil Services Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
+    expect(job.category).toBe('UPSC');
+    expect(job.categories ?? []).not.toContain('State PSC');
+    const [portalJob] = parseHtmlToJobs('<a href="/exam">Civil Services Examination 2025</a>', 'UPSC Latest', 'https://upsc.gov.in/');
+    expect(portalJob.category).toBe('UPSC');
+    expect(portalJob.categories ?? []).not.toContain('State PSC');
+    const [stateJob] = parseHtmlToJobs('<a href="/job">BPSC Civil Services Examination 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
+    expect(stateJob.category).toBe('State PSC');
+  });
   it('enriches all eligible jobs, prioritizing missing details', async () => {
     const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
     const complete = { ...base, id: 'background-complete', sourceUrl: 'https://www.freejobalert.com/articles/complete', lastDate: '2020-01-01', qualification: ['Graduate'], applyUrl: 'https://official.gov.in/apply' };
@@ -216,15 +235,16 @@ describe('portal aggregation', () => {
   });
   it.each(['result', 'admit_card', 'answer_key', 'syllabus'] as const)('reconciles %s across unenriched duplicates', status => {
     const job = parseHtmlToJobs(html, 'Sarkari Result', 'https://example.com/')[0];
-    const notice = { ...job, status, title: `${job.title} notice` };
-    expect(deduplicateJobs([job, notice])[0].status).toBe(status);
-    expect(deduplicateJobs([notice, job])[0].status).toBe(status);
-    const newer = { ...job, dateModified: '2026-12-06', lastDate: '2099-12-31', status: 'active' as const };
-    const older = { ...notice, dateModified: '2026-12-05' };
-    expect(deduplicateJobs([older, newer])[0].status).toBe('active');
-    expect(deduplicateJobs([newer, older])[0].status).toBe('active');
-    expect(mergeSyncedJobs([], [job, notice])[0].status).toBe(status);
-    expect(mergeSyncedJobs([], [notice, job])[0].status).toBe(status);
+    const notice = { ...job, status, examPhase: status, title: `${job.title} ${status}` };
+    // Phase-distinct identities: an application notice and a phase notice stay separate.
+    expect(deduplicateJobs([job, notice])).toHaveLength(2);
+    expect(mergeSyncedJobs([], [job, notice])).toHaveLength(2);
+    // Same-phase unenriched duplicates still reconcile and preserve the special status.
+    const duplicate = { ...notice, id: 'other-id', title: notice.title.toUpperCase() };
+    expect(deduplicateJobs([notice, duplicate])[0].status).toBe(status);
+    expect(deduplicateJobs([duplicate, notice])[0].status).toBe(status);
+    expect(mergeSyncedJobs([], [notice, duplicate])[0].status).toBe(status);
+    expect(mergeSyncedJobs([], [duplicate, notice])[0].status).toBe(status);
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
     try {
@@ -1918,8 +1938,19 @@ it('retains separate phase postings with stable IDs and one canonical key', () =
   expect(jobs.map(job => job.examPhase)).toEqual(['notification', 'result']);
   expect(new Set(jobs.map(job => job.canonicalExamKey))).toEqual(new Set([['staff selection commission', 'ssc cgl 2026'].join('\0')]));
   for (const job of jobs) {
-    expect(job).toMatchObject({ organization: 'Staff Selection Commission', shortName: 'SSC', id: createHash('sha256').update(job.sourceUrl).digest('hex').slice(0, 20) });
+    // IDs are phase-distinct so same-URL phases never collapse into one record.
+    expect(job).toMatchObject({ organization: 'Staff Selection Commission', shortName: 'SSC', id: createHash('sha256').update(`${job.sourceUrl}\0${job.examPhase}`).digest('hex').slice(0, 20) });
   }
+});
+
+it('keeps distinct phases sharing one source URL as separate records', () => {
+  const jobs = parseHtmlToJobs('<a href="/cgl">SSC CGL Recruitment 2026</a><a href="/cgl">SSC CGL Result 2026</a>', 'Generic', 'https://example.com');
+  expect(jobs).toHaveLength(2);
+  expect(jobs.map(job => job.status)).toEqual(['unverified', 'result']);
+  expect(new Set(jobs.map(job => job.id)).size).toBe(2);
+  expect(deduplicateJobs(jobs)).toHaveLength(2);
+  expect(jobs[0].title).toContain('Recruitment');
+  expect(jobs[1].title).toContain('Result');
 });
 
 it('refreshes grouping metadata on jobs already in the store', () => {

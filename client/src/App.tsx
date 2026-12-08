@@ -10,15 +10,11 @@ import { JobCard } from './components/JobCard'
 import { SyncStatusBar, type SyncAnnouncement } from './components/SyncStatusBar'
 import { TrendingTicker } from './components/TrendingTicker'
 import { GridBackground } from './components/reactbits/GridBackground'
+import { LazyErrorBoundary } from './components/LazyErrorBoundary'
 import { isDeadlinePast, istToday as formatIstToday, parseNoticeDate } from './components/format'
 import { fuzzySearchMatch, jobMatchesCategory } from './utils/search'
 
 export { fuzzySearchMatch, jobMatchesCategory }
-
-const RoadmapHub = lazy(() => import('./components/RoadmapHub'))
-const CommandPalette = lazy(() => import('./components/CommandPalette'))
-const JobDetailModal = lazy(() => import('./components/JobDetailModal'))
-const ProfileModal = lazy(() => import('./components/ProfileModal'))
 
 const primaryCategories = ['UPSC', 'SSC', 'Banking', 'Railways', 'Defence', 'State PSC', 'Police', 'Teaching'] as const
 const secondaryCategories = categories.filter(c => !(primaryCategories as readonly string[]).includes(c))
@@ -174,8 +170,17 @@ export function statusMatches(job: Job, status: string, now = Date.now()): boole
   const due = parseNoticeDate(job.lastDate)
   return !due || !isDeadlinePast(due, now)
  }
- if (target === 'openings') return ['active', 'open', 'closing_soon', 'upcoming', 'unverified'].includes(normalizeStatus(job.status || ''))
- if (target === 'closing_soon') {
+  if (target === 'openings') return ['active', 'open', 'closing_soon', 'upcoming', 'unverified'].includes(normalizeStatus(job.status || ''))
+  if (target === 'upcoming') {
+   // Effective status: a stored "upcoming" whose timed opening has passed is active now.
+   const stored = normalizeStatus(job.status || '')
+   if (stored !== 'upcoming') return false
+   const start = parseNoticeDate(job.startDate)
+   if (!start) return true
+   const today = Date.parse(istToday(now) + 'T00:00:00Z')
+   return start.hasTime ? now < start.timestampMs : start.dayMs > today
+  }
+  if (target === 'closing_soon') {
   const stored = normalizeStatus(job.status || '')
   const today = Date.parse(istToday(now) + 'T00:00:00Z')
   const start = parseNoticeDate(job.startDate)
@@ -370,9 +375,7 @@ export function evaluateProfileMatch(job: Job, profile: Profile | null): Profile
  const insufficient = comparableCount === 0
  const note = insufficient
   ? (missingCriteria.length ? `notice omits ${missingCriteria.join(', ')}` : 'no comparable criteria')
-  : missingCriteria.length > 0
-   ? `${matchedCount}/${comparableCount} checked · omits ${missingCriteria.join(', ')}`
-   : ''
+  : `${matchedCount}/${comparableCount} checked${missingCriteria.length > 0 ? ` · omits ${missingCriteria.join(', ')}` : ''}`
 
  return { score, comparableCount, matchedCount, matchedWeight, comparableWeight, missingCriteria, note, insufficient }
 }
@@ -390,12 +393,12 @@ export function rankForYou(jobs: Job[], profile: Profile | null): Job[] {
  })
 }
 
-export function selectRoadmapNoticeFilters(
+function roadmapNoticeSelection(
  liveJobs: Job[],
  query: string,
  roadmap?: Pick<ExamRoadmap, 'id' | 'name' | 'noticeQuery' | 'noticeAliases' | 'category' | 'isFallback'>,
  activeJob?: Job | null,
-): Partial<Filters> {
+): { search: string; fallback?: { category: string; label: string } } {
  const escapeRe = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  const tokenPhraseMatch = (job: Job, candidate: string): boolean => {
   const trimmed = candidate.trim()
@@ -421,10 +424,30 @@ export function selectRoadmapNoticeFilters(
  if (matchingTerm) {
   return { search: matchingTerm }
  }
+ // Never silently broaden an exam-specific roadmap to its whole category; surface the
+ // broader fallback explicitly so the user opts in to the wider scope.
  if (roadmap?.category && liveJobs.some(job => jobMatchesCategory(job, roadmap.category!))) {
-  return { category: roadmap.category, categories: [roadmap.category] }
+  return { search: query, fallback: { category: roadmap.category, label: roadmap.name } }
  }
  return { search: query }
+}
+
+export function selectRoadmapNoticeFilters(
+ liveJobs: Job[],
+ query: string,
+ roadmap?: Pick<ExamRoadmap, 'id' | 'name' | 'noticeQuery' | 'noticeAliases' | 'category' | 'isFallback'>,
+ activeJob?: Job | null,
+): Partial<Filters> {
+ return { search: roadmapNoticeSelection(liveJobs, query, roadmap, activeJob).search }
+}
+
+export function roadmapCategoryFallback(
+ liveJobs: Job[],
+ query: string,
+ roadmap?: Pick<ExamRoadmap, 'id' | 'name' | 'noticeQuery' | 'noticeAliases' | 'category' | 'isFallback'>,
+ activeJob?: Job | null,
+): { category: string; label: string } | null {
+ return roadmapNoticeSelection(liveJobs, query, roadmap, activeJob).fallback ?? null
 }
 
 type ViewId = 'all' | 'state' | 'forYou' | 'saved' | 'roadmaps'
@@ -458,7 +481,17 @@ export default function App() {
  const [ageOpen, setAgeOpen] = useState(false)
  const [ageDraft, setAgeDraft] = useState(() => readFilters().age)
  const [ageError, setAgeError] = useState('')
+ const [roadmapFallback, setRoadmapFallback] = useState<{ category: string; label: string } | null>(null)
  const reduced = useReducedMotion()
+
+ // Lazy screens are recreated on retry so a failed chunk download can be re-attempted
+ // (React caches rejected lazy imports per component type).
+ const [lazyRetryToken, setLazyRetryToken] = useState(0)
+ const handleLazyRetry = () => setLazyRetryToken(token => token + 1)
+ const RoadmapHub = useMemo(() => lazy(() => import('./components/RoadmapHub')), [lazyRetryToken])
+ const CommandPalette = useMemo(() => lazy(() => import('./components/CommandPalette')), [lazyRetryToken])
+ const JobDetailModal = useMemo(() => lazy(() => import('./components/JobDetailModal')), [lazyRetryToken])
+ const ProfileModal = useMemo(() => lazy(() => import('./components/ProfileModal')), [lazyRetryToken])
 
  const profileMutationGeneration = useRef(0)
  const pendingBookmarks = useRef(new Set<string>())
@@ -1309,8 +1342,9 @@ export default function App() {
     </div>
    )}
 
-   {view === 'roadmaps' ? (
-    <div id="roadmap-view" className="roadmap-view">
+  {view === 'roadmaps' ? (
+   <div id="roadmap-view" className="roadmap-view">
+    <LazyErrorBoundary label="Roadmaps" onRetry={handleLazyRetry}>
      <Suspense fallback={<div className="roadmap-loading wrap" role="status">Loading roadmaps…</div>}>
       <RoadmapHub
        activeJob={roadmapJob}
@@ -1319,16 +1353,36 @@ export default function App() {
         const now = Date.now()
         const live = jobs.filter(job => showUnexpired(job, defaultFilters, now))
         const patch = selectRoadmapNoticeFilters(live, query, roadmap, roadmapJob)
+        setRoadmapFallback(roadmapCategoryFallback(live, query, roadmap, roadmapJob))
         setFilters({ ...defaultFilters, ...patch })
         scheduleScroll('opportunities')
        }}
       />
      </Suspense>
-    </div>
-   ) : (
+    </LazyErrorBoundary>
+   </div>
+  ) : (
     <>
-     <section className="listings wrap" id="opportunities">
+      <section className="listings wrap" id="opportunities">
       {notice && <p className="notice" role="status">{notice}</p>}
+      {roadmapFallback && (
+       <div className="notice roadmap-fallback-notice" role="status">
+        <span>{`No ${roadmapFallback.label} notices found in the current feed. `}</span>
+        <button
+         type="button"
+         className="text-button"
+         onClick={() => {
+          setFilters(current => ({ ...current, category: roadmapFallback.category, categories: [roadmapFallback.category] }))
+          setRoadmapFallback(null)
+         }}
+        >
+         Show all {roadmapFallback.category} notices
+        </button>
+        <button type="button" className="text-button" onClick={() => setRoadmapFallback(null)}>
+         Keep exam-specific
+        </button>
+       </div>
+      )}
       {view === 'saved' && error && (
        <div className="notice saved-offline-warning" role="status">
         <span>API unavailable — showing locally saved snapshots, which may be stale.</span>
@@ -1547,37 +1601,40 @@ export default function App() {
   </nav>
 
   {paletteLoaded && (
-   <Suspense fallback={null}>
-    <CommandPalette
-     open={paletteOpen}
-     setOpen={setPaletteOpen}
-     jobs={jobs}
-     onJob={setSelected}
-     onFilter={(patch, saved) => {
-      const cat = patch.categories?.[0] || patch.category || ''
-      if (saved) {
-       if (view !== 'saved') {
-        savedReturnFiltersRef.current = {
-         view: noticeScopeRef.current,
-         filters: { ...filters, hideExpired: filters.hideExpired !== false },
+   <LazyErrorBoundary label="Search" onRetry={handleLazyRetry}>
+    <Suspense fallback={null}>
+     <CommandPalette
+      open={paletteOpen}
+      setOpen={setPaletteOpen}
+      jobs={jobs}
+      onJob={setSelected}
+      onFilter={(patch, saved) => {
+       const cat = patch.categories?.[0] || patch.category || ''
+       if (saved) {
+        if (view !== 'saved') {
+         savedReturnFiltersRef.current = {
+          view: noticeScopeRef.current,
+          filters: { ...filters, hideExpired: filters.hideExpired !== false },
+         }
         }
+        setView('saved')
+        setFilters({ ...defaultFilters, ...patch, category: cat, categories: cat ? [cat] : [], hideExpired: false })
+       } else {
+        savedReturnFiltersRef.current = null
+        setView('all')
+        setFilters({ ...defaultFilters, ...patch, category: cat, categories: cat ? [cat] : [], hideExpired: true })
        }
-       setView('saved')
-       setFilters({ ...defaultFilters, ...patch, category: cat, categories: cat ? [cat] : [], hideExpired: false })
-      } else {
-       savedReturnFiltersRef.current = null
-       setView('all')
-       setFilters({ ...defaultFilters, ...patch, category: cat, categories: cat ? [cat] : [], hideExpired: true })
-      }
-      scheduleScroll('opportunities')
-     }}
-    />
-   </Suspense>
+       scheduleScroll('opportunities')
+      }}
+     />
+    </Suspense>
+   </LazyErrorBoundary>
   )}
 
   {selected && (
-   <Suspense fallback={null}>
-    <JobDetailModal
+   <LazyErrorBoundary label="Notice details" onRetry={handleLazyRetry}>
+    <Suspense fallback={null}>
+     <JobDetailModal
      job={selected}
      now={nowTick}
      onOpenRoadmap={job => {
@@ -1607,11 +1664,13 @@ export default function App() {
      next={filtered.findIndex(j => j.id === selected.id) >= 0 && filtered.findIndex(j => j.id === selected.id) < filtered.length - 1 ? () => setSelected(filtered[filtered.findIndex(j => j.id) + 1]) : undefined}
     />
    </Suspense>
+   </LazyErrorBoundary>
   )}
 
   {profileOpen && (
-   <Suspense fallback={null}>
-    <ProfileModal
+   <LazyErrorBoundary label="Preferences" onRetry={handleLazyRetry}>
+    <Suspense fallback={null}>
+     <ProfileModal
      profile={profile || emptyProfile}
      close={() => setProfileOpen(false)}
      save={async p => {
@@ -1622,6 +1681,7 @@ export default function App() {
      }}
     />
    </Suspense>
+   </LazyErrorBoundary>
   )}
 
   <dialog

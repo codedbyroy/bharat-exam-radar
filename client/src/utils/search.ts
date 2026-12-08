@@ -16,7 +16,9 @@ export function fuzzySearchMatch(job: Job, search: string): boolean {
   const words = fields.flatMap(value => value.split(/[^\p{L}\p{N}]+/u)).filter(Boolean)
   return term.split(/\s+/).every(query => words.some(word => {
     if (word.startsWith(query)) return true
-    const limit = query.length >= 8 ? 2 : query.length >= 5 ? 1 : 0
+    // Allow a bounded single-character typo for tokens of three or more letters so
+    // short exam acronyms (e.g. "SSC CGG" for "SSC CGL") still match.
+    const limit = query.length >= 8 ? 2 : query.length >= 3 ? 1 : 0
     if (!limit) return false
     let previous = Array.from({ length: word.length + 1 }, (_, index) => index)
     for (let i = 1; i <= query.length; i++) {

@@ -1132,11 +1132,41 @@ h3 {
 }
 
 .saved-offline-warning,
-.foryou-fallback-warning {
+.foryou-fallback-warning,
+.roadmap-fallback-notice {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+}
+
+.roadmap-fallback-notice {
+  background: #fef3c714;
+  border-color: #f59e0b40;
+}
+
+.lazy-error-boundary {
+  margin: 24px 0;
+  padding: 18px;
+  background: #fef2f214;
+  border: 1px solid #ef444440;
+  border-radius: 10px;
+}
+
+.lazy-error-boundary h3 {
+  margin: 0 0 6px;
+  color: var(--accent-warn);
+}
+
+.lazy-error-boundary p {
+  margin: 0 0 12px;
+  color: inherit;
+}
+
+.lazy-error-actions {
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
 }
 

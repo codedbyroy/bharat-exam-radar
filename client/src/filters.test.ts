@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { parseHTML } from 'linkedom'
-import { fuzzySearchMatch, jobMatchesCategory, istToday, deadline, applicationDeadlineCutoff, isExpired, hasConfiguredPreferences, matchesCenter, readFilters, matchesProfile, evaluateProfileMatch, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView, selectRoadmapNoticeFilters } from './App'
+import { fuzzySearchMatch, jobMatchesCategory, istToday, deadline, applicationDeadlineCutoff, isExpired, hasConfiguredPreferences, matchesCenter, readFilters, matchesProfile, evaluateProfileMatch, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView, selectRoadmapNoticeFilters, roadmapCategoryFallback } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { rankCommandNotices } from './components/CommandPalette'
@@ -250,9 +250,12 @@ it('prevents fuzzy edit matches on short tokens, matches multi-category notices,
  const nda: Job = { id: 'nda', title: 'UPSC NDA Examination', organization: 'UPSC', category: 'Defence', categories: ['Defence', 'UPSC'] }
  const cgl: Job = { id: 'cgl', title: 'SSC CGL Notification', organization: 'SSC', category: 'SSC' }
  const rrb: Job = { id: 'rrb', title: 'RRB NTPC Recruitment', organization: 'RRB', category: 'Railways' }
- expect(fuzzySearchMatch(cgl, 'cds')).toBe(false)
- expect(fuzzySearchMatch(cgl, 'hsc')).toBe(false)
- expect(fuzzySearchMatch(cgl, 'ssc')).toBe(true)
+  expect(fuzzySearchMatch(cgl, 'cds')).toBe(false)
+  expect(fuzzySearchMatch(cgl, 'xyz')).toBe(false)
+  expect(fuzzySearchMatch(cgl, 'ssc')).toBe(true)
+  // Short acronyms get a bounded single-character typo allowance.
+  expect(fuzzySearchMatch(cgl, 'cgg')).toBe(true)
+  expect(fuzzySearchMatch(cgl, 'xxl')).toBe(false)
  expect(jobMatchesCategory(nda, 'UPSC')).toBe(true)
  expect(jobMatchesCategory(nda, 'Defence')).toBe(true)
  expect(jobMatchesCategory(nda, 'SSC')).toBe(false)
@@ -268,10 +271,22 @@ it('distinguishes confirmed_open from openings and prevents cross-commission roa
  expect(statusMatches(upcomingJob, 'confirmed_open')).toBe(false)
  expect(statusMatches(unverifiedJob, 'confirmed_open')).toBe(false)
 
- const bpsc: Job = { id: 'bpsc', title: 'BPSC Civil Services Examination', organization: 'BPSC', category: 'State PSC' }
- expect(selectRoadmapNoticeFilters([bpsc], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toEqual({ search: 'UPSC Civil Services' })
- const nda: Job = { id: 'nda', title: 'NDA Examination', organization: 'UPSC', category: 'Defence', categories: ['Defence', 'UPSC'] }
- expect(selectRoadmapNoticeFilters([nda], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toEqual({ category: 'UPSC', categories: ['UPSC'] })
+  const bpsc: Job = { id: 'bpsc', title: 'BPSC Civil Services Examination', organization: 'BPSC', category: 'State PSC' }
+  expect(selectRoadmapNoticeFilters([bpsc], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toEqual({ search: 'UPSC Civil Services' })
+  const nda: Job = { id: 'nda', title: 'NDA Examination', organization: 'UPSC', category: 'Defence', categories: ['Defence', 'UPSC'] }
+  expect(selectRoadmapNoticeFilters([nda], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toEqual({ search: 'UPSC Civil Services' })
+  // The broader category fallback is offered explicitly, never applied silently.
+  expect(roadmapCategoryFallback([bpsc], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toBeNull()
+  expect(roadmapCategoryFallback([nda], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toEqual({ category: 'UPSC', label: 'UPSC CSE' })
+})
+
+it('excludes a timed notice from the upcoming filter once its opening time passes', () => {
+  const now = Date.parse('2026-12-07T09:30:00+05:30')
+  const opening: Job = { id: '1', title: 'SSC CGL', organization: 'SSC', category: 'SSC', status: 'upcoming', startDate: '2026-12-07T09:00:00+05:30' }
+  const stillUpcoming: Job = { id: '2', title: 'SSC CHSL', organization: 'SSC', category: 'SSC', status: 'upcoming', startDate: '2026-12-07T18:00:00+05:30' }
+  expect(statusMatches(opening, 'upcoming', now)).toBe(false)
+  expect(statusMatches(stillUpcoming, 'upcoming', now)).toBe(true)
+  expect(statusMatches(opening, 'confirmed_open', now)).toBe(true)
 })
 
 it('normalizes comparable profile match percentages and flags insufficient data honestly', () => {
@@ -281,10 +296,18 @@ it('normalizes comparable profile match percentages and flags insufficient data 
  expect(evalWithMissing.insufficient).toBe(false)
  expect(evalWithMissing.note).toContain('omits age')
 
- const centersOnlyEval = evaluateProfileMatch(notice, { ...emptyProfile, preferredCenters: ['Patna'] })
- expect(centersOnlyEval.score).toBeNull()
- expect(centersOnlyEval.insufficient).toBe(true)
- expect(centersOnlyEval.note).toContain('centres')
+  const centersOnlyEval = evaluateProfileMatch(notice, { ...emptyProfile, preferredCenters: ['Patna'] })
+  expect(centersOnlyEval.score).toBeNull()
+  expect(centersOnlyEval.insufficient).toBe(true)
+  expect(centersOnlyEval.note).toContain('centres')
+})
+
+it('states how many criteria an age-only profile match actually checked', () => {
+  const ageNotice: Job = { id: '1', title: 'SSC CGL', organization: 'SSC', category: 'SSC', state: 'All India', level: 'National', minAge: 18, maxAge: 30 }
+  const ageOnly = evaluateProfileMatch(ageNotice, { ...emptyProfile, age: 24 })
+  expect(ageOnly.score).toBe(100)
+  expect(ageOnly.insufficient).toBe(false)
+  expect(ageOnly.note).toBe('1/1 checked')
 })
 
 it('keeps invalid age drafts out of committed filter state and signals drawer validation', async () => {

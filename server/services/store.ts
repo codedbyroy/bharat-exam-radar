@@ -61,7 +61,7 @@ function normalizeJobGroups(jobs:JobPosting[]) {
  const groups:{job:JobPosting;ids:Set<string>;urls:Set<string>}[]=[];
  for (const job of jobs) {
   const id=job.id, url=canonicalNoticeUrl(job.sourceUrl);
-  const matches=groups.filter(group=>(id && group.ids.has(id)) || (url && group.urls.has(url) && compatibleUrlRecords(group.job, job)));
+  const matches=groups.filter(group=>(id && group.ids.has(id) && noticePhase(group.job) === noticePhase(job)) || (url && group.urls.has(url) && compatibleUrlRecords(group.job, job)));
   if (!matches.length) { groups.push({job,ids:new Set(id?[id]:[]),urls:new Set(url?[url]:[])}); continue; }
   const target=matches[0]; target.job=mergeJobs(target.job,job); if(id) target.ids.add(id); if(url) target.urls.add(url);
   for (const group of matches.slice(1)) { target.job=mergeJobs(target.job,group.job); group.ids.forEach(value=>target.ids.add(value)); group.urls.forEach(value=>target.urls.add(value)); groups.splice(groups.indexOf(group),1); }

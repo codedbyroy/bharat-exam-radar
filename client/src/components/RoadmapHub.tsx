@@ -176,11 +176,13 @@ export default function RoadmapHub({ onViewNotices, activeJob, initialExamId }: 
   }, [activeJob]);
 
   const toggleItem = (id: string, complete: boolean) => {
-    const update = (items: string[]) =>
-      complete ? [...new Set([...items, id])] : items.filter(item => item !== id);
-    const baseState = readChecklistState(checkedIds, activeJob);
-    const next = update(baseState.items);
-    setSaveRecovered(false);
+   const update = (items: string[]) =>
+    complete ? [...new Set([...items, id])] : items.filter(item => item !== id);
+   // Base the toggle on the in-memory draft, not a fresh storage read: when storage
+   // writes fail, re-reading the last persisted checklist would silently discard
+   // unsaved session changes on the next toggle.
+   const next = update(checkedIds);
+   setSaveRecovered(false);
     try {
       window.localStorage.setItem(PREP_STORAGE_KEY, JSON.stringify(next));
       setCheckedIds(next);

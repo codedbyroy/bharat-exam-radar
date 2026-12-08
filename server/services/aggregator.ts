@@ -74,6 +74,11 @@ function classifyCategories(text: string, portalCategory?: ExamCategory): { cate
   const all = new Set<ExamCategory>(matched);
   const hasBssc = /\bbssc\b/i.test(text);
   const hasBiharStateContext = /\b(?:bihar|inter\s*level|graduate\s*level|cgl|state)\b/i.test(text);
+  // "Civil Services" alone is a generic phrase; a national commission (UPSC/IAS)
+  // must not also carry a State PSC tag unless an explicit state PSC acronym is present.
+  const hasNationalCommission = /\b(?:upsc|union public service commission|ias)\b/i.test(text) || portalCategory === 'UPSC';
+  const hasExplicitStatePsc = /\b(?:bpsc|uppsc|mppsc|rpsc|mpsc|aedo|upsssc|ukpsc|jpsc|hpsc|ppsc|gpsc|tnpsc|tspsc|appsc|kpsc|apsc|ras|psc)\b/i.test(text);
+  if (hasNationalCommission && !hasExplicitStatePsc) all.delete('State PSC');
   if (hasBssc) {
     all.add('State PSC');
     all.add('State Govt');
@@ -156,7 +161,7 @@ function parseDateTime(value: string): string {
     const baseDate = parseDate(dateMatch[0]);
     if (!baseDate) return '';
     const after = trimmed.slice(dateMatch.index + dateMatch[0].length, dateMatch.index + dateMatch[0].length + 45);
-    const timeMatch = /^(?:\s*(?:,|at|up\s*to|till|until|\(|-|@)\s*)*(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?|hrs?|ist|utc|gmt)?\b/i.exec(after);
+    const timeMatch = /^\s*(?:\s*(?:,|at|up\s*to|till|until|\(|-|@)\s*)*(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*(a\.?\s*m\.?|p\.?\s*m\.?|hrs?|ist|utc|gmt)?\b/i.exec(after);
     if (timeMatch && (timeMatch[2] !== undefined || (timeMatch[4] && /am|pm/i.test(timeMatch[4].replace(/\./g, ''))))) {
       let hour = Number(timeMatch[1]);
       const minute = Number(timeMatch[2] ?? '0');
@@ -368,7 +373,11 @@ export function parseHtmlToJobs(html: string, portalName: string, baseUrl: strin
     const prefix = title.match(/^(.+?)(?:\s+(?:recruitment|vacanc(?:y|ies)|notification|exam|posts?|clerk)\b|\s*[-–—|])/i)?.[1]?.trim();
     const inferredOrg = prefix && !genericLabel.test(prefix) ? prefix : title.match(/^[A-Z]{2,}\b/)?.[0];
     const organization = extractOrganization(title) ?? inferredOrg ?? (level === 'national' ? 'Central Govt' : 'State Govt');
-    const id = createHash('sha256').update(url.href).digest('hex').slice(0, 20);
+    // Phase-distinct identity: notices for the same page (e.g. a recruitment form
+    // and its result) must not share one URL-derived ID, or deduplication would
+    // collapse them into a single record.
+    const examPhase = detectExamPhase(title);
+    const id = createHash('sha256').update(`${url.href}\u0000${examPhase}`).digest('hex').slice(0, 20);
     jobs.push({ id, title, organization, shortName: shortNameFor(organization), level, state, category: catInfo.category, ...(catInfo.categories ? { categories: catInfo.categories } : {}), vacancies,
       qualification: [], minAge: 0, maxAge: 0, feeGeneral: '', feeReserved: '', startDate: '', lastDate,
       examCenters: examCentersForState(state), postingLocations: [], status, applyUrl: '', notificationUrl: '',
@@ -531,7 +540,7 @@ export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
   for (const job of jobs) {
     const url = dedupSourceUrl(job.sourceUrl);
     const key = jobKey(job);
-    const matches = groups.filter(group => (url && group.urls.has(url) && compatibleUrlRecords(group.job, job)) || (job.id && group.ids.has(job.id)) || group.keys.has(key));
+    const matches = groups.filter(group => (url && group.urls.has(url) && compatibleUrlRecords(group.job, job)) || (job.id && group.ids.has(job.id) && noticePhase(group.job) === noticePhase(job)) || group.keys.has(key));
     const group = matches[0] ?? { job: { ...job }, urls: new Set<string>(), ids: new Set<string>(), keys: new Set<string>() };
     if (!matches.length) groups.push(group);
     const combine = (other: JobPosting) => {

@@ -48,6 +48,14 @@ it('does not retain stale enrichment from an older source revision', async () =>
  }
 })
 
+it('keeps phase-distinct notices sharing one id as separate records', async () => {
+ const { normalizeJobs } = await import('../services/store.js')
+ const form = { id: 'same', title: 'SSC CGL Recruitment 2026', status: 'unverified' }
+ const result = { id: 'same', title: 'SSC CGL Result 2026', status: 'result' }
+ expect(normalizeJobs([form, result] as any)).toHaveLength(2)
+ expect(normalizeJobs([result, form] as any)).toHaveLength(2)
+})
+
 it('returns no seed records from empty store endpoints', async () => {
  const res = mockResponse()
  const { json, status, set } = res

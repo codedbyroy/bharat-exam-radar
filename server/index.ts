@@ -1,12 +1,13 @@
 try { process.loadEnvFile('.env'); } catch {}
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import path from 'node:path';
 import { getInitialPortalStatuses, enrichJobDetail, supportsEnrichment } from './services/aggregator.js';
 import { filterJobs, getFacets } from './services/filterEngine.js';
 import { normalizeJobs, readStore, updateStore } from './services/store.js';
 import type { ExamCategory, FilterQuery } from './types.js';
-const app=express(); app.use(cors()); app.use(express.json());
+const app=express(); app.use(cors()); app.use(express.json()); app.use(compression({ level: 6, threshold: 1024 }));
 app.get('/api/health',(_req,res)=>{res.set('Cache-Control', 'no-store'); res.json({status:'ok'});});
 app.get('/api/jobs',async(req,res,next)=>{try {const s=await readStore(); const q=req.query as Record<string,string>; const query:FilterQuery & {hideExpired?:boolean}={...q,category:undefined,categories:[req.query.category,req.query.targetCategories].flatMap(value=>Array.isArray(value)?value:[value]).flatMap(value=>typeof value==='string'?value.split(','):[]).map(c=>c.trim()).filter(Boolean) as ExamCategory[],includeNational:q.includeNational!=='false',hideExpired:q.hideExpired==='true',age:q.age?Number(q.age):undefined,bookmarkedOnly:q.bookmarkedOnly==='true',bookmarks:s.bookmarks}; res.set('Cache-Control', 'public, max-age=300'); res.json(filterJobs(s.jobs,query));}catch(e){next(e)}});
 const sameValue = (a: unknown, b: unknown) => (typeof a === 'object' && a !== null) || (typeof b === 'object' && b !== null) ? JSON.stringify(a) === JSON.stringify(b) : a === b;
