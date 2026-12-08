@@ -34,7 +34,6 @@ it.each([[[]], [[{ id: 'saved', status: 'ok' }]]])('returns default or stored po
  const response = await worker.fetch(new Request('https://example.com/api/meta'), { DB: db as never, ASSETS: { fetch: vi.fn() } });
  const body = await response.json() as { portalStatuses: unknown[]; kpis: { portalsLive: number } };
  expect(body.portalStatuses).toEqual(statuses.length ? statuses : getInitialPortalStatuses());
- expect(body.portalStatuses).toHaveLength(statuses.length || 11);
  expect(body.kpis.portalsLive).toBe(statuses.length);
 });
 
@@ -222,6 +221,7 @@ it.each([
  ['status', '"closed-ish"'], ['category', '"Other"'], ['level', '"district"'],
  ['vacancies', '-1'], ['vacancies', '1.5'], ['vacancies', '1e999'],
  ['vacancies', 'null'], ['vacancies', '"2"'], ['vacancies', '9007199254740992'],
+ ['startDate', '20270101'], ['startDate', 'null'], ['startDate', '"2027-02-30"'],
 ])('rejects invalid sync %s (%s) before preparing any D1 work', async (field, value) => {
  const db = { prepare: vi.fn(), batch: vi.fn() };
  const invalid = `${JSON.stringify(overviewJob).slice(0, -1)},"${field}":${value}}`;

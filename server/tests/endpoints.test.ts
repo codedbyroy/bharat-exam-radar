@@ -1,5 +1,8 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parse } from 'node:querystring'
+import worker from '../../worker/index.js'
+import { upcomingJob } from './fixtures/upcomingJobs.js'
+import type { JobPosting, UpcomingItem } from '../types.js'
 
 beforeEach(() => {
   for (const key of ['GROQ_API_KEY', 'GEMINI_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY']) vi.stubEnv(key, '');
@@ -16,8 +19,7 @@ vi.mock('../services/store.js', async (importOriginal) => ({ ...(await importOri
 import '../index.js'
 
 function mockResponse(json = vi.fn()) {
- const res = { json, set: vi.fn() }
- return { ...res, status: vi.fn(() => res) }
+ return { json, set: vi.fn().mockReturnThis(), status: vi.fn().mockReturnThis() }
 }
 
 it('sets no-store on health responses', async () => {
@@ -258,6 +260,28 @@ it('collapses duplicate IDs and canonical URLs while retaining all jobs on read 
  } finally { await fs.rm(dir,{recursive:true,force:true}) }
 })
 
+it('persists distinct Employment News rows from the same digest with both bookmarks', async () => {
+ const store = await vi.importActual<typeof import('../services/store.js')>('../services/store.js')
+ const fs = await import('node:fs/promises')
+ const path = await import('node:path')
+ const dir = await fs.mkdtemp(path.resolve('.radar-store-test-'))
+ const file = path.join(dir, 'store.json')
+ vi.stubEnv('STORE_PATH', file)
+ const digest = 'https://employmentnews.gov.in/newemp/Home.aspx?job_highlight=6'
+ const jobs = ['Scientist', 'Engineer'].map(role => upcomingJob(role, {
+  title: `ISRO ${role} Recruitment`, officialSourceId: 'official-employment-news',
+  sourceUrl: digest, officialSiteUrl: digest, notificationUrl: '',
+ }))
+ const bookmarks = jobs.map(job => job.id)
+ try {
+  await fs.writeFile(file, JSON.stringify({ jobs, bookmarks }))
+  expect(await store.readStore()).toMatchObject({ jobs, bookmarks })
+  await store.updateStore(saved => { saved.jobs.push(...jobs) })
+  expect(JSON.parse(await fs.readFile(file, 'utf8'))).toMatchObject({ jobs, bookmarks })
+  expect(await store.readStore()).toMatchObject({ jobs, bookmarks })
+ } finally { await fs.rm(dir, { recursive: true, force: true }) }
+})
+
 it('normalizes duplicate IDs and canonical URLs after sync', async () => {
  const aggregator = await import('../services/aggregator.js')
  const store = await import('../services/store.js')
@@ -403,4 +427,138 @@ it('restores a pruned job bookmarked during the endpoint store update', async ()
   release(); state.jobs = []; state.bookmarks = []; vi.unstubAllGlobals()
   vi.mocked(store.updateStore).mockImplementation(async update => { update(state as any); return state as any })
  }
+})
+
+describe('GET /api/upcoming in Express and the Worker', () => {
+  const confirmed = upcomingJob('published-cse', { expectedMonth: '2027-04' })
+  const monthOnly = upcomingJob('month-only', { startDate: '', lastDate: '', expectedMonth: '2027-02' })
+  const firstAfterDefault = upcomingJob('march', { startDate: '2027-03-01', lastDate: '' })
+  const lastInAnnual = upcomingJob('november', { startDate: '2027-11-30', lastDate: '' })
+  const calendarCse = {
+    id: 'upsc-cse', title: 'UPSC CSE', category: 'UPSC', kind: 'calendar', status: 'tentative',
+    expectedMonth: '2027-01', expectedVacancies: null, roadmapSlug: 'upsc-cse',
+  } satisfies UpcomingItem
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    // Already December 1 in India.
+    vi.setSystemTime(new Date('2026-11-30T18:45:00Z'))
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Unexpected network request')))
+    state.jobs = [
+      lastInAnnual, monthOnly, confirmed, firstAfterDefault,
+      upcomingJob('past', { startDate: '2026-11-30', lastDate: '' }),
+      upcomingJob('opens-today', { startDate: '2026-12-01', lastDate: '' }),
+      upcomingJob('closed', { lastDate: '2026-11-30' }),
+      upcomingJob('sample', { isSample: true }),
+      upcomingJob('active', { status: 'active' }),
+      upcomingJob('undated', { startDate: '', lastDate: '', expectedMonth: '2027-13' }),
+      upcomingJob('outside-annual', { startDate: '2027-12-01', lastDate: '' }),
+    ]
+  })
+
+  afterEach(() => {
+    state.jobs = []
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  async function request(query = '') {
+    const path = '/api/upcoming' + query
+    const res = mockResponse()
+    const next = vi.fn()
+    await handlers.get('/api/upcoming')!({ originalUrl: path }, res, next)
+    expect(next).not.toHaveBeenCalled()
+    expect(res.json).toHaveBeenCalledTimes(1)
+
+    const all = vi.fn(async () => ({
+      results: state.jobs.filter((job: JobPosting) => job.status === 'upcoming')
+        .map(job => ({ data: JSON.stringify(job) })),
+    }))
+    const prepare = vi.fn().mockReturnValue({ all })
+    const assets = vi.fn()
+    const response = await worker.fetch(new Request('https://example.test' + path), {
+      DB: { prepare, batch: vi.fn() }, ASSETS: { fetch: assets },
+    })
+    const result = {
+      status: response.status, body: await response.json(), cache: response.headers.get('Cache-Control'),
+    }
+    expect(result).toEqual({
+      status: res.status.mock.lastCall?.[0] ?? 200,
+      body: res.json.mock.lastCall?.[0],
+      cache: res.set.mock.lastCall?.[1],
+    })
+    expect(assets).not.toHaveBeenCalled()
+    expect(fetch).not.toHaveBeenCalled()
+    return { ...result, prepare }
+  }
+
+  it('handles numeric stored dates and requires IBPS identity for generic banking titles', async () => {
+    const banking = { category: 'Banking', title: 'Probationary Officers', startDate: 20270102 as unknown as string,
+      lastDate: '', expectedMonth: '2027-01' } as const
+    state.jobs = [
+      upcomingJob('sbi-po', { ...banking, title: 'SBI Probationary Officers', organization: 'SBI', officialSourceId: 'official-ibps' }),
+      upcomingJob('ibps-job', { ...banking, organization: 'Institute of Banking Personnel Selection' }),
+    ]
+    const { body } = await request()
+    const jobs = body.items.filter((item: UpcomingItem) => item.kind === 'job')
+    expect(jobs.map(({ id, roadmapSlug }: UpcomingItem) => [id, roadmapSlug])).toEqual([
+      ['ibps-job', 'ibps-po'], ['sbi-po', undefined],
+    ])
+  })
+
+  it.each(['', '?view=next3months'])('returns December through February and distinguishes item types (%s)', async query => {
+    const { status, body, cache, prepare } = await request(query)
+    const cse = { ...confirmed, status: 'upcoming', kind: 'job', expectedMonth: '2027-01', roadmapSlug: 'upsc-cse' } satisfies UpcomingItem
+    expect(status).toBe(200)
+    expect(cache).toBe('public, max-age=300')
+    expect(prepare).toHaveBeenCalledWith("SELECT data FROM jobs WHERE status = 'upcoming'")
+    expect(body).toEqual({
+      view: 'next3months',
+      items: [
+        { id: 'cds', title: 'CDS', category: 'Defence', status: 'tentative', expectedVacancies: null,
+          kind: 'calendar', expectedMonth: '2026-12', roadmapSlug: 'custom:defence:cds' },
+        { id: 'nda', title: 'NDA', category: 'Defence', status: 'tentative', expectedVacancies: null,
+          kind: 'calendar', expectedMonth: '2026-12', roadmapSlug: 'custom:defence:nda' },
+        calendarCse,
+        cse,
+        { ...monthOnly, kind: 'job', roadmapSlug: 'upsc-cse' },
+      ],
+    })
+  })
+
+  it('returns twelve calendar months across the year boundary', async () => {
+    const { status, body, cache } = await request('?view=annual')
+    expect(status).toBe(200)
+    expect(cache).toBe('public, max-age=300')
+    const { view, items } = body as { view: string; items: UpcomingItem[] }
+    expect(view).toBe('annual')
+    expect(items.filter(item => item.kind === 'job').map(({ id, expectedMonth }) => [id, expectedMonth])).toEqual([
+      ['published-cse', '2027-01'], ['month-only', '2027-02'], ['march', '2027-03'], ['november', '2027-11'],
+    ])
+    expect(items.filter(item => item.kind === 'calendar').map(item => item.id)).toEqual([
+      'cds', 'nda', 'upsc-cse', 'ssc-cgl', 'ssc-chsl', 'uppsc', 'ssc-mts', 'ibps-po',
+      'ibps-clerk', 'bpsc', 'ctet', 'rrb-ntpc',
+    ])
+  })
+
+  it('serves only tentative calendar estimates when the jobs store is empty', async () => {
+    state.jobs = []
+    const { status, body } = await request()
+    expect(status).toBe(200)
+    const { view, items } = body as { view: string; items: UpcomingItem[] }
+    expect(view).toBe('next3months')
+    expect(items.map(({ id, kind, status }) => [id, kind, status])).toEqual([
+      ['cds', 'calendar', 'tentative'], ['nda', 'calendar', 'tentative'], ['upsc-cse', 'calendar', 'tentative'],
+    ])
+  })
+
+  it.each(['?view=weekly', '?view=', '?view=annual&view=next3months', '?view%5B0%5D=annual'])(
+    'rejects invalid parameters without querying D1 (%s)', async query => {
+      const { status, body, cache, prepare } = await request(query)
+      expect(status).toBe(400)
+      expect(body).toEqual({ error: 'view must be next3months or annual' })
+      expect(cache).toBe('no-store')
+      expect(prepare).not.toHaveBeenCalled()
+    },
+  )
 })

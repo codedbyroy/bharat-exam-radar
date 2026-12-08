@@ -4,31 +4,21 @@ import * as cheerio from 'cheerio';
 import { XMLParser } from 'fast-xml-parser';
 import { detectExamPhase, refreshCanonicalExam } from './canonicalExam.js';
 import { extractOrganization, shortNameFor } from './organization.js';
+import { canonicalSourceUrl, isEmploymentNewsDigestRow, jobSourceKey } from './jobSourceKey.js';
 import { readStore, updateStore } from './store.js';
 import { extractArticle } from './readability.js';
 import { extractWithFreeLlmBridge } from './llmBridge.js';
+import { getInitialPortalStatuses, recruitmentSources as portals } from '../data/recruitmentSources.js';
+import { approvedUrl, officialAdapter, officialApplyLink, recruitingUrl, upscNoticeDetails, type OfficialNotice } from './officialSources.js';
+import { indiaToday, isoDay, isExpectedMonth } from './upcoming.js';
 import type { JobPosting, PortalStatus, ExamCategory, JobLevel, TrendingItem } from '../types.js';
 
-const portals = [
-  {id:'free-job-alert-rss',name:'FreeJobAlert RSS',url:'https://www.freejobalert.com/feed/'},
-  {id:'free-job-alert',name:'FreeJobAlert',url:'https://www.freejobalert.com/latest-notifications/'},
-  ...['bihar','up','maharashtra','delhi','rajasthan','mp'].map(state => ({id:`free-job-alert-${state}`,name:`FreeJobAlert ${state.toUpperCase()}`,url:`https://www.freejobalert.com/${state}-government-jobs/`})),
-  {id:'free-job-alert-trending',name:'FreeJobAlert Trending',url:'https://user.freejobalert.com/assets/trending.json'},
-  {id:'upsc',name:'UPSC Latest',url:'https://www.freejobalert.com/exams/upsc-jobs/'},
-  {id:'indgovtjobs',name:'IndGovtJobs',url:'https://www.indgovtjobs.in/'},
-];
-const approvedPortalHosts = new Set([
-  ...portals.map(portal => new URL(portal.url).hostname),
-  'freejobalert.com',
-  'indgovtjobs.in',
-]);
+export { getInitialPortalStatuses };
 
-function portalRedirect(location: string, base: string | URL): URL | undefined {
-  try {
-    const url = new URL(location, base);
-    if (/^https?:$/.test(url.protocol) && !url.username && !url.password && approvedPortalHosts.has(url.hostname)) return url;
-  } catch { return undefined; }
-}
+const approvedPortalHosts = [
+  ...portals.filter(portal => !officialAdapter(portal.id)).map(portal => new URL(portal.url).hostname),
+  'freejobalert.com', 'indgovtjobs.in',
+];
 
 const disabledPortalHost = /(?:^|\.)(?:sarkariresult|rojgarresult)\.com\.?$/i;
 
@@ -48,10 +38,10 @@ export function isAggregatorHost(hostname: string): boolean {
 
 export function supportsEnrichment(sourceUrl: string): boolean {
   try {
-    const url = new URL(sourceUrl);
-    return /^https?:$/.test(url.protocol) && isAggregatorHost(url.hostname) && !disabledPortalHost.test(url.hostname)
+    const url = approvedUrl(sourceUrl, sourceUrl, approvedPortalHosts);
+    return Boolean(url && !disabledPortalHost.test(url.hostname)
       && (!/(^|\.)freejobalert\.com$/i.test(url.hostname) || /^\/articles(?:\/|$)/i.test(url.pathname))
-      && (!/(^|\.)indgovtjobs\.in$/i.test(url.hostname) || url.pathname !== '/');
+      && (!/(^|\.)indgovtjobs\.in$/i.test(url.hostname) || url.pathname !== '/'));
   } catch { return false; }
 }
 const states: [RegExp, string][] = [
@@ -143,26 +133,26 @@ function deadline(value: string): string {
 
 function daysLeft(date: string): number | undefined {
   if (!date || Number.isNaN(Date.parse(date))) return undefined;
-  return Math.round((Date.parse(date) - Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()))) / day);
+  return Math.round((Date.parse(date) - Date.parse(indiaToday())) / day);
 }
 
 export function updateStatus(job: JobPosting): void {
   if (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key' || job.status === 'syllabus') return;
   if (/\bsyllabus\b/i.test(job.title)) { job.status = 'syllabus'; return; }
-  const date = job.lastDate?.slice(0, 10) ?? '';
-  const timestamp = Date.parse(date + 'T00:00:00Z');
-  const validDeadline = Number.isFinite(timestamp) && Number.isFinite(Date.parse(job.lastDate))
-    && new Date(timestamp).toISOString().slice(0, 10) === date;
-  const days = validDeadline ? daysLeft(date) : undefined;
+  const date = isoDay(job.lastDate);
+  const days = date ? daysLeft(date) : undefined;
   if (days !== undefined && days < 0) { job.status = 'expired'; return; }
-  if (job.startDate && job.startDate.slice(0, 10) > new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())) { job.status = 'upcoming'; return; }
+  const today = indiaToday();
+  const start = isoDay(job.startDate);
+  if (start && start > today) { job.status = 'upcoming'; return; }
+  if (job.status === 'upcoming' && !start && isExpectedMonth(job.expectedMonth) && job.expectedMonth >= today.slice(0, 7)) return;
   if (days !== undefined) job.status = days <= 7 ? 'closing_soon' : 'active';
   else if (job.status === 'upcoming') job.status = 'active';
 }
 
 function staleUndated(job: JobPosting): boolean {
   const posted = Date.parse(job.postedAt);
-  return !['result', 'admit_card', 'answer_key', 'syllabus'].includes(job.status) && !job.lastDate && Number.isFinite(posted) && posted < Date.now() - 45 * day;
+  return !['result', 'admit_card', 'answer_key', 'syllabus'].includes(job.status) && !job.lastDate && job.status !== 'upcoming' && Number.isFinite(posted) && posted < Date.now() - 45 * day;
 }
 
 function expired(job: JobPosting): boolean {
@@ -392,31 +382,81 @@ function parseLatestRows($: cheerio.CheerioAPI, portalName: string, baseUrl: str
 
 const jobKey = (job: JobPosting) => {
   const normalize = (value: string) => value.toLowerCase().normalize('NFKC').replace(/(?:-\s*\d[\d,]*\s*vacanc(?:y|ies)|online form\s*20\d{2}|vacancy\s*20\d{2})/gi,'').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
-  return `${normalize(job.title)}\0${normalize(job.organization)}`;
+  const organization = normalize(job.organization);
+  return `${normalize(job.title)}\0${organization === 'staff selection commission' ? 'ssc' : organization}`;
 };
 
-function canonicalSourceUrl(sourceUrl: string): string {
-  try {
-    const url = new URL(sourceUrl);
-    if (/^https?:$/.test(url.protocol)) url.protocol = 'https:';
-    url.hash = '';
-    url.pathname = url.pathname.replace(/\/+$/, '') || '/';
-    return url.href.replace(/\/$/, '');
-  } catch { return sourceUrl; }
+const officialDate = (value?: string) => value ? parseDate(value.replace(/\b(\d{1,2})[.-](\d{1,2})[.-](\d{4})\b/g, '$1/$2/$3').replace(/(?<=\d)-([a-z]{3})-(?=\d)/gi, ' $1 ')) : '';
+
+function parseOfficialJobs(source: NonNullable<ReturnType<typeof officialAdapter>>['source'], notices: OfficialNotice[], base: string): JobPosting[] {
+  return notices.flatMap(notice => {
+    const sourceUrl = notice.sourceUrl || base;
+    const organization = notice.organization || extractOrganization(notice.title) || source.name;
+    const title = cleanTitle(notice.title);
+    if (!title || !organization) return [];
+    const posted = officialDate(notice.posted);
+    const startDate = officialDate(notice.start);
+    const lastDate = officialDate(notice.end);
+    const examDate = officialDate(notice.exam);
+    const category = notice.category ?? categories.find(([pattern, category]) =>
+      (source.id !== 'official-ibps' || category !== 'Banking') && pattern.test(`${organization} ${title}`))?.[1] ?? (source.id === 'official-upsc' ? 'UPSC' : 'State Govt');
+    const state = nationalPattern.test(`${organization} ${title}`) ? 'All India' : states.find(([pattern]) => pattern.test(`${organization} ${title}`))?.[1] ?? 'All India';
+    if (sourceUrl === base && !posted && !lastDate) return [];
+    const identity = sourceUrl === base ? `${source.id}\0${organization.toLowerCase()}\0${title.toLowerCase()}\0${posted || (lastDate || startDate).slice(0, 4)}` : sourceUrl;
+    const job: JobPosting = {
+      id: createHash('sha256').update(identity).digest('hex').slice(0, 20), title, organization,
+      shortName: shortNameFor(organization), state, level: state === 'All India' ? 'national' : 'state', category,
+      vacancies: notice.vacancies ?? titleVacancies(title), qualification: [], minAge: 0, maxAge: 0,
+      feeGeneral: '', feeReserved: '', startDate, lastDate, ...(examDate && { examDate }), examCenters: examCentersForState(state),
+      postingLocations: [], status: 'unverified', applyUrl: notice.applyUrl ?? '', notificationUrl: notice.notificationUrl ?? '',
+      sourcePortal: source.name, sourceUrl, officialSourceId: source.id, officialSiteUrl: base,
+      summary: `${organization} published ${title}.`, selectionProcess: [],
+      postedAt: posted ? `${posted}T00:00:00.000Z` : new Date().toISOString(), ...(notice.advtNo && { advtNo: notice.advtNo }),
+    };
+    job.officialFields = officialFields(job);
+    updateStatus(job);
+    refreshCanonicalExam(job);
+    job.examPhase = 'notification';
+    return expired(job) || (daysLeft(posted) ?? 0) < -60 && !startDate && !lastDate ? [] : [job];
+  });
+}
+
+const jobMatchKey = (job: JobPosting) => isEmploymentNewsDigestRow(job) ? jobSourceKey(job) : jobKey(job);
+
+const officialFieldKeys = ['officialSiteUrl', 'notificationUrl', 'applyUrl', 'startDate', 'lastDate', 'examDate', 'postedAt'] as const;
+// Track the adapter's contributions so helper fields can still be refreshed later.
+function officialFields(job: JobPosting): JobPosting['officialFields'] {
+  if (!job.officialSourceId) return;
+  const fields = job.officialFields ?? (job.officialSourceId === 'official-ssc' ? job.officialSscFields : undefined) ?? job;
+  const populated = officialFieldKeys.flatMap(key => {
+    const value = fields[key];
+    return typeof value === 'string' && value.trim() ? [[key, value]] : [];
+  });
+  return { ...Object.fromEntries(populated), officialSourceId: job.officialSourceId };
+}
+
+function preserveOfficialFields(merged: JobPosting, preferred: JobPosting['officialFields'], fallback?: JobPosting['officialFields']) {
+  const source = preferred ?? fallback;
+  if (!source) return;
+  merged.officialFields = { ...fallback, ...source };
+  Object.assign(merged, merged.officialFields);
 }
 
 export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
   const groups: { job: JobPosting; urls: Set<string>; ids: Set<string>; keys: Set<string> }[] = [];
   for (const job of jobs) {
-    const url = canonicalSourceUrl(job.sourceUrl);
-    const key = jobKey(job);
+    const url = jobSourceKey(job);
+    const key = jobMatchKey(job);
     const matches = groups.filter(group => (url && group.urls.has(url)) || (job.id && group.ids.has(job.id)) || group.keys.has(key));
     const group = matches[0] ?? { job: { ...job }, urls: new Set<string>(), ids: new Set<string>(), keys: new Set<string>() };
     if (!matches.length) groups.push(group);
     const combine = (other: JobPosting) => {
       const merged = group.job;
+      const preferredOfficial = officialFields(merged);
+      const otherOfficial = officialFields(other);
       const previousStatus = merged.status;
       const previousDate = merged.lastDate;
+      const previousStart = merged.startDate;
       const mergedSourceIsOlder = Boolean(other.dateModified && merged.dateModified && Date.parse(merged.dateModified) < Date.parse(other.dateModified));
       if (other.title.length > merged.title.length) merged.title = other.title;
       if ((!merged.organization || /^(?:State Govt|Central Govt|Recruitment)$/i.test(merged.organization)) && other.organization) merged.organization = other.organization;
@@ -439,11 +479,12 @@ export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
         if (other.postedAt) merged.postedAt = other.postedAt;
       } else if (!merged.postedAt && other.postedAt) merged.postedAt = other.postedAt;
       if (!merged.lastDate && other.lastDate && !otherSourceIsOlder) merged.lastDate = other.lastDate;
+      preserveOfficialFields(merged, preferredOfficial, otherOfficial);
       const special = (status: JobPosting['status']) => status === 'result' || status === 'admit_card' || status === 'answer_key' || status === 'syllabus';
       if (!otherSourceIsOlder && special(other.status)) merged.status = other.status;
       else if (!mergedSourceIsOlder && special(previousStatus)) merged.status = previousStatus;
       else if (special(merged.status)) { merged.status = 'unverified'; updateStatus(merged); }
-      else if (merged.lastDate !== previousDate) updateStatus(merged);
+      else if (preferredOfficial || otherOfficial || merged.lastDate !== previousDate || merged.startDate !== previousStart) updateStatus(merged);
       if (!merged.vacancies && other.vacancies) merged.vacancies = other.vacancies;
       if (other.qualification.length > merged.qualification.length) merged.qualification = other.qualification;
       if (other.level === 'national') { merged.level = 'national'; merged.state = 'All India'; merged.examCenters = examCentersForState('All India'); }
@@ -463,18 +504,15 @@ export function deduplicateJobs(jobs: JobPosting[]): JobPosting[] {
   return groups.map(group => group.job);
 }
 
-export function getInitialPortalStatuses(): PortalStatus[] {
-  return portals.map(portal => ({ ...portal, status: 'cached', fetchedCount: 0, lastSyncedAt: '' }));
-}
-
 const stageOneKeys = ['lastDate', 'vacancies', 'qualification', 'advtNo', 'title', 'organization'] as const;
 const stageOneHash = (job: JobPosting) => createHash('sha256').update(JSON.stringify(stageOneKeys.map(key => job[key] ?? null))).digest('hex');
 const populatedStageOne = (value: unknown) => Array.isArray(value) ? value.length > 0 : typeof value === 'string' ? Boolean(value.trim()) : typeof value === 'number' && value > 0;
 
 export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPosting[], syncStartedAt = 0, bookmarks: string[] = [], okPortalNames?: Set<string>, initialJobIds?: Set<string>, changedDuringSync?: Set<string>, changedFieldsById?: Map<string, Set<string>>): JobPosting[] {
   freshJobs = freshJobs.map(job => job.enrichedAt ? job : { ...job, stageOneHash: stageOneHash(job) });
-  const previous = new Map(currentStoreJobs.map(job => [canonicalSourceUrl(job.sourceUrl), job]));
-  const freshByUrl = new Map(freshJobs.map(job => [canonicalSourceUrl(job.sourceUrl), job]));
+  const previous = new Map(currentStoreJobs.map(job => [jobSourceKey(job), job]));
+  const freshBySource = new Map(freshJobs.map(job => [jobSourceKey(job), job]));
+  const freshMatchKeys = new Set(freshJobs.map(jobMatchKey));
   const merge = (old: JobPosting, job: JobPosting, crossUrl = false): JobPosting => {
     const merged = {...job, id: old.id, sourceUrl: old.sourceUrl};
     if (crossUrl) {
@@ -526,18 +564,19 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
       }
     }
     if (!merged.enrichedAt && old.enrichAttemptedAt && !merged.enrichAttemptedAt) merged.enrichAttemptedAt = old.enrichAttemptedAt;
+    preserveOfficialFields(merged, officialFields(job), officialFields(old));
     if (job.level === 'national' || job.state === 'All India' || nationalPattern.test(`${job.organization} ${job.title}`)) { merged.level = 'national'; merged.state = 'All India'; merged.examCenters = examCentersForState('All India'); }
     updateStatus(merged);
     return merged;
   };
   const jobs = freshJobs.map(job => {
-    const old = previous.get(canonicalSourceUrl(job.sourceUrl)) ?? currentStoreJobs.find(old => old.id === job.id);
+    const old = previous.get(jobSourceKey(job)) ?? currentStoreJobs.find(old => old.id === job.id);
     return old ? merge(old, job) : job;
   });
   const matchedIds = new Set(jobs.map(job => job.id));
   const preserve = (job: JobPosting) => bookmarks.includes(job.id) || changedDuringSync?.has(job.id) || (initialJobIds && !initialJobIds.has(job.id)) || (syncStartedAt > 0 && Date.parse(job.postedAt) >= syncStartedAt);
   const preserved = currentStoreJobs.filter(job => preserve(job) && !matchedIds.has(job.id));
-  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && (freshByUrl.has(canonicalSourceUrl(job.sourceUrl)) || freshJobs.some(fresh => jobKey(fresh) === jobKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || !job.lastDate || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key' || job.status === 'syllabus' ? 45 : 14) * day))];
+  const candidates = [...preserved, ...jobs, ...currentStoreJobs.filter(job => !matchedIds.has(job.id) && !preserve(job) && (freshBySource.has(jobSourceKey(job)) || freshMatchKeys.has(jobMatchKey(job)) || !okPortalNames || !okPortalNames.has(job.sourcePortal) || !job.lastDate || (daysLeft(job.lastDate) ?? -1) >= 0 || Date.parse(job.postedAt) >= Date.now() - (job.status === 'result' || job.status === 'admit_card' || job.status === 'answer_key' || job.status === 'syllabus' ? 45 : 14) * day))];
   const priority = (job: JobPosting) => [Date.parse(job.dateModified ?? '') || 0, Number(Boolean(job.enrichedAt)), Date.parse(job.postedAt) || 0];
   const rankedFresh = [...freshJobs].sort((a, b) => {
     const left = priority(a), right = priority(b);
@@ -546,9 +585,9 @@ export function mergeSyncedJobs(currentStoreJobs: JobPosting[], freshJobs: JobPo
   const currentIds = new Set(currentStoreJobs.map(job => job.id));
   const reconciled = candidates.map(job => {
     if (!currentIds.has(job.id) || matchedIds.has(job.id)) return job;
-    const sameUrlFresh = freshByUrl.get(canonicalSourceUrl(job.sourceUrl));
-    if (sameUrlFresh) return merge(job, sameUrlFresh, false);
-    const fresh = rankedFresh.find(candidate => candidate.sourceUrl !== job.sourceUrl && jobKey(candidate) === jobKey(job));
+    const sameSourceFresh = freshBySource.get(jobSourceKey(job));
+    if (sameSourceFresh) return merge(job, sameSourceFresh);
+    const fresh = rankedFresh.find(candidate => candidate.sourceUrl !== job.sourceUrl && jobMatchKey(candidate) === jobMatchKey(job));
     return fresh ? merge(job, fresh, true) : job;
   }).map(job => { const updated = {...job}; updateStatus(updated); refreshCanonicalExam(updated); return updated; })
     .filter(job => bookmarks.includes(job.id) || !expired(job));
@@ -575,29 +614,58 @@ let syncBackgroundEnrich = true;
 
 type RssItem = Partial<Record<'title' | 'link' | 'pubDate' | 'updated' | 'lastBuildDate' | 'description', unknown>>;
 
+async function fetchPortalPage(url: string, hosts: readonly string[], timeoutMs: number) {
+  const controller = new AbortController();
+  const request: RequestInit = { redirect: 'manual', signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' } };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const read = async () => {
+    let target = url;
+    for (let redirects = 0; ; redirects++) {
+      const response = await fetch(target, request);
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        const next = approvedUrl(response.headers.get('location') ?? undefined, target, hosts);
+        if (!next || redirects >= 4) throw new Error('Invalid or unapproved portal redirect');
+        target = next.href;
+        continue;
+      }
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return { body: await response.text(), portalUrl: target };
+    }
+  };
+  try {
+    return await Promise.race([read(), new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('Portal request timed out'));
+        controller.abort();
+      }, timeoutMs);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
 async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalStatus[]; trending: TrendingItem[] }> {
   const syncStartedAt = Date.now();
   const saved = await readStore();
   const initialJobs = new Map(saved.jobs.map(job => [job.id, JSON.stringify(job)]));
   const results = await Promise.all(portals.map(async portal => {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
     try {
-      let portalUrl = portal.url;
-      const request: RequestInit = { redirect: 'manual', signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' } };
-      let response = await fetch(portalUrl, request);
-      for (let redirects = 0; [301, 302, 303, 307, 308].includes(response.status); redirects++) {
-        const location = response.headers.get('location');
-        if (!location || redirects >= 20) break;
-        const target = portalRedirect(location, portalUrl);
-        if (!target) throw new Error('Invalid or unapproved portal redirect');
-        portalUrl = target.href;
-        response = await fetch(portalUrl, request);
-      }
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const body = await response.text();
+      const adapter = officialAdapter(portal.id);
+      const { body, portalUrl } = await fetchPortalPage(portal.url, adapter?.source.hosts ?? approvedPortalHosts, adapter ? 5000 : 10000);
       let jobs: JobPosting[];
-      if (portal.id === 'free-job-alert-rss') {
+      if (adapter) {
+        let notices = adapter.parse(cheerio.load(body), portalUrl).slice(0, 60);
+        if (portal.id === 'official-upsc') {
+          notices = await Promise.all(notices.filter(notice => notice.sourceUrl && (daysLeft(officialDate(notice.end)) ?? -1) >= 0).map(async notice => {
+            try {
+              const detail = await fetchPortalPage(notice.sourceUrl!, adapter.source.hosts, 5000);
+              return { ...notice, ...upscNoticeDetails(cheerio.load(detail.body), detail.portalUrl) };
+            } catch {
+              return notice;
+            }
+          }));
+        }
+        jobs = parseOfficialJobs(adapter.source, notices, portalUrl);
+        if (portal.id === 'official-ncs' && !jobs.length) throw new Error('NCS government listings unavailable in page HTML');
+      } else if (portal.id === 'free-job-alert-rss') {
         const parser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, removeNSPrefix: true, trimValues: false });
         const feed: { rss?: { channel?: { item?: RssItem | RssItem[] } } } = parser.parse(body);
         const items = [feed.rss?.channel?.item ?? []].flat();
@@ -636,7 +704,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
         jobs = parseHtmlToJobs(markup.html(), portal.name, portal.url);
       } else {
         const $ = cheerio.load(body);
-        const baseUrl = response.url || portalUrl;
+        const baseUrl = portalUrl;
         const rows = parseLatestRows($, portal.name, baseUrl);
         jobs = portal.id === 'free-job-alert' && rows.length ? rows : deduplicateJobs([...rows, ...parseLoadedJobs($, portal.name, baseUrl)]);
       }
@@ -644,13 +712,13 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       cache.set(portal.id, jobs);
       return { jobs, status: { ...portal, status: 'ok' as const, fetchedCount: jobs.length, lastSyncedAt: new Date().toISOString() } };
     } catch (error) {
-      const jobs = cache.get(portal.id) ?? saved.portalCache?.[portal.id] ?? [];
+      const jobs = saved.portalCache?.[portal.id] ?? cache.get(portal.id) ?? [];
       return { jobs, status: { ...portal, status: jobs.length ? 'cached' as const : 'error' as const, fetchedCount: jobs.length, lastSyncedAt: '', error: error instanceof Error ? error.message : String(error) } };
-    } finally { clearTimeout(timeout); }
+    }
   }));
   await updateStore(store => { store.portalCache = { ...store.portalCache, ...Object.fromEntries(results.map((result,i) => [portals[i].id,result.jobs])) }; if (results.find((r,i) => portals[i].id === 'free-job-alert-trending')?.status.status === 'ok') store.trending = trendingItems; });
   const okPortalNames = new Set(results.filter(result => result.status.status === 'ok').map(result => result.status.name));
-  const freshUrls = new Set(results.filter(result => result.status.status === 'ok').flatMap(result => result.jobs.map(job => canonicalSourceUrl(job.sourceUrl))));
+  const freshSources = new Set(results.filter(result => result.status.status === 'ok').flatMap(result => result.jobs.map(jobSourceKey)));
   const jobs = mergeSyncedJobs(saved.jobs, results.flatMap(result => result.jobs), syncStartedAt, [...saved.bookmarks, ...syncProtectedIds], okPortalNames);
   const retained = jobs;
   const now = Date.now();
@@ -698,7 +766,7 @@ async function runPortalSync(): Promise<{ jobs: JobPosting[]; portals: PortalSta
       const keys = new Set([...Object.keys(initial), ...Object.keys(job)]);
       changedFieldsById.set(job.id, new Set([...keys].filter(key => JSON.stringify(initial[key as keyof JobPosting]) !== JSON.stringify(job[key as keyof JobPosting]))));
     }
-    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, [...store.bookmarks, ...syncProtectedIds], okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => (store.bookmarks.includes(job.id) || syncProtectedIds.has(job.id)) || (!expired(job) && (!initialJobs.has(job.id) || changedDuringSync.has(job.id) || !okPortalNames.has(job.sourcePortal) || freshUrls.has(canonicalSourceUrl(job.sourceUrl)) || !staleUndated(job))));
+    store.jobs = mergeSyncedJobs(store.jobs, retained, syncStartedAt, [...store.bookmarks, ...syncProtectedIds], okPortalNames, new Set(initialJobs.keys()), changedDuringSync, changedFieldsById).filter(job => (store.bookmarks.includes(job.id) || syncProtectedIds.has(job.id)) || (!expired(job) && (!initialJobs.has(job.id) || changedDuringSync.has(job.id) || !okPortalNames.has(job.sourcePortal) || freshSources.has(jobSourceKey(job)) || !staleUndated(job))));
     const retainedIds = new Set(store.jobs.map(job => job.id));
     prunedJobs = new Map([...previousJobs].filter(([id]) => !retainedIds.has(id)));
     for (const job of store.jobs) { const item = trending.find(t => t.url === job.sourceUrl); job.isTrending = !!item; job.trendingScore = item?.views; }
@@ -769,7 +837,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
       if (response.status < 300 || response.status >= 400) break;
       const location = response.headers.get('location');
       if (!location || redirects >= 3) return job;
-      const target = portalRedirect(location, url);
+      const target = approvedUrl(location, url, approvedPortalHosts);
       if (!target) return job;
       url = target;
     }
@@ -1045,6 +1113,7 @@ export async function enrichJobDetail(job: JobPosting, signal?: AbortSignal): Pr
         enriched.officialSiteUrl ||= official(extracted.officialSiteUrl) || undefined;
       }
     }
+    preserveOfficialFields(enriched, officialFields(job));
     enriched.summary ||= `${enriched.organization} published ${enriched.title}.${enriched.lastDate ? ` The application deadline is ${enriched.lastDate}.` : ''}`;
     if (extractionCompleted) enriched.enrichedAt = new Date().toISOString();
     if (job.lastDate !== enriched.lastDate || job.startDate !== enriched.startDate) updateStatus(enriched);

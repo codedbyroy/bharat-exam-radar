@@ -5,9 +5,18 @@ import path from 'node:path';
 import { getInitialPortalStatuses } from './services/aggregator.js';
 import { filterJobs, getFacets } from './services/filterEngine.js';
 import { readStore, updateStore } from './services/store.js';
+import { buildUpcoming, invalidUpcomingView, upcomingView } from './services/upcoming.js';
 import type { ExamCategory, FilterQuery } from './types.js';
 const app=express(); app.use(cors()); app.use(express.json());
 app.get('/api/health',(_req,res)=>{res.set('Cache-Control', 'no-store'); res.json({status:'ok'});});
+app.get('/api/upcoming', async (req, res, next) => {
+  const view = upcomingView(new URL(req.originalUrl, 'https://localhost').searchParams);
+  if (!view) return res.set('Cache-Control', 'no-store').status(400).json(invalidUpcomingView);
+  try {
+    const { jobs } = await readStore();
+    res.set('Cache-Control', 'public, max-age=300').json(buildUpcoming(jobs, view));
+  } catch (error) { next(error); }
+});
 app.get('/api/jobs',async(req,res,next)=>{try {const s=await readStore(); const q=req.query as Record<string,string>; const query:FilterQuery & {hideExpired?:boolean}={...q,category:undefined,categories:[req.query.category,req.query.targetCategories].flatMap(value=>Array.isArray(value)?value:[value]).flatMap(value=>typeof value==='string'?value.split(','):[]).map(c=>c.trim()).filter(Boolean) as ExamCategory[],includeNational:q.includeNational!=='false',hideExpired:q.hideExpired==='true',age:q.age?Number(q.age):undefined,bookmarkedOnly:q.bookmarkedOnly==='true',bookmarks:s.bookmarks}; res.set('Cache-Control', 'public, max-age=300'); res.json(filterJobs(s.jobs,query));}catch(e){next(e)}});
 // Sync enriches the stored listings. Detail reads serve that snapshot in both runtimes.
 app.get('/api/jobs/:id', async (req, res, next) => {

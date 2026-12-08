@@ -1,4 +1,6 @@
+import { getInitialPortalStatuses } from '../server/data/recruitmentSources';
 import { filterJobs, getFacets } from '../server/services/filterEngine';
+import { buildUpcoming, indiaToday, invalidUpcomingView, isoDay, upcomingView } from '../server/services/upcoming';
 import { examCategories, jobLevels, jobStatuses } from '../server/types';
 import type { ExamCategory, FilterQuery, JobPosting, PortalStatus } from '../server/types';
 
@@ -8,10 +10,13 @@ interface Env { DB: Database; SYNC_SECRET?: string; ASSETS: { fetch(request: Req
 const SYNC_BATCH_SIZE = 100;
 const deadlineDate = 'substr(last_date, 1, 10)';
 const validDeadline = `date(last_date, '+0 days') IS NOT NULL AND date(${deadlineDate}, '+0 days') = ${deadlineDate}`;
-const startDate = "COALESCE(json_extract(data, '$.startDate'), '')";
+const startDate = "CASE WHEN json_type(data, '$.startDate') = 'text' THEN json_extract(data, '$.startDate') ELSE '' END";
+const expectedMonth = "json_extract(data, '$.expectedMonth')";
 const syncedStatus = `CASE
  WHEN ${validDeadline} AND ${deadlineDate} < ? THEN 'expired'
  WHEN substr(${startDate}, 1, 10) > ? THEN 'upcoming'
+ WHEN status = 'upcoming' AND ${startDate} = '' AND ${expectedMonth} GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'
+   AND substr(${expectedMonth}, 6) BETWEEN '01' AND '12' AND ${expectedMonth} >= substr(?, 1, 7) THEN 'upcoming'
  WHEN NOT (${validDeadline}) OR last_date = '' THEN CASE WHEN status = 'upcoming' THEN 'active' ELSE status END
  WHEN ${deadlineDate} <= date(?, '+7 days') THEN 'closing_soon'
  ELSE 'active' END`;
@@ -19,15 +24,6 @@ const publicCache = { 'Cache-Control': 'public, max-age=300' };
 const noStore = { 'Cache-Control': 'no-store' };
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(data, { status, headers });
 const parse = <T>(row: { data: string }): T => JSON.parse(row.data) as T;
-const defaultPortalStatuses = (): PortalStatus[] => [
- {id:'free-job-alert-rss',name:'FreeJobAlert RSS',url:'https://www.freejobalert.com/feed/'},
- {id:'free-job-alert',name:'FreeJobAlert',url:'https://www.freejobalert.com/latest-notifications/'},
- ...['bihar','up','maharashtra','delhi','rajasthan','mp'].map(state => ({id:`free-job-alert-${state}`,name:`FreeJobAlert ${state.toUpperCase()}`,url:`https://www.freejobalert.com/${state}-government-jobs/`})),
- {id:'free-job-alert-trending',name:'FreeJobAlert Trending',url:'https://user.freejobalert.com/assets/trending.json'},
- {id:'upsc',name:'UPSC Latest',url:'https://www.freejobalert.com/exams/upsc-jobs/'},
- {id:'indgovtjobs',name:'IndGovtJobs',url:'https://www.indgovtjobs.in/'},
-].map(portal => ({...portal, status:'cached', fetchedCount:0, lastSyncedAt:''}));
-
 async function computeOverview(db: Database) {
  const { results } = await db.prepare('SELECT data FROM jobs').all<{data:string}>();
  const jobs = results.map(parse<JobPosting>);
@@ -55,6 +51,12 @@ export default {
   const url = new URL(request.url), path = url.pathname;
   if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
   if (request.method === 'GET' && path === '/api/health') return json({ status: 'ok' }, 200, noStore);
+  if (request.method === 'GET' && /^\/api\/upcoming\/?$/.test(path)) {
+   const view = upcomingView(url.searchParams);
+   if (!view) return json(invalidUpcomingView, 400, noStore);
+   const { results } = await env.DB.prepare("SELECT data FROM jobs WHERE status = 'upcoming'").all<{data:string}>();
+   return json(buildUpcoming(results.map(parse<JobPosting>), view), 200, publicCache);
+  }
   if (/^\/api\/(?:bookmarks(?:\/[^/]+)?|profile)\/?$/.test(path)) {
    return json({ error: 'Bookmarks and profiles are stored locally in the browser on the Worker deployment.' }, 501, noStore);
   }
@@ -100,7 +102,7 @@ export default {
     readMeta<unknown[]>(env.DB, 'trending'),
    ]);
    const portalStatuses = statusRows.results.map(parse<PortalStatus>);
-   return json({ facets, states, examCenters, portalStatuses: portalStatuses.length ? portalStatuses : defaultPortalStatuses(), trending: trending ?? [], kpis: { ...kpis, portalsLive: portalStatuses.filter(p => p.status === 'ok').length } }, 200, publicCache);
+   return json({ facets, states, examCenters, portalStatuses: portalStatuses.length ? portalStatuses : getInitialPortalStatuses(), trending: trending ?? [], kpis: { ...kpis, portalsLive: portalStatuses.filter(p => p.status === 'ok').length } }, 200, publicCache);
   }
   if (request.method === 'POST' && path === '/api/sync') {
    if (!env.SYNC_SECRET || request.headers.get('Authorization') !== `Bearer ${env.SYNC_SECRET}`) return json({ error: 'Unauthorized' }, 401, noStore);
@@ -111,15 +113,16 @@ export default {
     const invalidField = !jobStatuses.includes(job.status) ? 'status'
      : !examCategories.includes(job.category) ? 'category'
      : !jobLevels.includes(job.level) ? 'level'
-     : !Number.isSafeInteger(job.vacancies) || job.vacancies < 0 ? 'vacancies' : undefined;
+     : !Number.isSafeInteger(job.vacancies) || job.vacancies < 0 ? 'vacancies'
+     : job.startDate !== undefined && job.startDate !== '' && !isoDay(job.startDate) ? 'startDate' : undefined;
     if (invalidField) return json({ error: `Invalid sync payload: jobs[${index}].${invalidField}` }, 400, noStore);
    }
    const syncedAt = new Date();
-   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(syncedAt);
+   const today = indiaToday(syncedAt);
    const statements = [
     ...body.jobs.map(j => env.DB.prepare('INSERT INTO jobs (id, status, state, category, last_date, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, state=excluded.state, category=excluded.category, last_date=excluded.last_date, data=excluded.data').bind(j.id, j.status, j.state, j.category, j.lastDate, JSON.stringify(j))),
     env.DB.prepare(`UPDATE jobs SET status = ${syncedStatus}, data = json_set(data, '$.status', ${syncedStatus})
-     WHERE (last_date != '' OR ${startDate} != '') AND (status IN ('active', 'closing_soon', 'upcoming', 'expired') OR (status = 'unverified' AND ${validDeadline} AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%syllabus%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%result%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%admit card%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%answer key%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%score card%'))`).bind(today, today, today, today, today, today),
+     WHERE (last_date != '' OR ${startDate} != '' OR (status = 'upcoming' AND ${expectedMonth} IS NOT NULL)) AND (status IN ('active', 'closing_soon', 'upcoming', 'expired') OR (status = 'unverified' AND ${validDeadline} AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%syllabus%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%result%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%admit card%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%answer key%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%score card%'))`).bind(today, today, today, today, today, today, today, today),
     ...body.portalStatuses.map(p => env.DB.prepare(`INSERT INTO portal_statuses (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=json_set(excluded.data,
      '$.lastSyncedAt', CASE WHEN json_extract(excluded.data, '$.status') = 'ok' THEN json_extract(excluded.data, '$.lastSyncedAt') ELSE COALESCE(NULLIF(json_extract(excluded.data, '$.lastSyncedAt'), ''), json_extract(portal_statuses.data, '$.lastSyncedAt')) END,
      '$.fetchedCount', CASE WHEN json_extract(excluded.data, '$.status') = 'ok' THEN json_extract(excluded.data, '$.fetchedCount') ELSE COALESCE(NULLIF(json_extract(excluded.data, '$.fetchedCount'), 0), json_extract(portal_statuses.data, '$.fetchedCount')) END)`).bind(p.id, JSON.stringify(p))),

@@ -242,7 +242,7 @@ describe('portal aggregation', () => {
   });
   it('isolates portal failures and falls back to cached jobs', async () => {
     try {
-      expect(getInitialPortalStatuses()).toHaveLength(11);
+      expect(getInitialPortalStatuses()).toHaveLength(16);
       vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<rss><channel><item><title>SSC Recruitment 2027</title><link>https://example.com/job</link></item></channel></rss>')).mockRejectedValue(new Error('offline')));
       const first = await syncAllPortals();
       expect(first.portals[0].status).toBe('ok');
@@ -1229,8 +1229,8 @@ it('coalesces concurrent syncs and preserves jobs added during the sync', async 
     expect(a).toBe(b);
     expect(a.jobs.map(job => job.id)).toContain(base.id);
     expect(read).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledTimes(11);
     const initial = getInitialPortalStatuses();
+    expect(fetchMock).toHaveBeenCalledTimes(initial.length);
     const initialIds = initial.map(portal => portal.id);
     expect(initialIds).not.toContain('sarkari-result');
     expect(initialIds).not.toContain('rojgar-result');
@@ -2026,7 +2026,7 @@ it('blocks requests to disabled hosts from stored links and redirects', async ()
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fetchMock.mockClear();
     await syncAllPortals();
-    expect(fetchMock).toHaveBeenCalledTimes(11);
+    expect(fetchMock).toHaveBeenCalledTimes(getInitialPortalStatuses().length);
   } finally { vi.unstubAllGlobals(); }
 });
 

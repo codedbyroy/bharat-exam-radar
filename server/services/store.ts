@@ -2,15 +2,11 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { seedJobs } from '../data/seedJobs.js';
+import { jobSourceKey } from './jobSourceKey.js';
 import type { AspirantProfile, JobPosting, PortalStatus, TrendingItem } from '../types.js';
 export interface Store { jobs:JobPosting[]; bookmarks:string[]; profile:AspirantProfile; portalStatuses:PortalStatus[]; portalCache?:Record<string,JobPosting[]>; trending?:TrendingItem[] }
 export const storePath=()=>process.env.STORE_PATH || (process.env.VITEST ? path.join(os.tmpdir(),`bharat-exam-radar-vitest-${process.pid}-${process.env.VITEST_POOL_ID || '0'}.json`) : path.resolve('server/data/store.json'));
 const defaults=():Store=>({jobs:seedJobs.map(job => ({...job})),bookmarks:[],profile:{name:'',homeState:'',preferredCenters:[],targetCategories:[]},portalStatuses:[]});
-const canonicalUrl=(value?:string)=>{
- if (!value) return '';
- try { const url=new URL(value); url.hash=''; return `${url.host.toLowerCase()}${url.pathname.replace(/\/+$/,'')}${url.search}`; }
- catch { return value.replace(/#.*$/,'').replace(/\/+$/,''); }
-};
 const useful=(value:unknown)=>value !== undefined && value !== null && value !== '' && value !== 0 && (!Array.isArray(value) || value.length>0);
 const realistic=(key:string,value:unknown)=>{
  if (!useful(value)) return false;
@@ -36,7 +32,7 @@ function mergeJobs(a:JobPosting,b:JobPosting):JobPosting {
 function normalizeJobGroups(jobs:JobPosting[]) {
  const groups:{job:JobPosting;ids:Set<string>;urls:Set<string>}[]=[];
  for (const job of jobs) {
-  const id=job.id, url=canonicalUrl(job.sourceUrl);
+  const id=job.id, url=jobSourceKey(job);
   const matches=groups.filter(group=>(id && group.ids.has(id)) || (url && group.urls.has(url)));
   if (!matches.length) { groups.push({job,ids:new Set(id?[id]:[]),urls:new Set(url?[url]:[])}); continue; }
   const target=matches[0]; target.job=mergeJobs(target.job,job); if(id) target.ids.add(id); if(url) target.urls.add(url);
