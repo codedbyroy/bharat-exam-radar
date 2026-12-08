@@ -1,10 +1,20 @@
 import { filterJobs, getFacets } from '../server/services/filterEngine';
+import { examCategories, jobLevels, jobStatuses } from '../server/types';
 import type { ExamCategory, FilterQuery, JobPosting, PortalStatus } from '../server/types';
 
 interface Statement { bind(...values: unknown[]): Statement; all<T>(): Promise<{ results: T[] }>; first<T>(): Promise<T | null>; run(): Promise<unknown> }
 interface Database { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown> }
 interface Env { DB: Database; SYNC_SECRET?: string; ASSETS: { fetch(request: Request): Promise<Response> } }
 const SYNC_BATCH_SIZE = 100;
+const deadlineDate = 'substr(last_date, 1, 10)';
+const validDeadline = `date(last_date, '+0 days') IS NOT NULL AND date(${deadlineDate}, '+0 days') = ${deadlineDate}`;
+const startDate = "COALESCE(json_extract(data, '$.startDate'), '')";
+const syncedStatus = `CASE
+ WHEN ${validDeadline} AND ${deadlineDate} < ? THEN 'expired'
+ WHEN substr(${startDate}, 1, 10) > ? THEN 'upcoming'
+ WHEN NOT (${validDeadline}) OR last_date = '' THEN CASE WHEN status = 'upcoming' THEN 'active' ELSE status END
+ WHEN ${deadlineDate} <= date(?, '+7 days') THEN 'closing_soon'
+ ELSE 'active' END`;
 const publicCache = { 'Cache-Control': 'public, max-age=300' };
 const noStore = { 'Cache-Control': 'no-store' };
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) => Response.json(data, { status, headers });
@@ -45,8 +55,11 @@ export default {
   const url = new URL(request.url), path = url.pathname;
   if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
   if (request.method === 'GET' && path === '/api/health') return json({ status: 'ok' }, 200, noStore);
+  if (/^\/api\/(?:bookmarks(?:\/[^/]+)?|profile)\/?$/.test(path)) {
+   return json({ error: 'Bookmarks and profiles are stored locally in the browser on the Worker deployment.' }, 501, noStore);
+  }
   if (request.method === 'GET' && path === '/api/jobs') {
-   if (url.searchParams.get('bookmarkedOnly') === 'true') return json({ error: 'bookmarkedOnly is unsupported on the Worker; bookmarks are stored locally in the browser.' }, 400);
+   if (url.searchParams.get('bookmarkedOnly') === 'true') return json({ error: 'bookmarkedOnly is unsupported on the Worker; bookmarks are stored locally in the browser.' }, 400, noStore);
    const p = url.searchParams, clauses: string[] = [], values: string[] = [];
    for (const key of ['status', 'state', 'category'] as const) {
     if (key === 'category') continue;
@@ -67,6 +80,7 @@ export default {
    const query: FilterQuery & {hideExpired?: boolean} = { q: p.get('q') || undefined, state: p.get('state') || undefined, categories: categories as ExamCategory[], includeNational: p.get('includeNational') !== 'false', center: p.get('center') || undefined, qualification: p.get('qualification') || undefined, age: p.get('age') ? Number(p.get('age')) : undefined, status: p.get('status') || undefined, sort: p.get('sort') || undefined, hideExpired: p.get('hideExpired') === 'true' };
    return json(filterJobs(result.results.map(parse<JobPosting>), query), 200, publicCache);
   }
+  // The sync producer enriches listings before upload. Detail reads serve the stored snapshot.
   if (request.method === 'GET' && path.startsWith('/api/jobs/')) {
    let id: string; try { id = decodeURIComponent(path.slice('/api/jobs/'.length)); } catch { return json({ error: 'Invalid id' }, 400); }
    const row = await env.DB.prepare('SELECT data FROM jobs WHERE id = ?').bind(id).first<{data:string}>();
@@ -92,12 +106,20 @@ export default {
    if (!env.SYNC_SECRET || request.headers.get('Authorization') !== `Bearer ${env.SYNC_SECRET}`) return json({ error: 'Unauthorized' }, 401, noStore);
    let body: {jobs?: JobPosting[]; portalStatuses?: PortalStatus[]; trending?: unknown[]};
    try { body = await request.json(); } catch { return json({ error: 'Invalid JSON' }, 400, noStore); }
-   if (!body || !Array.isArray(body.jobs) || !Array.isArray(body.portalStatuses) || (body.trending !== undefined && !Array.isArray(body.trending)) || body.jobs.some(j => !j || typeof j.id !== 'string' || !j.id || typeof j.status !== 'string' || typeof j.state !== 'string' || typeof j.category !== 'string' || typeof j.lastDate !== 'string' || !Array.isArray(j.qualification) || !Array.isArray(j.examCenters) || typeof j.title !== 'string' || typeof j.organization !== 'string' || typeof j.level !== 'string' || typeof j.postedAt !== 'string' || typeof j.vacancies !== 'number') || body.portalStatuses.some(p => !p || typeof p.id !== 'string' || !p.id)) return json({ error: 'Invalid sync payload' }, 400, noStore);
+   if (!body || !Array.isArray(body.jobs) || !Array.isArray(body.portalStatuses) || (body.trending !== undefined && !Array.isArray(body.trending)) || body.jobs.some(j => !j || typeof j.id !== 'string' || !j.id || typeof j.state !== 'string' || typeof j.lastDate !== 'string' || !Array.isArray(j.qualification) || !Array.isArray(j.examCenters) || typeof j.title !== 'string' || typeof j.organization !== 'string' || typeof j.postedAt !== 'string') || body.portalStatuses.some(p => !p || typeof p.id !== 'string' || !p.id)) return json({ error: 'Invalid sync payload' }, 400, noStore);
+   for (const [index, job] of body.jobs.entries()) {
+    const invalidField = !jobStatuses.includes(job.status) ? 'status'
+     : !examCategories.includes(job.category) ? 'category'
+     : !jobLevels.includes(job.level) ? 'level'
+     : !Number.isSafeInteger(job.vacancies) || job.vacancies < 0 ? 'vacancies' : undefined;
+    if (invalidField) return json({ error: `Invalid sync payload: jobs[${index}].${invalidField}` }, 400, noStore);
+   }
    const syncedAt = new Date();
    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(syncedAt);
    const statements = [
     ...body.jobs.map(j => env.DB.prepare('INSERT INTO jobs (id, status, state, category, last_date, data) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, state=excluded.state, category=excluded.category, last_date=excluded.last_date, data=excluded.data').bind(j.id, j.status, j.state, j.category, j.lastDate, JSON.stringify(j))),
-    env.DB.prepare("UPDATE jobs SET status = CASE WHEN last_date != '' AND last_date < ? THEN 'expired' WHEN COALESCE(json_extract(data, '$.startDate'), '') != '' AND substr(json_extract(data, '$.startDate'), 1, 10) > ? THEN 'upcoming' WHEN last_date = '' THEN 'active' WHEN last_date <= date(?, '+7 days') THEN 'closing_soon' ELSE 'active' END, data = json_set(data, '$.status', CASE WHEN last_date != '' AND last_date < ? THEN 'expired' WHEN COALESCE(json_extract(data, '$.startDate'), '') != '' AND substr(json_extract(data, '$.startDate'), 1, 10) > ? THEN 'upcoming' WHEN last_date = '' THEN 'active' WHEN last_date <= date(?, '+7 days') THEN 'closing_soon' ELSE 'active' END) WHERE (last_date != '' OR COALESCE(json_extract(data, '$.startDate'), '') != '') AND (status IN ('active', 'closing_soon', 'upcoming', 'expired') OR (status = 'unverified' AND last_date != '' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%syllabus%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%result%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%admit card%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%answer key%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%score card%'))").bind(today, today, today, today, today, today),
+    env.DB.prepare(`UPDATE jobs SET status = ${syncedStatus}, data = json_set(data, '$.status', ${syncedStatus})
+     WHERE (last_date != '' OR ${startDate} != '') AND (status IN ('active', 'closing_soon', 'upcoming', 'expired') OR (status = 'unverified' AND ${validDeadline} AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%syllabus%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%result%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%admit card%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%answer key%' AND LOWER(COALESCE(json_extract(data, '$.title'), '')) NOT LIKE '%score card%'))`).bind(today, today, today, today, today, today),
     ...body.portalStatuses.map(p => env.DB.prepare(`INSERT INTO portal_statuses (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data=json_set(excluded.data,
      '$.lastSyncedAt', CASE WHEN json_extract(excluded.data, '$.status') = 'ok' THEN json_extract(excluded.data, '$.lastSyncedAt') ELSE COALESCE(NULLIF(json_extract(excluded.data, '$.lastSyncedAt'), ''), json_extract(portal_statuses.data, '$.lastSyncedAt')) END,
      '$.fetchedCount', CASE WHEN json_extract(excluded.data, '$.status') = 'ok' THEN json_extract(excluded.data, '$.fetchedCount') ELSE COALESCE(NULLIF(json_extract(excluded.data, '$.fetchedCount'), 0), json_extract(portal_statuses.data, '$.fetchedCount')) END)`).bind(p.id, JSON.stringify(p))),

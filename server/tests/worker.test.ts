@@ -4,7 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 afterEach(() => vi.useRealTimers());
 import worker from '../../worker/index';
-import { getInitialPortalStatuses } from '../services/aggregator.js';
+import type { JobPosting } from '../types.js';
+import { getInitialPortalStatuses, updateStatus } from '../services/aggregator.js';
 
 type RecordedStatement = { sql: string; values: unknown[] };
 
@@ -204,6 +205,49 @@ it('serves health with no-store', async () => {
  expect(response.headers.get('Cache-Control')).toBe('no-store');
 });
 
+it.each([
+ ['GET', '/api/bookmarks'], ['POST', '/api/bookmarks'], ['DELETE', '/api/bookmarks/notice'],
+ ['GET', '/api/profile'], ['PUT', '/api/profile'],
+])('reports browser-only storage for %s %s', async (method, path) => {
+ const db = { prepare: vi.fn(), batch: vi.fn() };
+ const response = await worker.fetch(new Request(`https://example.com${path}`, { method }), { DB: db, ASSETS: { fetch: vi.fn() } });
+ expect(response.status).toBe(501);
+ expect(response.headers.get('Cache-Control')).toBe('no-store');
+ expect(await response.json()).toEqual({ error: 'Bookmarks and profiles are stored locally in the browser on the Worker deployment.' });
+ expect(db.prepare).not.toHaveBeenCalled();
+ expect(db.batch).not.toHaveBeenCalled();
+});
+
+it.each([
+ ['status', '"closed-ish"'], ['category', '"Other"'], ['level', '"district"'],
+ ['vacancies', '-1'], ['vacancies', '1.5'], ['vacancies', '1e999'],
+ ['vacancies', 'null'], ['vacancies', '"2"'], ['vacancies', '9007199254740992'],
+])('rejects invalid sync %s (%s) before preparing any D1 work', async (field, value) => {
+ const db = { prepare: vi.fn(), batch: vi.fn() };
+ const invalid = `${JSON.stringify(overviewJob).slice(0, -1)},"${field}":${value}}`;
+ const body = `{"jobs":[${JSON.stringify(overviewJob)},${invalid}],"portalStatuses":[]}`;
+ const response = await worker.fetch(new Request('https://example.com/api/sync', {
+  method: 'POST', headers: { authorization: 'Bearer secret' }, body,
+ }), { DB: db, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
+ expect(response.status).toBe(400);
+ expect(await response.json()).toEqual({ error: `Invalid sync payload: jobs[1].${field}` });
+ expect(db.prepare).not.toHaveBeenCalled();
+ expect(db.batch).not.toHaveBeenCalled();
+});
+
+it('accepts zero and maximum safe integer vacancies', async () => {
+ const { db, writes } = recordSync();
+ const jobs = [
+  { ...overviewJob, id: 'zero', vacancies: 0, status: 'expired' },
+  { ...overviewJob, id: 'max', vacancies: Number.MAX_SAFE_INTEGER, level: 'national', category: 'UPSC' },
+ ];
+ const response = await worker.fetch(new Request('https://example.com/api/sync', {
+  method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ jobs, portalStatuses: [] }),
+ }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
+ expect(response.status).toBe(200);
+ expect(writes.filter(({ sql }) => sql.startsWith('INSERT INTO jobs')).map(({ values }) => JSON.parse(String(values[5])))).toEqual(jobs);
+});
+
 it('rejects the locally stored bookmarks filter', async () => {
  const db = { prepare: vi.fn(), batch: vi.fn() };
  const response = await worker.fetch(new Request('https://example.com/api/jobs?bookmarkedOnly=true'), { DB: db, ASSETS: { fetch: vi.fn() } });
@@ -282,7 +326,7 @@ it('retains missing listings and notices after expiry', async () => {
 });
 
 
-it('recalculates retained job statuses using start and closing dates', async () => {
+it('recalculates retained job statuses with Express parity for application deadlines', async () => {
  vi.useFakeTimers();
  vi.setSystemTime(new Date('2026-12-05T20:00:00Z'));
  let update = '';
@@ -290,10 +334,23 @@ it('recalculates retained job statuses using start and closing dates', async () 
  const db = { prepare: (sql: string) => ({ all: async () => ({ results: [] }), bind: (...values: unknown[]) => { if (sql.startsWith('UPDATE jobs SET status')) { update = sql; bindings = values; } return { run: vi.fn() }; } }), batch: async () => {} };
  await worker.fetch(new Request('https://example.com/api/sync', { method: 'POST', headers: { authorization: 'Bearer secret' }, body: JSON.stringify({ jobs: [], portalStatuses: [] }) }), { DB: db as never, ASSETS: { fetch: vi.fn() }, SYNC_SECRET: 'secret' });
  const rows = [ ['future', '2026-12-07', '2026-12-20'], ['today', '2026-12-06', '2026-12-20'], ['today-timestamp', '2026-12-06T09:00:00Z', '2026-12-20'], ['past', '2026-12-05', '2026-12-20'], ['empty', '', '2026-12-20'], ['soon', '', '2026-12-13'], ['expired', '', '2026-12-05'], ['future-expired', '2026-12-07', '2026-12-05'], ['undated-past', '2026-12-05', ''], ['undated-today', '2026-12-06', ''], ['undated-future', '2026-12-07', ''], ['undated-empty', '', ''] ];
+ rows.push(['due-today', '', '2026-12-06'], ['due-today-timestamp', '', '2026-12-06T23:00:00Z'], ['invalid', '', 'invalid'], ['invalid-calendar', '', '2026-02-30']);
  const inserts = rows.map(([id, startDate, lastDate]) => `INSERT INTO jobs VALUES ('${id}', 'upcoming', '${lastDate}', '${JSON.stringify({ startDate, status: 'upcoming' })}');`).join('\n') + `\nINSERT INTO jobs VALUES ('unverified', 'unverified', '2026-12-13', '{"status":"unverified","title":"Notice"}');\nINSERT INTO jobs VALUES ('syllabus', 'syllabus', '2026-12-13', '{"status":"syllabus","title":"Exam notice"}');\nINSERT INTO jobs VALUES ('unverified-syllabus', 'unverified', '2026-12-20', '{"status":"unverified","title":"Exam Syllabus"}');`;
  const activeFuture = `INSERT INTO jobs VALUES ('active-future', 'active', '', '{"startDate":"2026-12-07","status":"active"}');`;
  let index = 0;
  const sql = update.replace(/\?/g, () => `'${String(bindings[index++])}'`);
  const output = execFileSync('sqlite3', [':memory:'], { input: `CREATE TABLE jobs (id TEXT, status TEXT, last_date TEXT, data TEXT);\n${inserts}\n${activeFuture}\n${sql};\nSELECT id, status, json_extract(data, '$.status') FROM jobs ORDER BY id;`, encoding: 'utf8' });
- expect(output.trim().split('\n')).toEqual(['active-future|upcoming|upcoming', 'empty|active|active', 'expired|expired|expired', 'future|upcoming|upcoming', 'future-expired|expired|expired', 'past|active|active', 'soon|closing_soon|closing_soon', 'syllabus|syllabus|syllabus', 'today|active|active', 'today-timestamp|active|active', 'undated-empty|upcoming|upcoming', 'undated-future|upcoming|upcoming', 'undated-past|active|active', 'undated-today|active|active', 'unverified|closing_soon|closing_soon', 'unverified-syllabus|unverified|unverified']);
+ const expected = rows.map(([id, startDate, lastDate]) => {
+  const job = { title: 'Notice', startDate, lastDate, status: 'upcoming' } as JobPosting;
+  // The Worker retains an existing upcoming status when both dates are absent.
+  if (id !== 'undated-empty') updateStatus(job);
+  return `${id}|${job.status}|${job.status}`;
+ });
+ expect(output.trim().split('\n').sort()).toEqual([...expected,
+  'active-future|upcoming|upcoming', 'syllabus|syllabus|syllabus',
+  'unverified|closing_soon|closing_soon', 'unverified-syllabus|unverified|unverified',
+ ].sort());
+ expect(expected).toEqual(expect.arrayContaining([
+  'expired|expired|expired', 'due-today|closing_soon|closing_soon', 'future|upcoming|upcoming',
+ ]));
 });
