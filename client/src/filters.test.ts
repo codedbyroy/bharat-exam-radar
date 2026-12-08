@@ -265,6 +265,11 @@ it('prevents fuzzy edit matches on short tokens, matches multi-category notices,
   expect(fuzzySearchMatch(mixed, 'assam')).toBe(true)
   const upsc: Job = { id: 'upsc', title: 'UPSC IAS Examination', organization: 'UPSC', category: 'UPSC' }
   expect(fuzzySearchMatch(upsc, 'ias')).toBe(true)
+  // Distance-based matches must share the first character: "IAS" must not
+  // surface "RAS Examination" (edit distance 1, first letter differs).
+  const ras: Job = { id: 'ras', title: 'RAS Examination', organization: 'RPSC', category: 'State PSC' }
+  expect(fuzzySearchMatch(ras, 'ias')).toBe(false)
+  expect(fuzzySearchMatch(ras, 'ras')).toBe(true)
  expect(jobMatchesCategory(nda, 'UPSC')).toBe(true)
  expect(jobMatchesCategory(nda, 'Defence')).toBe(true)
  expect(jobMatchesCategory(nda, 'SSC')).toBe(false)

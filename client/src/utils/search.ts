@@ -20,8 +20,12 @@ export function fuzzySearchMatch(job: Job, search: string): boolean {
     // short exam acronyms (e.g. "SSC CGG" for "SSC CGL") still match. The edit
     // distance is compared against the full word — not a prefix slice — so short
     // queries like "IAS" do not match "Associate"/"Assam"/"Inspector" by prefix.
+    // Distance-based matches must also share the first character, so "IAS" does
+    // not surface "RAS Examination" (first-letter mismatch) while "cgg"→"cgl"
+    // (same first letter) still works.
     const limit = query.length >= 8 ? 2 : query.length >= 3 ? 1 : 0
     if (!limit) return false
+    if (query[0] !== word[0]) return false
     let previous = Array.from({ length: word.length + 1 }, (_, index) => index)
     for (let i = 1; i <= query.length; i++) {
       const current = [i]
