@@ -28,6 +28,7 @@ export function CommandPalette({ open, setOpen, jobs, onJob, onFilter }: { open:
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
         handleOpenChange(!open)

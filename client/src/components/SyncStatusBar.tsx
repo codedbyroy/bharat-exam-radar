@@ -39,7 +39,7 @@ function relativeSyncTime(timestamp: Date, now: number): string {
  if (age < hour) return `${Math.floor(age / minute)}m ago`
  if (age < day) return `${Math.floor(age / hour)}h ago`
  if (age < 7 * day) return `${Math.floor(age / day)}d ago`
- return timestamp.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+ return timestamp.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' })
 }
 
 export function SyncStatusBar({ meta, sync, syncing, syncStatus }: { meta: Meta; sync: ()=>void; syncing: boolean; syncStatus?: string }) {
@@ -64,12 +64,12 @@ export function SyncStatusBar({ meta, sync, syncing, syncStatus }: { meta: Meta;
  const refreshText = syncing ? 'Syncing...' : import.meta.env.VITE_CF_DEPLOY ? 'Refresh listings' : 'Sync all portals'
 
  return (
-  <div className="sync-wrap">
+  <div id="network" className="sync-wrap">
    <div className="sync-bar">
     <span className="sync-dot" data-status={dotStatus} aria-hidden="true" />
     <small className={hasIssues ? 'muted sync-warning' : 'muted'} aria-live="polite" aria-atomic="true">
      {syncing ? 'Syncing… · ' : syncStatus && `${syncStatus} · `}
-     {latestUpdate ? <>Most recent portal update: <time dateTime={latestUpdate.toISOString()}>{relativeSyncTime(latestUpdate, now)}</time></> : hasClockSkew ? `Most recent portal update: ${clockSkew}` : 'Not synced yet'}
+     {latestUpdate ? <>Most recent portal update: <time dateTime={latestUpdate.toISOString()} title={portalSyncTime(undefined, latestSync)}>{relativeSyncTime(latestUpdate, now)}</time></> : hasClockSkew ? `Most recent portal update: ${clockSkew}` : 'Not synced yet'}
      {failed.length > 0 && ` · ${failed.length} failed`}
      {lagging > 0 && ` · ${lagging} lagging behind latest`}
     </small>
@@ -77,19 +77,19 @@ export function SyncStatusBar({ meta, sync, syncing, syncStatus }: { meta: Meta;
      <RefreshCw aria-hidden="true" size={14} className={syncing ? 'spin' : ''} />
      <span className="sync-btn-label">{refreshText}</span>
     </button>
-    <details className="portals">
-     <summary>Portal sync status</summary>
-     {failed.length > 0 && (
-      <div className="wrap notice">
-       <strong>Sync failed for these portals. Retained listings may be stale.</strong>
-       {failed.map(({ portal, timestamp }) => <div key={portal.name}>{portal.name} · Last successful sync: {portalSyncTime(portal.lastSynced, timestamp)}</div>)}
-      </div>
-     )}
-     {portalUpdates.map(({ portal, timestamp }) => (
-      <span key={portal.name}>{portal.name}: {portalStatusText(portal, timestamp)}{portal.lastSynced && ` · Last successful sync: ${portalSyncTime(portal.lastSynced, timestamp)}`}</span>
-     ))}
-    </details>
    </div>
+   <details className="portals">
+    <summary>Portal sync status</summary>
+    {failed.length > 0 && (
+     <div className="wrap notice">
+      <strong>Sync failed for these portals. Retained listings may be stale.</strong>
+      {failed.map(({ portal, timestamp }) => <div key={portal.name}>{portal.name} · Last successful sync: {portalSyncTime(portal.lastSynced, timestamp)}</div>)}
+     </div>
+    )}
+    {portalUpdates.map(({ portal, timestamp }) => (
+     <span key={portal.name}>{portal.name}: {portalStatusText(portal, timestamp)}{portal.lastSynced && ` · Last successful sync: ${portalSyncTime(portal.lastSynced, timestamp)}`}</span>
+    ))}
+   </details>
   </div>
  )
 }
