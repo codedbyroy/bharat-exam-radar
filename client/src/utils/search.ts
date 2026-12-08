@@ -17,7 +17,9 @@ export function fuzzySearchMatch(job: Job, search: string): boolean {
   return term.split(/\s+/).every(query => words.some(word => {
     if (word.startsWith(query)) return true
     // Allow a bounded single-character typo for tokens of three or more letters so
-    // short exam acronyms (e.g. "SSC CGG" for "SSC CGL") still match.
+    // short exam acronyms (e.g. "SSC CGG" for "SSC CGL") still match. The edit
+    // distance is compared against the full word — not a prefix slice — so short
+    // queries like "IAS" do not match "Associate"/"Assam"/"Inspector" by prefix.
     const limit = query.length >= 8 ? 2 : query.length >= 3 ? 1 : 0
     if (!limit) return false
     let previous = Array.from({ length: word.length + 1 }, (_, index) => index)
@@ -28,6 +30,10 @@ export function fuzzySearchMatch(job: Job, search: string): boolean {
       }
       previous = current
     }
-    return previous.slice(Math.max(1, query.length - limit), query.length + limit + 1).some(distance => distance <= limit)
+    if (previous[word.length] <= limit) return true
+    // Longer queries additionally allow a near-prefix match so abbreviation typos
+    // like "recrut" for "recruitment" still match; short queries stay full-word only.
+    if (query.length >= 5 && query.length <= word.length && previous[query.length] <= limit) return true
+    return false
   }))
 }

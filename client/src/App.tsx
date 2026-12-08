@@ -450,6 +450,12 @@ export function roadmapCategoryFallback(
  return roadmapNoticeSelection(liveJobs, query, roadmap, activeJob).fallback ?? null
 }
 
+// Opting into the broader category must replace the exam-specific search: keeping
+// the retained search would exclude the wider category's notices (0 results).
+export function applyRoadmapCategoryFallback(filters: NoticeFilters, fallback: { category: string }): NoticeFilters {
+ return { ...filters, search: '', category: fallback.category, categories: [fallback.category] }
+}
+
 type ViewId = 'all' | 'state' | 'forYou' | 'saved' | 'roadmaps'
 type NoticeScope = 'all' | 'state' | 'forYou'
 
@@ -1372,7 +1378,7 @@ export default function App() {
          type="button"
          className="text-button"
          onClick={() => {
-          setFilters(current => ({ ...current, category: roadmapFallback.category, categories: [roadmapFallback.category] }))
+          setFilters(current => applyRoadmapCategoryFallback(current, roadmapFallback))
           setRoadmapFallback(null)
          }}
         >

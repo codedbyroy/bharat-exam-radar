@@ -86,12 +86,15 @@ function classifyCategories(text: string, portalCategory?: ExamCategory): { cate
   }
   let primary: ExamCategory;
   if (portalCategory && /\bcivil services\b/i.test(text)) {
-    primary = portalCategory;
+   primary = portalCategory;
   } else if (hasBssc && hasBiharStateContext) {
-    primary = 'State PSC';
+   primary = 'State PSC';
   } else {
-    primary = matched[0] ?? portalCategory ?? 'State Govt';
+   primary = matched[0] ?? portalCategory ?? 'State Govt';
   }
+  // The portal's commission is a valid secondary tag: e.g. a Defence notice from a
+  // UPSC portal must still appear under the UPSC filter.
+  if (portalCategory) all.add(portalCategory);
   all.add(primary);
   const ordered = [primary, ...[...all].filter(c => c !== primary)];
   return ordered.length > 1 ? { category: primary, categories: ordered } : { category: primary };

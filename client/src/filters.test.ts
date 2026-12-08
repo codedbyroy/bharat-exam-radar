@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { parseHTML } from 'linkedom'
-import { fuzzySearchMatch, jobMatchesCategory, istToday, deadline, applicationDeadlineCutoff, isExpired, hasConfiguredPreferences, matchesCenter, readFilters, matchesProfile, evaluateProfileMatch, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView, selectRoadmapNoticeFilters, roadmapCategoryFallback } from './App'
+import { fuzzySearchMatch, jobMatchesCategory, istToday, deadline, applicationDeadlineCutoff, isExpired, hasConfiguredPreferences, matchesCenter, readFilters, matchesProfile, evaluateProfileMatch, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView, selectRoadmapNoticeFilters, roadmapCategoryFallback, applyRoadmapCategoryFallback } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { rankCommandNotices } from './components/CommandPalette'
@@ -256,6 +256,15 @@ it('prevents fuzzy edit matches on short tokens, matches multi-category notices,
   // Short acronyms get a bounded single-character typo allowance.
   expect(fuzzySearchMatch(cgl, 'cgg')).toBe(true)
   expect(fuzzySearchMatch(cgl, 'xxl')).toBe(false)
+
+  // The typo distance compares full words, not prefixes: "IAS" must not match
+  // Associate/Assam/Inspector/Assistant, but a real IAS notice still matches.
+  const mixed: Job = { id: 'mixed', title: 'SBI Junior Associate Recruitment', organization: 'SBI', category: 'Banking', state: 'Assam' }
+  expect(fuzzySearchMatch(mixed, 'ias')).toBe(false)
+  expect(fuzzySearchMatch(mixed, 'zzqq')).toBe(false)
+  expect(fuzzySearchMatch(mixed, 'assam')).toBe(true)
+  const upsc: Job = { id: 'upsc', title: 'UPSC IAS Examination', organization: 'UPSC', category: 'UPSC' }
+  expect(fuzzySearchMatch(upsc, 'ias')).toBe(true)
  expect(jobMatchesCategory(nda, 'UPSC')).toBe(true)
  expect(jobMatchesCategory(nda, 'Defence')).toBe(true)
  expect(jobMatchesCategory(nda, 'SSC')).toBe(false)
@@ -278,6 +287,16 @@ it('distinguishes confirmed_open from openings and prevents cross-commission roa
   // The broader category fallback is offered explicitly, never applied silently.
   expect(roadmapCategoryFallback([bpsc], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toBeNull()
   expect(roadmapCategoryFallback([nda], 'UPSC Civil Services', { id: 'upsc-cse', name: 'UPSC CSE', noticeQuery: 'UPSC Civil Services', noticeAliases: ['UPSC Civil Services', 'UPSC CSE'], category: 'UPSC' })).toEqual({ category: 'UPSC', label: 'UPSC CSE' })
+})
+
+it('clears the retained exam search when opting into the broader roadmap category', () => {
+  const withExamSearch = { ...defaultFilters, search: 'UPSC Civil Services' }
+  const applied = applyRoadmapCategoryFallback(withExamSearch, { category: 'UPSC' })
+  expect(applied.search).toBe('')
+  expect(applied.category).toBe('UPSC')
+  expect(applied.categories).toEqual(['UPSC'])
+  // The retained search would otherwise exclude the wider category's notices.
+  expect(applied).not.toHaveProperty('search', 'UPSC Civil Services')
 })
 
 it('excludes a timed notice from the upcoming filter once its opening time passes', () => {

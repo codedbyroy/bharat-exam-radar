@@ -63,6 +63,11 @@ describe('portal aggregation', () => {
     const [stateJob] = parseHtmlToJobs('<a href="/job">BPSC Civil Services Examination 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
     expect(stateJob.category).toBe('State PSC');
   });
+  it('keeps the portal commission as a secondary category for portal-sourced notices', () => {
+    const [job] = parseHtmlToJobs('<a href="/exam">National Defence Academy and Naval Academy Examination 2026</a>', 'UPSC Latest', 'https://upsc.gov.in/');
+    expect(job.category).toBe('Defence');
+    expect(job.categories).toEqual(['Defence', 'UPSC']);
+  });
   it('enriches all eligible jobs, prioritizing missing details', async () => {
     const [base] = parseHtmlToJobs('<a href="/articles/base">SSC Recruitment 2026</a>', 'FreeJobAlert', 'https://www.freejobalert.com/');
     const complete = { ...base, id: 'background-complete', sourceUrl: 'https://www.freejobalert.com/articles/complete', lastDate: '2020-01-01', qualification: ['Graduate'], applyUrl: 'https://official.gov.in/apply' };
