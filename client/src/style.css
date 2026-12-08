@@ -304,3 +304,70 @@
     font-size: 12px;
   }
 }
+
+.countdown-control, .countdown-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid #ffffff26;
+  border-radius: 8px;
+  background: #ffffff08;
+  text-align: start;
+}
+.countdown-chip.urgent { border-color: #f5a91466; background: #f5a91416; }
+.countdown-chip:hover, .countdown-control:hover { border-color: #f5a914; }
+.countdown-ring { flex: none; inline-size: 20px; block-size: 20px; color: #f5a914; }
+.countdown-track {
+  block-size: 5px;
+  margin-block: 6px 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #ffffff20;
+}
+.countdown-fill { block-size: 100%; border-radius: inherit; background: #f5a914; }
+.match-unavailable { margin: 4px 0 0; }
+
+.footer > .sync-wrap { width: 100%; border: 1px solid #ffffff14; border-radius: 10px; }
+.sync-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #71808e; }
+.sync-dot[data-status="current"] { background: #10b981; }
+.sync-dot[data-status="stale"] { background: #f5a914; }
+.sync-dot[data-status="failed"] { background: #ff826e; }
+
+.quick-exams-rail, .status-segment, .scope-switcher {
+  scrollbar-width: thin;
+  scrollbar-color: #71808e transparent;
+  scroll-padding-inline: 6px;
+}
+@supports (animation-timeline: scroll(self inline)) {
+  .quick-exams-rail, .status-segment, .scope-switcher {
+    animation: rail-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+  @keyframes rail-fade {
+    0% { mask-image: linear-gradient(to left, transparent, black 12px); }
+    50% { mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent); }
+    100% { mask-image: linear-gradient(to right, transparent, black 12px); }
+  }
+}
+
+.eligibility-strip { position: relative; flex-wrap: wrap; }
+.age-disclosure { position: static; }
+.age-popover {
+  inset-inline: auto 0;
+  width: min(190px, 100%);
+  min-width: 0;
+  max-height: min(50dvh, 16rem);
+  overflow-y: auto;
+}
+.age-popover [role="status"] { margin: 0; }
+.age-popover [role="status"]:empty { display: none; }
+
+@media (max-width: 767px) {
+  .countdown-control, .countdown-chip { min-width: 44px; min-height: 44px; }
+}
+@media (max-width: 390px) {
+  .state-controls, .state-controls label, .results-heading { flex-wrap: wrap; white-space: normal; }
+  .state-controls select, .mobile-scope-picker { max-width: 100%; }
+  .mobile-scope-picker { flex: 1 1 140px; min-width: 0; }
+}
