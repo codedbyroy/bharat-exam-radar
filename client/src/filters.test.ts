@@ -299,6 +299,20 @@ it('matches equivalent qualifications through the hierarchy', () => {
   expect(evaluateProfileMatch(get, profile).matchedWeight).toBe(10)
 })
 
+it('tokenizes hyphenated and underscored queries like whitespace ones', () => {
+  const rrbGroupD: Job = { id: 'rrb-group-d', title: 'RRB Group D Recruitment', organization: 'Railway Recruitment Boards', category: 'Railways' }
+  expect(fuzzySearchMatch(rrbGroupD, 'rrb group d')).toBe(true)
+  expect(fuzzySearchMatch(rrbGroupD, 'rrb-group-d')).toBe(true)
+  expect(fuzzySearchMatch(rrbGroupD, 'rrb_group_d')).toBe(true)
+  expect(fuzzySearchMatch(rrbGroupD, 'rrb-ntpc')).toBe(false)
+})
+
+it('keeps the Post-Graduate pill populated with PG-level notices', () => {
+  const pg: Job = { id: 'pg', title: 'UGC NET Examination', organization: 'NTA', category: 'Teaching', qualification: ['Post-Graduate'], minAge: 21, maxAge: 35 }
+  expect(explicitEligibilityMatches(pg, 'Post-Graduate', '')).toBe(true)
+  expect(explicitEligibilityMatches(pg, 'Graduate', '')).toBe(false)
+})
+
 it('distinguishes confirmed_open from openings and prevents cross-commission roadmap homonym mismatches', () => {
  const openJob: Job = { id: '1', title: 'UPSC Civil Services', organization: 'UPSC', category: 'UPSC', status: 'active' }
  const upcomingJob: Job = { id: '2', title: 'Future Form', organization: 'SSC', category: 'SSC', status: 'upcoming' }

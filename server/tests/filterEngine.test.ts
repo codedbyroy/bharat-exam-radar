@@ -99,6 +99,14 @@ it('finds fuzzy and prefix text matches', () => {
   expect(filterJobs([entry], {q:'recruit'})).toHaveLength(1);
 });
 
+it('tokenizes hyphenated and underscored queries like whitespace ones', () => {
+  const rrbGroupD = { ...base, id: 'rrb', title: 'RRB Group D Recruitment', organization: 'Railway Recruitment Boards', category: 'Railways' as const };
+  expect(filterJobs([rrbGroupD], {q: 'rrb group d'}).map(j => j.id)).toEqual(['rrb']);
+  expect(filterJobs([rrbGroupD], {q: 'rrb-group-d'}).map(j => j.id)).toEqual(['rrb']);
+  expect(filterJobs([rrbGroupD], {q: 'rrb_group_d'}).map(j => j.id)).toEqual(['rrb']);
+  expect(filterJobs([rrbGroupD], {q: 'zzqq-yyxx'})).toHaveLength(0);
+});
+
 it('reuses the search index for the same jobs array and indexes new arrays', () => {
   const addAll = vi.spyOn(MiniSearch.prototype, 'addAll');
   try {

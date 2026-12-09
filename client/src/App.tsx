@@ -764,6 +764,19 @@ export default function App() {
  }, [paletteLoaded])
 
  useEffect(() => {
+  const onSlashKey = (event: KeyboardEvent) => {
+   if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return
+   if (drawerRef.current?.open || selected || profileOpen) return
+   const target = event.target as HTMLElement | null
+   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+   event.preventDefault()
+   setPaletteOpen(true)
+  }
+  document.addEventListener('keydown', onSlashKey)
+  return () => document.removeEventListener('keydown', onSlashKey)
+ }, [selected, profileOpen])
+
+ useEffect(() => {
   const q = new URLSearchParams()
   if (filters.urgency) q.set('urgency', filters.urgency)
   if (filters.search) q.set('search', filters.search)
@@ -1323,7 +1336,7 @@ export default function App() {
     </div>
    )}
 
-   {view === 'state' && (
+   {view === 'state' && !statePickerNeeded && (
     <div className="state-controls wrap">
      <label>
       State{' '}

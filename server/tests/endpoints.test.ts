@@ -448,7 +448,7 @@ it('returns the existing job when enrichment throws', async () => {
  } finally { spy.mockRestore(); log.mockRestore(); state.jobs = [] }
 })
 
-it('preserves all 43 seed notices sharing organization homepages and hides expired timed deadlines', async () => {
+it('preserves all 46 seed notices sharing organization homepages and hides expired timed deadlines', async () => {
  const actualStore = await vi.importActual<typeof import('../services/store.js')>('../services/store.js')
  const { seedJobs } = await import('../data/seedJobs.js')
  const { filterJobs } = await import('../services/filterEngine.js')
@@ -460,7 +460,8 @@ it('preserves all 43 seed notices sharing organization homepages and hides expir
  try {
   const initial = await actualStore.readStore()
   expect(initial.jobs).toHaveLength(seedJobs.length)
-  expect(initial.jobs.length).toBe(43)
+  expect(initial.jobs.length).toBe(46)
+  expect(initial.jobs.some(j => j.qualification.includes('Post-Graduate'))).toBe(true)
   expect(initial.jobs.some(j => j.title === 'SSC CHSL')).toBe(true)
   expect(initial.jobs.some(j => j.title === 'Junior Engineer')).toBe(true)
   expect(initial.jobs.some(j => j.title === 'NDA Examination')).toBe(true)

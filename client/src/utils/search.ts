@@ -14,7 +14,10 @@ export function fuzzySearchMatch(job: Job, search: string): boolean {
     .map(value => value.toLowerCase())
   if (fields.some(value => value.includes(term))) return true
   const words = fields.flatMap(value => value.split(/[^\p{L}\p{N}]+/u)).filter(Boolean)
-  return term.split(/\s+/).every(query => words.some(word => {
+  // Tokenize the query with the same non-alphanumeric separator pattern as
+  // the indexed fields, so hyphenated/underscored queries like
+  // "rrb-group-d" match "RRB Group D" just like "rrb group d".
+  return term.split(/[^\p{L}\p{N}]+/u).filter(Boolean).every(query => words.some(word => {
     if (word.startsWith(query)) return true
     // Allow a bounded single-character typo for tokens of three or more letters so
     // short exam acronyms (e.g. "SSC CGG" for "SSC CGL") still match. The edit
