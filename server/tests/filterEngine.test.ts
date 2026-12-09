@@ -44,14 +44,37 @@ describe('profile and facets', () => {
     expect(computeMatchScore(stateJob, profile)).toBe(40);
   });
   it('counts facets once per job even with duplicate values', () => {
-    const facets = getFacets([base, { ...stateJob, examCenters: ['Patna', 'Patna'] }]);
-    expect(facets.state).toEqual({ 'All India': 1, Bihar: 1 });
-    expect(facets.category).toEqual({ SSC: 1, Police: 1 });
-    expect(facets.level).toEqual({ national: 1, state: 1 });
-    expect(facets.qualification).toEqual({ Graduate: 1, '12th': 1 });
-    expect(facets.examCenter).toEqual({ Delhi: 1, Patna: 1 });
-    expect(facets.status).toEqual({ active: 2 });
+   const facets = getFacets([base, { ...stateJob, examCenters: ['Patna', 'Patna'] }]);
+   expect(facets.state).toEqual({ 'All India': 1, Bihar: 1 });
+   expect(facets.category).toEqual({ SSC: 1, Police: 1 });
+   expect(facets.level).toEqual({ national: 1, state: 1 });
+   expect(facets.qualification).toEqual({ Graduate: 1, '12th': 1 });
+   expect(facets.examCenter).toEqual({ Delhi: 1, Patna: 1 });
+   expect(facets.status).toEqual({ active: 2 });
   });
+ });
+
+describe('qualification equivalence hierarchy', () => {
+ it('matches equivalent degrees against coarse qualification filters', () => {
+  const btech: JobPosting = { ...base, id: 'btech', title: 'Graduate Engineer Trainee', qualification: ['B.Tech'] };
+  expect(filterJobs([btech], { qualification: 'Graduate' }).map(j => j.id)).toEqual(['btech']);
+  expect(filterJobs([btech], { qualification: '12th' }).map(j => j.id)).toEqual([]);
+  expect(filterJobs([btech], { qualification: 'Diploma' }).map(j => j.id)).toEqual([]);
+  const pg: JobPosting = { ...base, id: 'pg', title: 'Research Assistant', qualification: ['M.Tech' as never] };
+  expect(filterJobs([pg], { qualification: 'Post-Graduate' }).map(j => j.id)).toEqual(['pg']);
+  expect(filterJobs([pg], { qualification: 'Graduate' }).map(j => j.id)).toEqual([]);
+  const diploma: JobPosting = { ...base, id: 'diploma', title: 'Junior Engineer', qualification: ['Diploma'] };
+  expect(filterJobs([diploma], { qualification: 'Diploma' }).map(j => j.id)).toEqual(['diploma']);
+  expect(filterJobs([diploma], { qualification: 'Graduate' }).map(j => j.id)).toEqual([]);
+  // Exact labels keep matching directly.
+  expect(filterJobs([base], { qualification: 'Graduate' }).map(j => j.id)).toEqual(['1']);
+ });
+ it('scores profile qualifications through the hierarchy', () => {
+  const btech: JobPosting = { ...base, id: 'btech', title: 'Graduate Engineer Trainee', state: 'Bihar', qualification: ['B.Tech'] };
+  const profile: AspirantProfile = { name: 'A', homeState: '', preferredCenters: [], qualification: 'Graduate', targetCategories: [] };
+  expect(computeMatchScore(btech, profile)).toBe(10);
+  expect(computeMatchScore(btech, { ...profile, qualification: '12th' })).toBe(0);
+ });
 });
 
 it('includes national jobs and filters multiple categories', () => {

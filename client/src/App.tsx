@@ -13,12 +13,13 @@ import { GridBackground } from './components/reactbits/GridBackground'
 import { LazyErrorBoundary } from './components/LazyErrorBoundary'
 import { isDeadlinePast, istToday as formatIstToday, parseNoticeDate } from './components/format'
 import { fuzzySearchMatch, jobMatchesCategory } from './utils/search'
+import { qualificationMatches } from './utils/qualification'
 
 export { fuzzySearchMatch, jobMatchesCategory }
 
 const primaryCategories = ['UPSC', 'SSC', 'Banking', 'Railways', 'Defence', 'State PSC', 'Police', 'Teaching'] as const
 const secondaryCategories = categories.filter(c => !(primaryCategories as readonly string[]).includes(c))
-const quickQualifications = ['10th', '12th', 'Graduate'] as const
+const quickQualifications = ['10th', '12th', 'Diploma', 'Graduate', 'Post-Graduate'] as const
 
 function selectedCategory(filters: Filters): string {
  return filters.categories[0] || filters.category || ''
@@ -86,20 +87,20 @@ export function deadline(value?: string): number {
 }
 
 export function eligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
- return (!qualification || (!job.qualification?.length || job.qualification.includes(qualification))) &&
+  return (!qualification || qualificationMatches(job.qualification, qualification)) &&
    (age === '' || ((!job.minAge || age >= job.minAge) && (!job.maxAge || age <= job.maxAge)))
 }
 
 export function explicitEligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
- return (!qualification || !!job.qualification?.includes(qualification)) &&
+  return (!qualification || (!!job.qualification?.length && qualificationMatches(job.qualification, qualification))) &&
    (age === '' || (!!job.minAge && !!job.maxAge && age >= job.minAge && age <= job.maxAge))
 }
 
 export function badgeEligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
  const qual = typeof qualification === 'string' ? qualification : ''
  const numAge = typeof age === 'number' && Number.isFinite(age) ? age : ''
- return !!job.qualification?.length && !!qual && job.qualification.includes(qual) &&
-   !!job.minAge && !!job.maxAge && numAge !== '' && numAge >= job.minAge && numAge <= job.maxAge
+ return !!job.qualification?.length && !!qual && qualificationMatches(job.qualification, qual) &&
+  !!job.minAge && !!job.maxAge && numAge !== '' && numAge >= job.minAge && numAge <= job.maxAge
 }
 
 export function normalizeStatus(status: string): string { return status.trim().toLowerCase().replace(/[\s-]+/g, '_') }
@@ -362,7 +363,7 @@ export function evaluateProfileMatch(job: Job, profile: Profile | null): Profile
   if (job.qualification?.length) {
    comparableCount++
    comparableWeight += 10
-   if (job.qualification.includes(qualification)) {
+    if (qualificationMatches(job.qualification, qualification)) {
     matchedCount++
     matchedWeight += 10
    }
@@ -865,6 +866,7 @@ export default function App() {
  }, [filters, view, loading, error, filtered.length, reduced])
 
  const stateBaseline = profile?.homeState || ''
+ const statePickerNeeded = view === 'state' && !profile?.homeState && !filters.state
  const baseline = view === 'state' && stateBaseline ? { ...defaultFilters, state: stateBaseline }
   : view === 'saved' ? { ...defaultFilters, hideExpired: false } : defaultFilters
  const clearFilters = () => setFilters(baseline)
@@ -1105,6 +1107,7 @@ export default function App() {
   <GridBackground />
   <header className="sticky-header">
    <div className="header wrap">
+    <h1 className="sr-only">Bharat Exam Radar — All-India competitive exam and govt job notices</h1>
     <a href="#top" className="brand" onClick={() => { if (view === 'roadmaps') switchView('all') }}>
      <span className="brand-icon"><Radar size={20} /></span>
      <span>BHARAT <b>EXAM RADAR</b></span>
@@ -1343,8 +1346,9 @@ export default function App() {
 
    {view === 'forYou' && !configuredProfile && (
     <div className="preference-strip wrap">
-     <span>Set your state, qualification, or age to personalize matches.</span>
+     <span>For You personalizes your feed once you set a home state, qualification, or age — right now it shows every notice.</span>
      <button type="button" onClick={() => setProfileOpen(true)}>Set preferences</button>
+     <button type="button" className="text-button" onClick={() => switchView('all')}>Browse all notices</button>
     </div>
    )}
 
@@ -1408,7 +1412,7 @@ export default function App() {
        <div className="results">
         <div className="results-heading">
          <div className="results-count">
-          <strong aria-live="polite">{resultsLoading ? 'Finding notices' : error && view !== 'saved' ? 'Notices unavailable' : `${filtered.length} notice${filtered.length === 1 ? '' : 's'}`}</strong>
+          <strong aria-live="polite">{resultsLoading ? 'Finding notices' : error && view !== 'saved' ? 'Notices unavailable' : statePickerNeeded ? 'Choose a state to filter notices' : `${filtered.length} notice${filtered.length === 1 ? '' : 's'}`}</strong>
           <span>{filters.level === 'All' ? '' : ` · ${filters.level} level`}</span>
          </div>
          {view !== 'saved' && (
@@ -1433,6 +1437,24 @@ export default function App() {
          <div className="active-filters">
           {activeFilters.map((x, i) => <button type="button" key={i} onClick={x.remove}>{x.label} ×</button>)}
           <button type="button" onClick={clearFilters}>Clear all</button>
+         </div>
+        )}
+
+        {statePickerNeeded && (
+         <div className="empty-state">
+          <MapIcon size={27} />
+          <h3>Pick your state to filter notices</h3>
+          <p>My State shows notices for your home state. Choose a state below, or save it in your profile so it stays selected.</p>
+          <div className="empty-state-actions">
+           <label className="inline-state-select">
+            State{' '}
+            <select aria-label="Filter notices by state" value={filters.state} onChange={e => setFilters(current => ({ ...current, state: e.target.value }))}>
+             <option value="">Select state / UT</option>
+             {states.map(x => <option key={x} value={x}>{x}</option>)}
+            </select>
+           </label>
+           <button type="button" className="secondary-button" onClick={() => setProfileOpen(true)}>Set home state in Preferences</button>
+          </div>
          </div>
         )}
 

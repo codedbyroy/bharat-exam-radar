@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { parseHTML } from 'linkedom'
-import { fuzzySearchMatch, jobMatchesCategory, istToday, deadline, applicationDeadlineCutoff, isExpired, hasConfiguredPreferences, matchesCenter, readFilters, matchesProfile, evaluateProfileMatch, rankForYou, badgeEligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView, selectRoadmapNoticeFilters, roadmapCategoryFallback, applyRoadmapCategoryFallback } from './App'
+import { fuzzySearchMatch, jobMatchesCategory, istToday, deadline, applicationDeadlineCutoff, isExpired, hasConfiguredPreferences, matchesCenter, readFilters, matchesProfile, evaluateProfileMatch, rankForYou, badgeEligibilityMatches, eligibilityMatches, explicitEligibilityMatches, statusMatches, activeJobCount, showUnexpired, uniqueJobs, isCurrentLoad, mergeSyncJobs, jobsForView, selectRoadmapNoticeFilters, roadmapCategoryFallback, applyRoadmapCategoryFallback } from './App'
 import { JobCard } from './components/JobCard'
 import { FilterSidebar } from './components/FilterSidebar'
 import { rankCommandNotices } from './components/CommandPalette'
@@ -274,7 +274,29 @@ it('prevents fuzzy edit matches on short tokens, matches multi-category notices,
  expect(jobMatchesCategory(nda, 'Defence')).toBe(true)
  expect(jobMatchesCategory(nda, 'SSC')).toBe(false)
  expect(rankCommandNotices([rrb, cgl, nda], 'ssc').map(j => j.id)).toEqual(['cgl'])
- expect(rankCommandNotices([rrb, { ...cgl, id: 'cgl-2', title: 'Combined Graduate Exam', organization: 'SSC' }, cgl], 'ssc')[0].id).toBe('cgl')
+  expect(rankCommandNotices([rrb, { ...cgl, id: 'cgl-2', title: 'Combined Graduate Exam', organization: 'SSC' }, cgl], 'ssc')[0].id).toBe('cgl')
+})
+
+it('matches equivalent qualifications through the hierarchy', () => {
+  const get: Job = { id: 'get', title: 'Graduate Engineer Trainee through GATE', organization: 'NTPC', category: 'PSU', qualification: ['B.Tech'], minAge: 18, maxAge: 27 }
+  // B.Tech satisfies the Graduate pill / filter.
+  expect(explicitEligibilityMatches(get, 'Graduate', '')).toBe(true)
+  expect(eligibilityMatches(get, 'Graduate', '')).toBe(true)
+  expect(explicitEligibilityMatches(get, '12th', '')).toBe(false)
+  expect(explicitEligibilityMatches(get, '10th', '')).toBe(false)
+  // Diploma stays its own group.
+  const junior = { ...get, id: 'junior', qualification: ['Diploma'] }
+  expect(explicitEligibilityMatches(junior, 'Diploma', '')).toBe(true)
+  expect(explicitEligibilityMatches(junior, 'Graduate', '')).toBe(false)
+  // Post-Graduate is a separate group from Graduate.
+  const research = { ...get, id: 'research', qualification: ['M.Tech'] }
+  expect(explicitEligibilityMatches(research, 'Post-Graduate', '')).toBe(true)
+  expect(explicitEligibilityMatches(research, 'Graduate', '')).toBe(false)
+  // The reverse direction: a B.Tech profile matches a generic Graduate notice.
+  expect(eligibilityMatches({ ...get, qualification: ['Graduate'] }, 'B.Tech', '')).toBe(true)
+  // Profile match evaluation uses the same hierarchy.
+  const profile = { ...emptyProfile, qualification: 'Graduate' }
+  expect(evaluateProfileMatch(get, profile).matchedWeight).toBe(10)
 })
 
 it('distinguishes confirmed_open from openings and prevents cross-commission roadmap homonym mismatches', () => {

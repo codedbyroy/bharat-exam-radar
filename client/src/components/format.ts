@@ -100,7 +100,7 @@ export function parseNoticeDate(value?: string): ParsedNoticeDate | null {
       formatted,
       cardFormatted,
       formattedDeadline: `${formatted} (time unconfirmed)`,
-      cardDeadline: `${cardFormatted} · time unconfirmed`,
+      cardDeadline: cardFormatted,
     }
   }
 
@@ -135,7 +135,7 @@ export function parseNoticeDate(value?: string): ParsedNoticeDate | null {
       formatted,
       cardFormatted,
       formattedDeadline: `${formatted} (time unconfirmed)`,
-      cardDeadline: `${cardFormatted} · time unconfirmed`,
+      cardDeadline: cardFormatted,
     }
   }
 
