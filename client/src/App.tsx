@@ -14,6 +14,8 @@ import { LazyErrorBoundary } from './components/LazyErrorBoundary'
 import { isDeadlinePast, istToday as formatIstToday, parseNoticeDate } from './components/format'
 import { fuzzySearchMatch, jobMatchesCategory } from './utils/search'
 import { qualificationMatches } from './utils/qualification'
+import { effectiveMaxAge, ageRelaxationYears } from './utils/relaxation'
+import { I18nContext, t as translate, useI18n, type Lang, type I18nValue } from './i18n'
 
 export { fuzzySearchMatch, jobMatchesCategory }
 
@@ -62,6 +64,8 @@ export function readFilters(): NoticeFilters {
   category: cat,
   categories: cat ? [cat] : [],
   includeNational: q.get('includeNational') !== 'false',
+  reservation: q.get('reservation') || 'General',
+  women: q.get('women') === 'friendly' ? 'friendly' : q.get('women') === 'only' ? 'only' : '',
   centers: q.getAll('center'),
   qualification: q.get('qualification') || '',
   age: normalizeAgeParam(q.get('age')),
@@ -86,21 +90,21 @@ export function deadline(value?: string): number {
  return Number.isFinite(parsed) ? parsed : Infinity
 }
 
-export function eligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
+export function eligibilityMatches(job: Job, qualification: string, age: number | '', reservation = 'General'): boolean {
   return (!qualification || qualificationMatches(job.qualification, qualification)) &&
-   (age === '' || ((!job.minAge || age >= job.minAge) && (!job.maxAge || age <= job.maxAge)))
+   (age === '' || ((!job.minAge || age >= job.minAge) && (!job.maxAge || age <= effectiveMaxAge(job, reservation))))
 }
 
-export function explicitEligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
+export function explicitEligibilityMatches(job: Job, qualification: string, age: number | '', reservation = 'General'): boolean {
   return (!qualification || (!!job.qualification?.length && qualificationMatches(job.qualification, qualification))) &&
-   (age === '' || (!!job.minAge && !!job.maxAge && age >= job.minAge && age <= job.maxAge))
+   (age === '' || (!!job.minAge && !!job.maxAge && age >= job.minAge && age <= effectiveMaxAge(job, reservation)))
 }
 
-export function badgeEligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
+export function badgeEligibilityMatches(job: Job, qualification: string, age: number | '', reservation = 'General'): boolean {
  const qual = typeof qualification === 'string' ? qualification : ''
  const numAge = typeof age === 'number' && Number.isFinite(age) ? age : ''
  return !!job.qualification?.length && !!qual && qualificationMatches(job.qualification, qual) &&
-  !!job.minAge && !!job.maxAge && numAge !== '' && numAge >= job.minAge && numAge <= job.maxAge
+  !!job.minAge && !!job.maxAge && numAge !== '' && numAge >= job.minAge && numAge <= effectiveMaxAge(job, reservation)
 }
 
 export function normalizeStatus(status: string): string { return status.trim().toLowerCase().replace(/[\s-]+/g, '_') }
@@ -460,7 +464,8 @@ export function applyRoadmapCategoryFallback(filters: NoticeFilters, fallback: {
 type ViewId = 'all' | 'state' | 'forYou' | 'saved' | 'roadmaps'
 type NoticeScope = 'all' | 'state' | 'forYou'
 
-export default function App() {
+export function AppInner() {
+ const { t, lang, setLang } = useI18n()
  const [filters, setFilters] = useState(readFilters)
  const [jobs, setJobs] = useState<Job[]>([])
  const [savedJobs, setSavedJobs] = useState<Job[]>([])
@@ -787,6 +792,8 @@ export default function App() {
   if (!filters.includeNational) q.set('includeNational', 'false')
   filters.centers.forEach(center => q.append('center', center))
   if (filters.qualification) q.set('qualification', filters.qualification)
+  if (filters.reservation && filters.reservation !== 'General') q.set('reservation', filters.reservation)
+  if (filters.women) q.set('women', filters.women)
   const validAge = normalizeAgeParam(filters.age)
   if (validAge) q.set('age', validAge)
   if (filters.status) q.set('status', filters.status)
@@ -830,6 +837,8 @@ export default function App() {
    (filters.level === 'All' || j.level === filters.level) &&
    (!filters.state || j.state === filters.state || (filters.includeNational && j.level === 'National')) &&
    (!activeCategory || jobMatchesCategory(j, activeCategory)) &&
+   (!filters.reservation || filters.reservation === 'General' || ageRelaxationYears(filters.reservation, j.ageRelaxation) > 0) &&
+   (!filters.women || (filters.women === 'friendly' ? (j.womenFriendly || j.womenOnly) : !!j.womenOnly)) &&
    (view !== 'saved' || bookmarks.some(id => String(id) === String(j.id))) &&
    (!filters.centers.length || filters.centers.some(center => j.examCenters?.some(value => matchesCenter(center, value)))) &&
    explicitEligibilityMatches(j, filters.qualification, filterAgeNumber) &&
@@ -1127,7 +1136,9 @@ export default function App() {
      <span>BHARAT <b>EXAM RADAR</b></span>
     </a>
     <nav className="view-tabs" aria-label="Notice views">
-     {([['all', 'All Notices'], ['state', 'My State'], ['forYou', 'For You'], ['saved', 'Saved'], ['roadmaps', 'Roadmaps']] as const).map(([id, label]) => (
+     {(['all', 'state', 'forYou', 'saved', 'roadmaps'] as const).map(id => {
+       const label = t(id === 'all' ? 'allNotices' : id === 'state' ? 'myState' : id === 'forYou' ? 'forYou' : id === 'saved' ? 'saved' : 'roadmaps')
+       return (
       <button
        key={id}
        type="button"
@@ -1139,15 +1150,24 @@ export default function App() {
        {view === id && <motion.span className="tab-indicator" style={{ backgroundColor: '#fbbf24' }} layoutId="view-tab" transition={{ type: 'spring', stiffness: 320, damping: 28 }} />}
        <span>{label}{id === 'saved' && ` (${savedCount})`}</span>
       </button>
-     ))}
+       )
+     })}
     </nav>
     <div className="header-actions">
      <button type="button" className="profile-button header-search" aria-keyshortcuts="Meta+K Control+K" onClick={onOpenPalette}>
       <Search size={15} aria-hidden="true" />
-      <span>Search<span className="search-shortcut"> / ⌘K</span></span>
+      <span>{t('search')}<span className="search-shortcut"> / ⌘K</span></span>
      </button>
      <button type="button" className="profile-button header-preferences" aria-label="Preferences" onClick={() => { setAgeOpen(false); setMoreCategoriesOpen(false); setProfileOpen(true) }}>
-      <UserRound size={16} aria-hidden="true" /> <span>Preferences</span>
+      <UserRound size={16} aria-hidden="true" /> <span>{t('preferences')}</span>
+     </button>
+     <button
+      type="button"
+      className="lang-toggle"
+      aria-label={lang === 'en' ? 'Switch to Hindi' : 'Switch to English'}
+      onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
+     >
+      {lang === 'en' ? 'EN' : 'हिन्'}
      </button>
     </div>
    </div>
@@ -1159,10 +1179,10 @@ export default function App() {
      {/* Qualify-first bar: one-tap qualification, age, and state matching */}
      <div className="qualify-bar wrap" ref={ageControlRef}>
       <div className="qualify-bar-head">
-       <span className="qualify-bar-title">Exams you qualify for</span>
+       <span className="qualify-bar-title">{t('qualifyTitle')}</span>
        {matchScope.length > 0 && (
         <span className="qualify-bar-summary">
-         {matchScope.join(' · ')} · <strong>{filtered.length}</strong> found
+         {matchScope.join(' · ')} · <strong>{filtered.length}</strong> {t('found')}
         </span>
        )}
       </div>
@@ -1199,7 +1219,7 @@ export default function App() {
          aria-controls="eligibility-age-popover"
          onClick={() => { setMoreCategoriesOpen(false); setAgeError(''); setAgeOpen(open => !open) }}
         >
-         {validFilterAge ? `Age ${validFilterAge}` : 'Age'}
+         {validFilterAge ? `${t('agePrefix')}${validFilterAge}` : t('age')}
         </button>
         {validFilterAge && (
          <button
@@ -1212,12 +1232,43 @@ export default function App() {
          </button>
         )}
        </div>
+       <div className="reservation-chips" role="group" aria-label="Reservation and women filters">
+        <select
+         className="reservation-select"
+         aria-label={t('reservationLabel')}
+         value={filters.reservation}
+         onChange={e => setFilters(current => ({ ...current, reservation: e.target.value }))}
+        >
+         <option value="General">{t('general')}</option>
+         <option value="SC">{t('sc')}</option>
+         <option value="ST">{t('st')}</option>
+         <option value="OBC">{t('obc')}</option>
+         <option value="EWS">{t('ews')}</option>
+         <option value="Ex-Servicemen">{t('exServicemen')}</option>
+        </select>
+        <button
+         type="button"
+         className={`elig-pill${filters.women === 'friendly' ? ' active-age' : ''}`}
+         aria-pressed={filters.women === 'friendly'}
+         onClick={() => setFilters(current => ({ ...current, women: current.women === 'friendly' ? '' : 'friendly' }))}
+        >
+         {t('womenFriendly')}
+        </button>
+        <button
+         type="button"
+         className={`elig-pill${filters.women === 'only' ? ' active-age' : ''}`}
+         aria-pressed={filters.women === 'only'}
+         onClick={() => setFilters(current => ({ ...current, women: current.women === 'only' ? '' : 'only' }))}
+        >
+         {t('womenOnly')}
+        </button>
+       </div>
       </div>
       {!statePickerNeeded && (
        <label className="qualify-state">
-        State{' '}
+        {t('stateLabel')}{' '}
         <select aria-label="State filter" value={filters.state} onChange={e => setFilters(current => ({ ...current, state: e.target.value }))}>
-         <option value="">Any state / UT</option>
+         <option value="">{t('anyState')}</option>
          {states.map(x => <option key={x} value={x}>{x}</option>)}
         </select>
        </label>
@@ -1230,7 +1281,7 @@ export default function App() {
         aria-label="Filter notices by your age"
         onSubmit={e => { e.preventDefault(); applyAgeFilter(ageDraft) }}
        >
-        <label htmlFor="quick-age-input">Your age (16–100)</label>
+        <label htmlFor="quick-age-input">{t('yourAge')}</label>
         <div className="age-popover-row">
          <input
           id="quick-age-input"
@@ -1245,14 +1296,14 @@ export default function App() {
           value={ageDraft}
           onChange={e => { setAgeDraft(e.target.value); if (ageError) setAgeError('') }}
          />
-         <button type="submit" className="primary-button age-apply">Apply</button>
+         <button type="submit" className="primary-button age-apply">{t('apply')}</button>
          {(filters.age || ageDraft) && (
           <button
            type="button"
            className="secondary-button age-clear"
            onClick={() => { setAgeError(''); setAgeDraft(''); setFilters(current => ({ ...current, age: '' })); setAgeOpen(false); ageTriggerRef.current?.focus({ preventScroll: true }) }}
           >
-           Clear
+           {t('clear')}
           </button>
          )}
         </div>
@@ -1358,11 +1409,16 @@ export default function App() {
     <div className="state-controls wrap">
      <label>
       <input type="checkbox" checked={filters.includeNational} onChange={e => setFilters(current => ({ ...current, includeNational: e.target.checked }))} />
-      {' '}Include All-India Exams
+      {' '}{t('includeAllIndia')}
      </label>
+     {filters.includeNational && filters.state && (
+      <span className="scope-indicator">
+       {filters.state} · includes All-India
+      </span>
+     )}
      {!profile?.homeState && (
       <button type="button" className="text-button" onClick={() => setProfileOpen(true)}>
-       Set home state in Preferences
+       {t('setHomeState')}
       </button>
      )}
     </div>
@@ -1370,9 +1426,9 @@ export default function App() {
 
    {view === 'forYou' && !configuredProfile && (
     <div className="preference-strip wrap">
-     <span>For You personalizes your feed once you set a home state, qualification, or age — right now it shows every notice.</span>
-     <button type="button" onClick={() => setProfileOpen(true)}>Set preferences</button>
-     <button type="button" className="text-button" onClick={() => switchView('all')}>Browse all notices</button>
+     <span>{t('forYouHint')}</span>
+     <button type="button" onClick={() => setProfileOpen(true)}>{t('setPreferences')}</button>
+     <button type="button" className="text-button" onClick={() => switchView('all')}>{t('browseAll')}</button>
     </div>
    )}
 
@@ -1436,7 +1492,7 @@ export default function App() {
        <div className="results">
         <div className="results-heading">
          <div className="results-count">
-          <strong aria-live="polite">{resultsLoading ? 'Finding notices' : error && view !== 'saved' ? 'Notices unavailable' : statePickerNeeded ? 'Choose a state to filter notices' : `${filtered.length} notice${filtered.length === 1 ? '' : 's'}${matchScope.length ? ` for ${matchScope.join(' · ')}` : ''}`}</strong>
+          <strong aria-live="polite">{resultsLoading ? 'Finding notices' : error && view !== 'saved' ? 'Notices unavailable' : statePickerNeeded ? t('chooseStateScope') : `${filtered.length} ${t(filtered.length === 1 ? 'notice' : 'notices')}${matchScope.length ? `${t('forScope')}${matchScope.join(' · ')}` : ''}`}</strong>
           <span>{filters.level === 'All' ? '' : ` · ${filters.level} level`}</span>
          </div>
          {view !== 'saved' && (
@@ -1454,7 +1510,7 @@ export default function App() {
            ))}
           </div>
          )}
-         <span className="results-sort">SORTED BY {view === 'forYou' ? 'MATCH' : filters.sort.toUpperCase()}</span>
+         <span className="results-sort">{t('sortedBy')} {view === 'forYou' ? t('match') : filters.sort.toUpperCase()}</span>
         </div>
 
         {activeFilters.length > 0 && (
@@ -1533,20 +1589,26 @@ export default function App() {
           <Menu size={27} />
           {view === 'forYou' && configuredProfile && forYouStrictCount === 0 ? (
            <>
-            <h3>No notices match your preferences</h3>
-            <p>None of the current {forYouOtherCount} notice{forYouOtherCount === 1 ? '' : 's'} match your saved age, qualification, state, or target exam filters.</p>
+            <h3>{t('noMatchPreferences')}</h3>
+            <p>{t('noMatchPreferencesHint')}</p>
             <div className="empty-state-actions">
-             <button type="button" className="secondary-button" onClick={() => setProfileOpen(true)}>Edit preferences</button>
+             <button type="button" className="secondary-button" onClick={() => setProfileOpen(true)}>{t('editPreferences')}</button>
              {forYouOtherCount > 0 && (
               <button type="button" className="primary-button" onClick={() => setShowOtherForYou(true)}>
-               Show other notices ({forYouOtherCount})
+               {t('showOther')} ({forYouOtherCount})
               </button>
              )}
             </div>
            </>
           ) : (
            <>
-            <h3>No notices found</h3>
+            <h3>{t('noNotices')}</h3>
+            {validFilterAge && filtered.length === 0 && view !== 'saved' && (
+             <div className="relaxation-note" role="status">
+              <p><strong>{t('ageNoMatchTitle')}</strong> {t('ageNoMatchHint')}</p>
+              <button type="button" className="secondary-button" onClick={() => setFilters(current => ({ ...current, age: '' }))}>{t('ageNoMatchClear')}</button>
+             </div>
+            )}
             {view === 'saved' && savedCount === 0 ? (
              <>
               <p>No saved notices yet</p>
@@ -1785,10 +1847,17 @@ export default function App() {
       disabled={drawerAgeInvalid}
       onClick={() => setDrawer(false)}
      >
-      Show {filtered.length} notice{filtered.length === 1 ? '' : 's'}
+      Show {filtered.length} {t(filtered.length === 1 ? 'notice' : 'notices')}
      </button>
     </>
    )}
   </dialog>
  </>
+}
+
+export default function App() {
+ const [lang, setLang] = useState<Lang>('en')
+ useEffect(() => { document.documentElement.lang = lang === 'hi' ? 'hi' : 'en' }, [lang])
+ const value = useMemo<I18nValue>(() => ({ lang, setLang, t: (key, params) => translate(key, lang, params) }), [lang])
+ return <I18nContext.Provider value={value}><AppInner /></I18nContext.Provider>
 }

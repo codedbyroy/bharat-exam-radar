@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'rea
 import { Command } from 'cmdk'
 import { categories, states, type Filters, type Job } from '../types'
 import { fuzzySearchMatch } from '../utils/search'
+import { useI18n } from '../i18n'
 import './command-palette.css'
 
 export function rankCommandNotices(jobs: Job[], rawQuery: string, limit = 30): Job[] {
@@ -48,6 +49,7 @@ const commandStatusItems = [
 ] as const
 
 export function CommandPalette({ open, setOpen, jobs, onJob, onFilter }: { open: boolean; setOpen: (open: boolean) => void; jobs: Job[]; onJob: (job: Job) => void; onFilter: (filters: Partial<Filters>, saved?: boolean) => void }) {
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
   const normalizedQuery = query ? deferredQuery.trim().toLowerCase() : ''
@@ -80,29 +82,29 @@ export function CommandPalette({ open, setOpen, jobs, onJob, onFilter }: { open:
   }
 
   return (
-    <Command.Dialog shouldFilter={false} open={open} onOpenChange={handleOpenChange} label="Search notices and filters" className="command-dialog" overlayClassName="command-overlay">
+    <Command.Dialog shouldFilter={false} open={open} onOpenChange={handleOpenChange} label={t("searchNotices")} className="command-dialog" overlayClassName="command-overlay">
       <div className="command-header">
-        <Command.Input inputMode="search" enterKeyHint="search" aria-label="Search notices, categories, and states" value={query} onValueChange={setQuery} placeholder="Search notices, categories, states…" />
-        <button type="button" className="command-close" aria-label="Close search" onClick={() => handleOpenChange(false)}>Close</button>
+        <Command.Input inputMode="search" enterKeyHint="search" aria-label={t("searchNotices")} value={query} onValueChange={setQuery} placeholder={t("searchNotices")} />
+        <button type="button" className="command-close" aria-label={t("closeSearch")} onClick={() => handleOpenChange(false)}>{t("closeSearch")}</button>
       </div>
       <Command.List>
-        <Command.Empty>No matches found.</Command.Empty>
-        <Command.Group heading="Status">
+        <Command.Empty>{t("noMatches")}</Command.Empty>
+        <Command.Group heading={t("status").toUpperCase()}>
           {commandStatusItems.filter(([label]) => matches(label)).map(([label, value]) => (
             <Command.Item key={value} value={label} onSelect={() => select(() => onFilter(value === 'saved' ? {} : { status: value }, value === 'saved'))}>{label}</Command.Item>
           ))}
         </Command.Group>
-        <Command.Group heading="Exam categories">
+        <Command.Group heading={t("categories")}>
           {categories.filter(matches).map(category => (
             <Command.Item key={category} value={`category ${category}`} onSelect={() => select(() => onFilter({ category, categories: [category] }))}>{category}</Command.Item>
           ))}
         </Command.Group>
-        <Command.Group heading="States">
+        <Command.Group heading={t("stateLabel").toUpperCase()}>
           {states.filter(matches).map(state => (
             <Command.Item key={state} value={`state ${state}`} onSelect={() => select(() => onFilter({ state }))}>{state}</Command.Item>
           ))}
         </Command.Group>
-        <Command.Group heading="Notices">
+        <Command.Group heading={t("notices").toUpperCase()}>
           {displayedJobs.map(job => (
             <Command.Item key={job.id} value={`notice ${job.title} ${job.organization} ${job.id}`} onSelect={() => select(() => onJob(job))}>{job.title} <span>{job.organization}</span></Command.Item>
           ))}

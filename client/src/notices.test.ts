@@ -280,7 +280,7 @@ it('treats timed deadlines as expired after cutoff and aligns IST dates across c
   const morningCutoff = Date.parse('2026-12-08T10:00:00+05:30')
   const timedJob: Job = { ...job, lastDate: '2026-12-08T09:00:00+05:30', status: 'active' }
   expect(isExpired(timedJob, morningCutoff)).toBe(true)
-  expect(showUnexpired(timedJob, { hideExpired: true, search: '', level: 'All', state: '', category: '', categories: [], includeNational: true, centers: [], qualification: '', age: '', status: '', sort: 'Latest', bookmarked: false }, morningCutoff)).toBe(false)
+  expect(showUnexpired(timedJob, { hideExpired: true, search: '', level: 'All', state: '', category: '', categories: [], includeNational: true, centers: [], qualification: '', age: '', reservation: 'General', women: '', status: '', sort: 'Latest', bookmarked: false }, morningCutoff)).toBe(false)
   const closedCard = renderToStaticMarkup(createElement(JobCard, { job: timedJob, now: morningCutoff, bookmarked: false, onBookmark: () => {}, onOpen: () => {} }))
   expect(closedCard).toContain('Closed')
   expect(closedCard).not.toContain('Closes today')

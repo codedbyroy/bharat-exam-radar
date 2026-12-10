@@ -275,6 +275,27 @@ h3 {
   background: #ffffff14;
 }
 
+.lang-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #ffffff24;
+  background: #ffffff09;
+  color: #eef2f6;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lang-toggle:hover {
+  border-color: #ffffff44;
+  background: #ffffff14;
+}
+
 .primary-button {
   display: inline-flex;
   justify-content: center;
@@ -533,6 +554,26 @@ h3 {
   line-height: 1;
 }
 
+.reservation-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.reservation-select {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .age-popover {
   position: absolute;
   top: calc(100% + 4px);
@@ -606,6 +647,30 @@ h3 {
   padding: 6px 10px;
   max-width: 100%;
   min-width: 0;
+}
+
+.scope-indicator {
+  font-size: 12px;
+  font-weight: 600;
+  color: #fbbf24;
+  background: #f5a91414;
+  border: 1px solid #f5a91430;
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+
+.relaxation-note {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border: 1px solid #38bdf833;
+  background: #0ea5e914;
+  border-radius: 10px;
+}
+
+.relaxation-note p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: #bae6fd;
 }
 
 .preference-strip button {
@@ -908,6 +973,28 @@ h3 {
   color: var(--accent-warn);
   background: #f59e0b14;
   border-color: #f59e0b36;
+}
+
+.job-tags .women-tag {
+  color: #c084fc;
+  background: #a855f71a;
+  border-color: #a855f733;
+}
+
+.job-tags .women-tag.women-only {
+  color: #f472b6;
+  background: #ec48991a;
+  border-color: #ec489933;
+}
+
+.job-relaxation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  color: #7dd3fc;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 /* Interactive Countdown Ring & Bar */

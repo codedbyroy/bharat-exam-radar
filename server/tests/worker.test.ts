@@ -66,7 +66,7 @@ it.each([null, { value: '{' }])('scans jobs when the stored overview is missing 
  expect(response.status).toBe(200);
  expect(response.headers.get('Cache-Control')).toBe('public, max-age=300');
  expect(await response.json()).toEqual({
-  facets: { state: { Bihar: 1 }, category: { Police: 1 }, level: { state: 1 }, qualification: {}, examCenter: { Gaya: 1, Patna: 1 }, status: { closing_soon: 1 } },
+  facets: { state: { Bihar: 1 }, category: { Police: 1 }, level: { state: 1 }, qualification: {}, examCenter: { Gaya: 1, Patna: 1 }, status: { closing_soon: 1 }, women: { friendly: 0, only: 0 } },
   states: ['Bihar'], examCenters: ['Gaya', 'Patna'], portalStatuses: getInitialPortalStatuses(), trending: [],
   kpis: { activeJobs: 1, closingThisWeek: 1, totalVacancies: 2, portalsLive: 0 },
  });
@@ -106,7 +106,7 @@ it('syncs 250 jobs in ordered chunks and writes overview after ingest', async ()
   expect.stringContaining("'overview'"),
  ]);
  expect(JSON.parse(String(writes.find(s => s.sql.includes("'overview'"))?.values[0]))).toEqual({
-  facets: { state: { Assam: 1, Bihar: 1 }, category: { Police: 2 }, level: { state: 2 }, qualification: {}, examCenter: { Gaya: 1, Guwahati: 1, Patna: 1 }, status: { closing_soon: 1, expired: 1 } },
+  facets: { state: { Assam: 1, Bihar: 1 }, category: { Police: 2 }, level: { state: 2 }, qualification: {}, examCenter: { Gaya: 1, Guwahati: 1, Patna: 1 }, status: { closing_soon: 1, expired: 1 }, women: { friendly: 0, only: 0 } },
   states: ['Assam', 'Bihar'], examCenters: ['Gaya', 'Guwahati', 'Patna'],
   kpis: { activeJobs: 1, closingThisWeek: 1, totalVacancies: 5 },
  });

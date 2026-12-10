@@ -402,3 +402,27 @@ it('keeps invalid age drafts out of committed filter state and signals drawer va
  }
 })
 
+describe('reservation-aware age matching', () => {
+ const relaxJob: Job = { id: 'relax', title: 'Police Constable', organization: 'Bihar Police', category: 'Police', state: 'Bihar', qualification: ['12th'], minAge: 18, maxAge: 30, ageRelaxation: { scSt: 5, obc: 3, exServicemen: 3 } };
+ it('uses effective max age per reservation in eligibilityMatches', () => {
+  expect(eligibilityMatches(relaxJob, '', 32, 'General')).toBe(false);
+  expect(eligibilityMatches(relaxJob, '', 32, 'SC')).toBe(true);
+  expect(eligibilityMatches(relaxJob, '', 32, 'ST')).toBe(true);
+  expect(eligibilityMatches(relaxJob, '', 32, 'OBC')).toBe(true);
+  expect(eligibilityMatches(relaxJob, '', 33, 'OBC')).toBe(true);
+  expect(eligibilityMatches(relaxJob, '', 34, 'OBC')).toBe(false);
+  expect(eligibilityMatches(relaxJob, '', 33, 'Ex-Servicemen')).toBe(true);
+  expect(eligibilityMatches(relaxJob, '', 34, 'Ex-Servicemen')).toBe(false);
+  expect(eligibilityMatches(relaxJob, '', 31, 'General')).toBe(false);
+ });
+ it('uses effective max age in explicitEligibilityMatches', () => {
+  expect(explicitEligibilityMatches(relaxJob, '', 32, 'General')).toBe(false);
+  expect(explicitEligibilityMatches(relaxJob, '', 32, 'SC')).toBe(true);
+  expect(explicitEligibilityMatches(relaxJob, '', 33, 'OBC')).toBe(true);
+  expect(explicitEligibilityMatches(relaxJob, '', 34, 'OBC')).toBe(false);
+ });
+ it('uses effective max age in badgeEligibilityMatches', () => {
+  expect(badgeEligibilityMatches(relaxJob, '12th', 32, 'General')).toBe(false);
+  expect(badgeEligibilityMatches(relaxJob, '12th', 32, 'SC')).toBe(true);
+ });
+});

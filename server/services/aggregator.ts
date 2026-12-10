@@ -68,6 +68,7 @@ const categories: [RegExp, ExamCategory, string][] = [
   [/\b(?:bpsc|uppsc|mppsc|rpsc|mpsc|a edo|aedo|psc|civil services)\b/i, 'State PSC', 'State PSC'],
   [/\b(?:psu|ntpc|ongc|bhel|sail|isro|drdo|iocl|hpcl|bpcl|gail|rcf|nlc|iffco|kribhco|bel|hal|barc|csir|npcil|pgcil|powergrid|nhpc|sjvn|thdc|coal india|nmdc|moil|nbcc|eil|rites|ircon|aai|bric)\b/i, 'PSU', 'Recruitment'],
   [/\b(?:collectorate|pds|welfare|patwari|clerk|state govt)\b/i, 'State Govt', 'State Govt'],
+  [/\b(?:agriculture|agricultural|agri|krishi|horticulture|farming|agro)\b/i, 'Agriculture', 'Agriculture'],
 ];
 function classifyCategories(text: string, portalCategory?: ExamCategory): { category: ExamCategory; categories?: ExamCategory[] } {
   const matched = categories.filter(([pattern]) => pattern.test(text)).map(([, cat]) => cat);

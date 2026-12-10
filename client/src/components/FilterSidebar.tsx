@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { categories, centers, defaultFilters, qualifications, states, type Filters } from '../types'
+import { useI18n } from '../i18n'
 
 export const urgencyFilters = [['today', 'Expiring Today'], ['week', 'This Week']] as const
 type Urgency = typeof urgencyFilters[number][0]
@@ -48,6 +49,8 @@ export function getActiveFilters(
     label: `${key}: ${filters[key] || 'All'}`,
     remove: () => setFilters({ ...filters, [key]: baseline[key] }),
    })),
+   ...(filters.reservation !== baseline.reservation ? [{ label: `reservation: ${filters.reservation}`, remove: () => setFilters({ ...filters, reservation: baseline.reservation }) }] : []),
+   ...(filters.women ? [{ label: filters.women === 'friendly' ? 'women-friendly' : 'women-only', remove: () => setFilters({ ...filters, women: baseline.women }) }] : []),
   ]
 }
 
@@ -73,6 +76,7 @@ const statusOptions: readonly [string, string][] = [
 ]
 
 export function FilterSidebar({ filters: f, setFilters: set, clear, hasCenters, hasDeadlines, baseline, onAgeInvalidChange }: FilterSidebarProps) {
+  const { t } = useI18n()
   const [ageDraft, setAgeDraft] = useState(f.age)
   useEffect(() => {
     setAgeDraft(f.age)
@@ -113,7 +117,7 @@ export function FilterSidebar({ filters: f, setFilters: set, clear, hasCenters, 
         <div><SlidersHorizontal size={17} /> <strong>Filters{activeFilterCount > 0 && ` (${activeFilterCount})`}</strong></div>
         {(activeFilterCount > 0 || ageInvalid) && (
           <button type="button" className="text-button" onClick={handleClearAll}>
-            <RotateCcw size={13} /> Clear all
+            <RotateCcw size={13} /> {t('clearFilters')}
           </button>
         )}
       </div>
@@ -182,6 +186,25 @@ export function FilterSidebar({ filters: f, setFilters: set, clear, hasCenters, 
               <button type="button" className="text-button" onClick={clearAgeDraft}>Clear</button>
             </div>
           )}
+        </div>
+        <div className="filter-section">
+          <label htmlFor="reservation">{t('reservationLabel').toUpperCase()}</label>
+          <select id="reservation" value={f.reservation} onChange={e => set({ ...f, reservation: e.target.value })}>
+            <option value="General">{t('general')}</option>
+            <option value="SC">{t('sc')}</option>
+            <option value="ST">{t('st')}</option>
+            <option value="OBC">{t('obc')}</option>
+            <option value="EWS">{t('ews')}</option>
+            <option value="Ex-Servicemen">{t('exServicemen')}</option>
+          </select>
+          <p className="filter-helper">Uses age relaxation for the selected category (SC/ST +5, OBC +3).</p>
+        </div>
+        <div className="filter-section">
+          <label>{t('womenFriendly').toUpperCase()} / {t('womenOnly').toUpperCase()}</label>
+          <div className="chips">
+            <button aria-pressed={f.women === 'friendly'} className={f.women === 'friendly' ? 'active' : ''} onClick={() => set({ ...f, women: f.women === 'friendly' ? '' : 'friendly' })}>{t('womenFriendly')}</button>
+            <button aria-pressed={f.women === 'only'} className={f.women === 'only' ? 'active' : ''} onClick={() => set({ ...f, women: f.women === 'only' ? '' : 'only' })}>{t('womenOnly')}</button>
+          </div>
         </div>
         <div className="filter-section">
           <label htmlFor="status">STATUS</label>

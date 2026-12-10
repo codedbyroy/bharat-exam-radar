@@ -320,7 +320,7 @@ it('migrates server data once and reads persisted values', async () => {
   const fetchMock = vi.fn().mockImplementation(async (url: string) => ({ ok: true, json: async () => url.endsWith('/bookmarks') ? ['job-1'] : { homeState: 'Bihar', preferredCenters: ['Patna'], targetCategories: ['SSC'], age: 25, qualification: 'Graduate' } }))
   vi.stubGlobal('fetch', fetchMock)
   expect(await Promise.all([api.bookmarks(), api.bookmarks()])).toEqual([['job-1'], ['job-1']])
-  const profile = { homeState: 'Bihar', preferredCenters: ['Patna'], targetExams: ['SSC'], age: 25, qualification: 'Graduate' }
+  const profile = { homeState: 'Bihar', preferredCenters: ['Patna'], targetExams: ['SSC'], age: 25, qualification: 'Graduate', reservation: 'General' }
   expect(await api.profile()).toEqual(profile)
   expect(JSON.parse(values.get('bharat-exam-radar:bookmarks')!)).toEqual(['job-1'])
   expect(JSON.parse(values.get('bharat-exam-radar:profile')!)).toEqual(profile)

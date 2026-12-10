@@ -153,3 +153,51 @@ it('matches and facets multi-category notices and supports confirmed_open + time
     vi.useRealTimers();
   }
 });
+
+describe('reservation age relaxation and women filters', () => {
+ it('applies SC/ST, OBC, and ex-servicemen age relaxation to the age filter', () => {
+  const job: JobPosting = { ...base, id: 'relax', title: 'SSC Relaxed Exam', category: 'Police', minAge: 18, maxAge: 30, ageRelaxation: { scSt: 5, obc: 3, exServicemen: 3 } };
+  // age 32 > 30 -> excluded for General, included for SC/ST (+5 => 35)
+  expect(filterJobs([job], { age: 32 }).map(j => j.id)).toEqual([]);
+  expect(filterJobs([job], { age: 32, reservation: 'SC' }).map(j => j.id)).toEqual(['relax']);
+  expect(filterJobs([job], { age: 32, reservation: 'ST' }).map(j => j.id)).toEqual(['relax']);
+  // age 32 <= 30+3=33 -> included for OBC
+  expect(filterJobs([job], { age: 32, reservation: 'OBC' }).map(j => j.id)).toEqual(['relax']);
+  // age 33 <= 33 -> still included for OBC
+  expect(filterJobs([job], { age: 33, reservation: 'OBC' }).map(j => j.id)).toEqual(['relax']);
+  // age 34 > 33 -> excluded for OBC
+  expect(filterJobs([job], { age: 34, reservation: 'OBC' }).map(j => j.id)).toEqual([]);
+  // ex-servicemen +3 => 33, inclusive
+  expect(filterJobs([job], { age: 33, reservation: 'Ex-Servicemen' }).map(j => j.id)).toEqual(['relax']);
+  expect(filterJobs([job], { age: 34, reservation: 'Ex-Servicemen' }).map(j => j.id)).toEqual([]);
+  // General still uses base maxAge
+  expect(filterJobs([job], { age: 30, reservation: 'General' }).map(j => j.id)).toEqual(['relax']);
+  expect(filterJobs([job], { age: 31, reservation: 'General' }).map(j => j.id)).toEqual([]);
+ });
+ it('matches profile age using reservation relaxation in computeMatchScore', () => {
+  const job: JobPosting = { ...base, id: 'pmatch', category: 'Police', minAge: 18, maxAge: 30, ageRelaxation: { scSt: 5, obc: 3 } };
+  const scProfile: AspirantProfile = { name: 'A', homeState: 'Bihar', preferredCenters: [], age: 33, qualification: 'Graduate', reservation: 'SC', targetCategories: ['SSC'] };
+  const generalProfile: AspirantProfile = { ...scProfile, reservation: 'General' };
+  expect(computeMatchScore(job, scProfile)).toBeGreaterThan(computeMatchScore(job, generalProfile));
+ });
+ it('filters women-friendly and women-only notices', () => {
+  const friendly: JobPosting = { ...base, id: 'friendly', title: 'Women friendly exam', womenFriendly: true };
+  const only: JobPosting = { ...base, id: 'only', title: 'Women only exam', womenOnly: true, womenFriendly: true };
+  const general: JobPosting = { ...base, id: 'general', title: 'General exam' };
+  expect(filterJobs([friendly, only, general], { women: 'friendly' }).map(j => j.id).sort()).toEqual(['friendly', 'only']);
+  expect(filterJobs([friendly, only, general], { women: 'only' }).map(j => j.id)).toEqual(['only']);
+  expect(filterJobs([friendly, only, general], {}).map(j => j.id).sort()).toEqual(['friendly', 'general', 'only']);
+ });
+ it('includes Agriculture as a searchable category', () => {
+  const ag: JobPosting = { ...base, id: 'ag', title: 'Haryana Agriculture Supervisor', category: 'Agriculture' };
+  expect(filterJobs([ag], { category: 'Agriculture' }).map(j => j.id)).toEqual(['ag']);
+  expect(filterJobs([ag], { q: 'agriculture' }).map(j => j.id)).toEqual(['ag']);
+  expect(getFacets([ag]).category).toEqual({ Agriculture: 1 });
+ });
+ it('exposes women facet counts', () => {
+  const friendly: JobPosting = { ...base, id: 'f', womenFriendly: true };
+  const only: JobPosting = { ...base, id: 'o', womenOnly: true, womenFriendly: true };
+  expect(getFacets([friendly, only]).women).toEqual({ friendly: 2, only: 1 });
+  expect(getFacets([{ ...base, id: 'g' }]).women).toEqual({ friendly: 0, only: 0 });
+ });
+});

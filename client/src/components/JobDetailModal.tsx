@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { Bookmark, ExternalLink, X } from 'lucide-react'
 import { isSafeHttpUrl, type SafeUrl } from '../data/safeUrl'
 import type { Job } from '../types'
+import { useI18n } from '../i18n'
 import './detail-modal.css'
 
 type LinkKind = 'Apply' | 'Notification PDF' | 'Official site' | 'View notice'
@@ -178,6 +179,7 @@ export function JobDetailModal({
   now?: number
 }) {
   const reduced = useReducedMotion()
+  const { t } = useI18n()
   const closeRef = useRef(close)
   closeRef.current = close
   const closeButtonRef = useRef<HTMLButtonElement>(null)
@@ -284,7 +286,7 @@ export function JobDetailModal({
         </button>
         <div className="detail-modal__save-group">
           <button className="detail-save detail-modal__save" onClick={onBookmark} aria-pressed={bookmarked}>
-            <Bookmark size={16} fill={bookmarked ? 'currentColor' : 'none'} /> {bookmarked ? 'Saved' : 'Save'}
+            <Bookmark size={16} fill={bookmarked ? 'currentColor' : 'none'} /> {bookmarked ? t('savedTag') : t('save')}
           </button>
           {bookmarkError && (
             <div className="detail-bookmark-error" role="alert">
@@ -302,7 +304,7 @@ export function JobDetailModal({
         {loading && <div className="detail-skeleton" role="status" aria-label="Loading notice details" />}
         {error && <p role="status">Could not load additional details. Showing available information.</p>}
         <div className="detail-tabs detail-modal__tabs" role="tablist" aria-label="Notice details">
-          {['Overview & Dates', 'Vacancy & Fees', 'Selection & Links'].map((label, index) => (
+          {[t('overviewDates'), t('vacancyFees'), t('selectionLinks')].map((label, index) => (
             <button
               key={label}
               role="tab"
@@ -326,25 +328,34 @@ export function JobDetailModal({
           <div className="detail-block">
             <h3>Quick snapshot</h3>
             {job.vacancies != null && job.vacancies > 0 && (
-              <div className="detail-row"><span>Vacancies</span><strong>{job.vacancies.toLocaleString('en-IN')}</strong></div>
+              <div className="detail-row"><span>{t('vacancies')}</span><strong>{job.vacancies.toLocaleString('en-IN')}</strong></div>
             )}
             {job.qualification?.length ? (
-              <div className="detail-row"><span>Qualification</span><strong>{job.qualification.join(', ')}</strong></div>
+              <div className="detail-row"><span>{t('qualification')}</span><strong>{job.qualification.join(', ')}</strong></div>
             ) : null}
-            {job.advtNo && <div className="detail-row"><span>Advt No</span><strong>{job.advtNo}</strong></div>}
-            {job.salary && <div className="detail-row"><span>Pay / Salary</span><strong>{job.salary}</strong></div>}
-            {job.applyMode && <div className="detail-row"><span>Apply Mode</span><strong>{job.applyMode}</strong></div>}
+            {job.category && <div className="detail-row"><span>{t('all')} category</span><strong>{job.category}</strong></div>}
+            {job.womenOnly && <div className="detail-row"><span>{t('womenOnly')}</span><strong>{t('womenOnlyTag')}</strong></div>}
+            {job.womenFriendly && !job.womenOnly && <div className="detail-row"><span>{t('womenFriendly')}</span><strong>{t('womenFriendlyTag')}</strong></div>}
+            {job.ageRelaxation && (job.ageRelaxation.scSt || job.ageRelaxation.obc || job.ageRelaxation.exServicemen) && (
+              <div className="detail-row">
+                <span>{t('agePrefix')} relaxation</span>
+                <strong>{[job.ageRelaxation.scSt ? `SC/ST +${job.ageRelaxation.scSt}` : null, job.ageRelaxation.obc ? `OBC +${job.ageRelaxation.obc}` : null, job.ageRelaxation.exServicemen ? `Ex-servicemen +${job.ageRelaxation.exServicemen}` : null].filter(Boolean).join(', ')}</strong>
+              </div>
+            )}
+            {job.advtNo && <div className="detail-row"><span>{t('advtNo')}</span><strong>{job.advtNo}</strong></div>}
+            {job.salary && <div className="detail-row"><span>{t('paySalary')}</span><strong>{job.salary}</strong></div>}
+            {job.applyMode && <div className="detail-row"><span>{t('applyMode')}</span><strong>{job.applyMode}</strong></div>}
             {(!!job.minAge || !!job.maxAge) && (
               <div className="detail-row">
-                <span>Age</span>
+                <span>{t('age')}</span>
                 <strong>{job.minAge && job.maxAge ? `${job.minAge}–${job.maxAge}` : job.minAge ? `From ${job.minAge}` : `Up to ${job.maxAge}`}</strong>
               </div>
             )}
-            {displayStatus && <div className="detail-row"><span>Status</span><strong>{formatStatus(displayStatus)}</strong></div>}
+            {displayStatus && <div className="detail-row"><span>{t('status')}</span><strong>{formatStatus(displayStatus)}</strong></div>}
           </div>
           <div className="detail-block">
             <h3>About this notice</h3>
-            <p>{job.description ? noticeSummary(job.description) : 'See the official notification for complete eligibility and application details.'}</p>
+            <p>{job.description ? noticeSummary(job.description) : t('noticeGuidance')}</p>
           </div>
           <div className="detail-block">
             <h3>Important dates</h3>

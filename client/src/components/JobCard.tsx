@@ -3,6 +3,7 @@ import { ArrowUpRight, Bookmark, CalendarDays } from 'lucide-react'
 import type { Job } from '../types'
 import { isDeadlinePast, istToday, parseNoticeDate } from './format'
 import { SpotlightCard } from './reactbits/SpotlightCard'
+import { useI18n } from '../i18n'
 
 function istWeekEnd(todayDay: number) {
   const dow = new Date(todayDay).getUTCDay()
@@ -143,6 +144,15 @@ function jobEligibility(job: Job, eligibilityMatch?: boolean) {
   return eligibilityMatch ? `Matches your preferences · ${details}` : details
 }
 
+function relaxedAgeNote(job: Job): string | null {
+  if (!job.ageRelaxation) return null
+  const parts: string[] = []
+  if (job.ageRelaxation.scSt) parts.push(`SC/ST +${job.ageRelaxation.scSt}`)
+  if (job.ageRelaxation.obc) parts.push(`OBC +${job.ageRelaxation.obc}`)
+  if (job.ageRelaxation.exServicemen) parts.push(`Ex-servicemen +${job.ageRelaxation.exServicemen}`)
+  return parts.length ? `Age relaxes: ${parts.join(', ')}` : null
+}
+
 type JobCardProps = {
   job: Job
   bookmarked: boolean
@@ -169,8 +179,9 @@ export function JobCard({
   now = Date.now(),
 }: JobCardProps) {
   const reduced = useReducedMotion()
+  const { t } = useI18n()
   const timing = jobTiming(job, now)
-  const bookmarkLabel = bookmarked ? 'Saved' : 'Save'
+  const bookmarkLabel = bookmarked ? t('savedTag') : t('save')
   const countdown = timing.countdown
 
   const handleCountdownClick = () => {
@@ -196,6 +207,8 @@ export function JobCard({
           <small>{categoryDisplay}</small>
           {(job.isSample || matchScore !== undefined || matchInsufficient) && (
             <div className="job-tags">
+              {job.womenOnly && <span className="women-tag women-only">{t('womenOnlyTag')}</span>}
+              {!job.womenOnly && job.womenFriendly && <span className="women-tag women-friendly">{t('womenFriendlyTag')}</span>}
               {job.isSample && <span>Sample</span>}
               {matchInsufficient ? (
                 <span className="match match-insufficient" title={matchNote}>
@@ -254,10 +267,11 @@ export function JobCard({
       </p>
       <div className="job-details">
        <div>Eligibility: {jobEligibility(job, eligibilityMatch)}</div>
+       {relaxedAgeNote(job) && <div className="job-relaxation">{relaxedAgeNote(job)}</div>}
       </div>
       <div className="job-footer">
-        <button type="button" className="job-link" aria-label={`View notice for ${job.title}`} onClick={onOpen}>
-          View notice <ArrowUpRight size={16} aria-hidden="true" />
+        <button type="button" className="job-link" aria-label={`${t('viewNotice')} for ${job.title}`} onClick={onOpen}>
+          {t('viewNotice')} <ArrowUpRight size={16} aria-hidden="true" />
         </button>
         <motion.button
           type="button"
