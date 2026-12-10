@@ -76,6 +76,9 @@ it('matches explicit eligibility only when requirements are known', () => {
  expect(explicitEligibilityMatches(job, '', 25)).toBe(false)
  expect(explicitEligibilityMatches({ ...job, qualification: ['Graduate'], minAge: 18, maxAge: 30 }, 'Graduate', 25)).toBe(true)
  expect(explicitEligibilityMatches({ ...job, qualification: ['Diploma'], minAge: 18, maxAge: 30 }, 'Graduate', 25)).toBe(false)
+ expect(explicitEligibilityMatches({ ...job, qualification: ['Graduate'], minAge: 18, maxAge: 30 }, 'Graduate', 33, 'OBC')).toBe(true)
+ expect(explicitEligibilityMatches({ ...job, qualification: ['Graduate'], minAge: 18, maxAge: 30 }, 'Graduate', 35, 'SC')).toBe(true)
+ expect(explicitEligibilityMatches({ ...job, qualification: ['Graduate'], minAge: 18, maxAge: 30 }, 'Graduate', 31, 'General')).toBe(false)
 })
 
 it('requires every stated criterion for the eligibility badge', () => {
