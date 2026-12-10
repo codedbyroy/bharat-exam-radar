@@ -245,6 +245,27 @@ input[type="checkbox"] { accent-color: var(--amber); }
   margin-bottom: 8px;
   font-size: 14px;
 }
+.scope-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border: 1px solid #f5a91440;
+  border-radius: 999px;
+  background: #f5a91412;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.scope-indicator::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
 .jobs-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .jobs-grid > * { min-width: 0; }
 .results > .secondary-button { margin-top: 16px; }
