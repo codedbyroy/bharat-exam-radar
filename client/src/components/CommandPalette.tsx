@@ -9,6 +9,7 @@ function normalizeStatus(status: string): string {
 
 export function CommandPalette({ open, setOpen, jobs, onJob, onFilter }: { open: boolean; setOpen: (open: boolean) => void; jobs: Job[]; onJob: (job: Job) => void; onFilter: (filters: Partial<Filters>, saved?: boolean) => void }) {
   const [query, setQuery] = useState('')
+  const [portalContainer, setPortalContainer] = useState<HTMLDivElement | null>(null)
   const deferredQuery = useDeferredValue(query)
   const normalizedQuery = query ? deferredQuery.trim().toLowerCase() : ''
   const matches = (value: string) => value.toLowerCase().includes(normalizedQuery)
@@ -41,7 +42,9 @@ export function CommandPalette({ open, setOpen, jobs, onJob, onFilter }: { open:
     handleOpenChange(false)
     action()
   }
-  return <Command.Dialog shouldFilter={false} open={open} onOpenChange={handleOpenChange} label="Search notices and filters" className="command-dialog" overlayClassName="command-overlay">
+  return <>
+  <div lang="en" ref={setPortalContainer}/>
+  {portalContainer && <Command.Dialog container={portalContainer} shouldFilter={false} open={open} onOpenChange={handleOpenChange} label="Search notices and filters" className="command-dialog" overlayClassName="command-overlay">
     <div className="command-header">
       <Command.Input inputMode="search" enterKeyHint="search" aria-label="Search notices, categories, and states" value={query} onValueChange={setQuery} placeholder="Search notices, categories, states…" />
       <button type="button" className="command-close" aria-label="Close search" onClick={() => handleOpenChange(false)}>Close</button>
@@ -61,5 +64,6 @@ export function CommandPalette({ open, setOpen, jobs, onJob, onFilter }: { open:
       <Command.Group heading="States">{states.filter(matches).map(state => <Command.Item key={state} value={`state ${state}`} onSelect={() => select(() => onFilter({ state }))}>{state}</Command.Item>)}</Command.Group>
       <Command.Group heading="Notices">{displayedJobs.map(job => <Command.Item key={job.id} value={`notice ${job.title} ${job.organization} ${job.id}`} onSelect={() => select(() => onJob(job))}>{job.title} <span>{job.organization}</span></Command.Item>)}</Command.Group>
     </Command.List>
-  </Command.Dialog>
+  </Command.Dialog>}
+  </>
 }
