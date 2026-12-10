@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion'
-import { ArrowUpRight, Bookmark, CalendarDays, Users } from 'lucide-react'
+import { ArrowUpRight, Bookmark, CalendarDays } from 'lucide-react'
 import type { Job } from '../types'
 import { isDeadlinePast, istToday, parseNoticeDate } from './format'
 import { SpotlightCard } from './reactbits/SpotlightCard'
@@ -153,7 +153,6 @@ type JobCardProps = {
   matchScore?: number
   matchNote?: string
   matchInsufficient?: boolean
-  independentDetails?: boolean
   now?: number
 }
 
@@ -167,13 +166,10 @@ export function JobCard({
   matchScore,
   matchNote,
   matchInsufficient,
-  independentDetails = false,
   now = Date.now(),
 }: JobCardProps) {
   const reduced = useReducedMotion()
   const timing = jobTiming(job, now)
-  const hasKnownVacancies = typeof job.vacancies === 'number' && Number.isFinite(job.vacancies) && job.vacancies >= 0
-  const knownVacancies = hasKnownVacancies ? job.vacancies! : null
   const bookmarkLabel = bookmarked ? 'Saved' : 'Save'
   const countdown = timing.countdown
 
@@ -243,8 +239,8 @@ export function JobCard({
       </div>
       <h3>{job.title}</h3>
       <div className="job-org">
-        <span>{job.organization || 'Government organisation'}</span>
-        {job.state && <small>Location: {job.state}</small>}
+       <span>{job.organization || 'Government organisation'}</span>
+       {job.state && <small> · {job.state}</small>}
       </div>
       <p className={`deadline${timing.urgent ? ' urgent' : ''}`}>
         <CalendarDays size={15} aria-hidden="true" />
@@ -257,19 +253,7 @@ export function JobCard({
         </span>
       </p>
       <div className="job-details">
-        {knownVacancies !== null ? (
-          <div>
-            <Users size={15} aria-hidden="true" />
-            {knownVacancies === 0
-              ? '0 vacancies reported'
-              : `${knownVacancies.toLocaleString('en-IN')} ${knownVacancies === 1 ? 'vacancy' : 'vacancies'}`}
-          </div>
-        ) : independentDetails ? (
-          <div><Users size={15} aria-hidden="true" /> Vacancies: Not stated</div>
-        ) : null}
-        {(independentDetails || knownVacancies === null || knownVacancies === 0) && (
-          <div>Eligibility: {jobEligibility(job, eligibilityMatch)}</div>
-        )}
+       <div>Eligibility: {jobEligibility(job, eligibilityMatch)}</div>
       </div>
       <div className="job-footer">
         <button type="button" className="job-link" aria-label={`View notice for ${job.title}`} onClick={onOpen}>

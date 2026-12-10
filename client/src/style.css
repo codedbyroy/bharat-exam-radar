@@ -438,21 +438,67 @@ h3 {
 }
 
 /* Row 3: Interactive Eligibility Strip */
-.eligibility-strip {
+.qualify-bar {
   position: relative;
-  padding-top: 4px;
+  padding-top: 6px;
   padding-bottom: 8px;
 }
 
-.eligibility-pills {
+.qualify-bar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin-bottom: 7px;
+}
+
+.qualify-bar-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #8ea2b5;
+}
+
+.qualify-bar-summary {
+  font-size: 12px;
+  color: #6ee7b7;
+}
+
+.qualify-bar-summary strong {
+  color: #e6fff4;
+}
+
+.qualify-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
 
+.qualify-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+  font-size: 12px;
+  color: #8ea2b5;
+}
+
+.qualify-state select {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .elig-pill {
-  min-height: 38px;
+  min-height: 34px;
   padding: 0 13px;
   border: 1px solid #ffffff1c;
   border-radius: 999px;
@@ -805,7 +851,7 @@ h3 {
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 18px;
+  padding: 13px 14px;
   overflow-wrap: anywhere;
   transition: border-color 0.2s, transform 0.2s;
 }
@@ -947,29 +993,29 @@ h3 {
 }
 
 .job-card h3 {
-  font-size: 16px;
-  line-height: 1.38;
+  font-size: 15.5px;
+  line-height: 1.35;
   letter-spacing: -0.025em;
-  margin: 10px 0 8px;
+  margin: 7px 0 5px;
 }
 
 .job-org {
-  margin-bottom: 10px;
+  margin-bottom: 6px;
 }
 
 .job-org span,
 .job-org small {
-  display: block;
+  display: inline;
 }
 
 .job-org span {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #d6e0ea;
 }
 
 .job-org small {
-  margin-top: 3px;
+  margin-left: 2px;
   font: 500 11px 'JetBrains Mono', monospace;
   color: #889ab0;
 }
@@ -978,7 +1024,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 7px;
   color: #9cb0c2;
   font-size: 12px;
 }
@@ -992,7 +1038,7 @@ h3 {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   color: #9fb0c1;
   font-size: 12px;
 }
@@ -1011,7 +1057,7 @@ h3 {
 .job-footer {
   margin-top: auto;
   border-top: 1px solid #ffffff14;
-  padding-top: 12px;
+  padding-top: 9px;
   display: flex;
   justify-content: space-between;
   align-items: center;

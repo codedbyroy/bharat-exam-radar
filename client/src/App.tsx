@@ -880,6 +880,7 @@ export default function App() {
 
  const stateBaseline = profile?.homeState || ''
  const statePickerNeeded = view === 'state' && !profile?.homeState && !filters.state
+ const matchScope = [filters.qualification || null, (filters.state && filters.state !== 'All India' ? filters.state : null)].filter(Boolean)
  const baseline = view === 'state' && stateBaseline ? { ...defaultFilters, state: stateBaseline }
   : view === 'saved' ? { ...defaultFilters, hideExpired: false } : defaultFilters
  const clearFilters = () => setFilters(baseline)
@@ -1155,6 +1156,111 @@ export default function App() {
   <main id="top">
    {view !== 'roadmaps' && (
     <div className="feed-controls-area">
+     {/* Qualify-first bar: one-tap qualification, age, and state matching */}
+     <div className="qualify-bar wrap" ref={ageControlRef}>
+      <div className="qualify-bar-head">
+       <span className="qualify-bar-title">Exams you qualify for</span>
+       {matchScope.length > 0 && (
+        <span className="qualify-bar-summary">
+         {matchScope.join(' · ')} · <strong>{filtered.length}</strong> found
+        </span>
+       )}
+      </div>
+      <div className="qualify-chips" role="group" aria-label="Qualification quick filters">
+       {quickQualifications.map(qual => (
+        <button
+         type="button"
+         key={qual}
+         className="elig-pill"
+         aria-pressed={filters.qualification === qual}
+         onClick={() => toggleQualification(qual)}
+        >
+         {qual}
+        </button>
+       ))}
+       {filters.qualification && !(quickQualifications as readonly string[]).includes(filters.qualification) && (
+        <button
+         type="button"
+         className="elig-pill"
+         aria-pressed="true"
+         aria-label={`Remove ${filters.qualification} qualification filter`}
+         onClick={() => setFilters(current => ({ ...current, qualification: '' }))}
+        >
+         {filters.qualification} ×
+        </button>
+       )}
+       <div className="age-anchor">
+        <button
+         type="button"
+         ref={ageTriggerRef}
+         className={`elig-pill${validFilterAge ? ' active-age' : ''}`}
+         aria-expanded={ageOpen}
+         aria-pressed={!!validFilterAge}
+         aria-controls="eligibility-age-popover"
+         onClick={() => { setMoreCategoriesOpen(false); setAgeError(''); setAgeOpen(open => !open) }}
+        >
+         {validFilterAge ? `Age ${validFilterAge}` : 'Age'}
+        </button>
+        {validFilterAge && (
+         <button
+          type="button"
+          className="age-clear-chip"
+          aria-label={`Clear age ${validFilterAge} filter`}
+          onClick={() => setFilters(current => ({ ...current, age: '' }))}
+         >
+          ×
+         </button>
+        )}
+       </div>
+      </div>
+      {!statePickerNeeded && (
+       <label className="qualify-state">
+        State{' '}
+        <select aria-label="State filter" value={filters.state} onChange={e => setFilters(current => ({ ...current, state: e.target.value }))}>
+         <option value="">Any state / UT</option>
+         {states.map(x => <option key={x} value={x}>{x}</option>)}
+        </select>
+       </label>
+      )}
+      {ageOpen && (
+       <form
+        id="eligibility-age-popover"
+        className="age-popover"
+        noValidate
+        aria-label="Filter notices by your age"
+        onSubmit={e => { e.preventDefault(); applyAgeFilter(ageDraft) }}
+       >
+        <label htmlFor="quick-age-input">Your age (16–100)</label>
+        <div className="age-popover-row">
+         <input
+          id="quick-age-input"
+          ref={ageInputRef}
+          type="number"
+          min={16}
+          max={100}
+          inputMode="numeric"
+          placeholder="e.g. 24"
+          aria-invalid={!!ageError || undefined}
+          aria-describedby={ageError ? 'quick-age-error' : undefined}
+          value={ageDraft}
+          onChange={e => { setAgeDraft(e.target.value); if (ageError) setAgeError('') }}
+         />
+         <button type="submit" className="primary-button age-apply">Apply</button>
+         {(filters.age || ageDraft) && (
+          <button
+           type="button"
+           className="secondary-button age-clear"
+           onClick={() => { setAgeError(''); setAgeDraft(''); setFilters(current => ({ ...current, age: '' })); setAgeOpen(false); ageTriggerRef.current?.focus({ preventScroll: true }) }}
+          >
+           Clear
+          </button>
+         )}
+        </div>
+        {ageError && <p id="quick-age-error" className="filter-error" role="status">{ageError}</p>}
+       </form>
+      )}
+     </div>
+
      {/* Row 1: Single-select exam category rail */}
      <div className="category-rail-wrap wrap" ref={moreCategoriesRef}>
       <div className="quick-exams-rail" data-more={canScrollExams ? 'true' : 'false'}>
@@ -1245,106 +1351,11 @@ export default function App() {
       </div>
      </div>
 
-     {/* Row 3: Interactive Eligibility Strip */}
-     <div className="eligibility-strip wrap" ref={ageControlRef}>
-      <div className="eligibility-pills" role="group" aria-label="Eligibility quick filters">
-       {quickQualifications.map(qual => (
-        <button
-         type="button"
-         key={qual}
-         className="elig-pill"
-         aria-pressed={filters.qualification === qual}
-         onClick={() => toggleQualification(qual)}
-        >
-         {qual}
-        </button>
-       ))}
-       {filters.qualification && !(quickQualifications as readonly string[]).includes(filters.qualification) && (
-        <button
-         type="button"
-         className="elig-pill"
-         aria-pressed="true"
-         aria-label={`Remove ${filters.qualification} qualification filter`}
-         onClick={() => setFilters(current => ({ ...current, qualification: '' }))}
-        >
-         {filters.qualification} ×
-        </button>
-       )}
-       <div className="age-anchor">
-        <button
-         type="button"
-         ref={ageTriggerRef}
-         className={`elig-pill${validFilterAge ? ' active-age' : ''}`}
-         aria-expanded={ageOpen}
-         aria-pressed={!!validFilterAge}
-         aria-controls="eligibility-age-popover"
-         onClick={() => { setMoreCategoriesOpen(false); setAgeError(''); setAgeOpen(open => !open) }}
-        >
-         {validFilterAge ? `Age ${validFilterAge}` : 'Age'}
-        </button>
-        {validFilterAge && (
-         <button
-          type="button"
-          className="age-clear-chip"
-          aria-label={`Clear age ${validFilterAge} filter`}
-          onClick={() => setFilters(current => ({ ...current, age: '' }))}
-         >
-          ×
-         </button>
-        )}
-       </div>
-      </div>
-
-      {ageOpen && (
-       <form
-        id="eligibility-age-popover"
-        className="age-popover"
-        noValidate
-        aria-label="Filter notices by your age"
-        onSubmit={e => { e.preventDefault(); applyAgeFilter(ageDraft) }}
-       >
-        <label htmlFor="quick-age-input">Your age (16–100)</label>
-        <div className="age-popover-row">
-         <input
-          id="quick-age-input"
-          ref={ageInputRef}
-          type="number"
-          min={16}
-          max={100}
-          inputMode="numeric"
-          placeholder="e.g. 24"
-          aria-invalid={!!ageError || undefined}
-          aria-describedby={ageError ? 'quick-age-error' : undefined}
-          value={ageDraft}
-          onChange={e => { setAgeDraft(e.target.value); if (ageError) setAgeError('') }}
-         />
-         <button type="submit" className="primary-button age-apply">Apply</button>
-         {(filters.age || ageDraft) && (
-          <button
-           type="button"
-           className="secondary-button age-clear"
-           onClick={() => { setAgeError(''); setAgeDraft(''); setFilters(current => ({ ...current, age: '' })); setAgeOpen(false); ageTriggerRef.current?.focus({ preventScroll: true }) }}
-          >
-           Clear
-          </button>
-         )}
-        </div>
-        {ageError && <p id="quick-age-error" className="filter-error" role="status">{ageError}</p>}
-       </form>
-      )}
      </div>
-    </div>
-   )}
+    )}
 
    {view === 'state' && !statePickerNeeded && (
     <div className="state-controls wrap">
-     <label>
-      State{' '}
-      <select aria-label="State filter" value={filters.state} onChange={e => setFilters(current => ({ ...current, state: e.target.value }))}>
-       <option value="">Select state / UT</option>
-       {states.map(x => <option key={x} value={x}>{x}</option>)}
-      </select>
-     </label>
      <label>
       <input type="checkbox" checked={filters.includeNational} onChange={e => setFilters(current => ({ ...current, includeNational: e.target.checked }))} />
       {' '}Include All-India Exams
@@ -1425,7 +1436,7 @@ export default function App() {
        <div className="results">
         <div className="results-heading">
          <div className="results-count">
-          <strong aria-live="polite">{resultsLoading ? 'Finding notices' : error && view !== 'saved' ? 'Notices unavailable' : statePickerNeeded ? 'Choose a state to filter notices' : `${filtered.length} notice${filtered.length === 1 ? '' : 's'}`}</strong>
+          <strong aria-live="polite">{resultsLoading ? 'Finding notices' : error && view !== 'saved' ? 'Notices unavailable' : statePickerNeeded ? 'Choose a state to filter notices' : `${filtered.length} notice${filtered.length === 1 ? '' : 's'}${matchScope.length ? ` for ${matchScope.join(' · ')}` : ''}`}</strong>
           <span>{filters.level === 'All' ? '' : ` · ${filters.level} level`}</span>
          </div>
          {view !== 'saved' && (
@@ -1497,7 +1508,6 @@ export default function App() {
                <JobCard
                 job={job}
                 now={nowTick}
-                independentDetails
                 onUrgency={applyCardUrgency}
                 matchScore={matchEval?.score ?? undefined}
                 matchNote={matchEval?.note}
