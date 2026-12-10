@@ -193,6 +193,14 @@ export function rankForYou(jobs: Job[], profile: Profile | null, requireMatch = 
   .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || b.comparable - a.comparable)
   .map(({ job }) => job)
 }
+/** Human-readable label for the inline scope indicator (active state + national reach). */
+export function activeScopeLabel(view: string, filters: Filters, stateBaseline: string): string {
+ const state = view === 'state' ? stateBaseline : filters.state
+ if (filters.level === 'National') return 'National only'
+ if (filters.level === 'State') return state ? `${state} only` : 'State only'
+ if (!state) return 'All India'
+ return filters.includeNational ? `${state} + All-India` : `${state} only`
+}
 export default function App() { const [filters,setFilters]=useState(readFilters); const [jobs,setJobs]=useState<Job[]>([]); const [savedJobs,setSavedJobs]=useState<Job[]>([]); const [savedJobsLoaded,setSavedJobsLoaded]=useState(false); const [meta,setMeta]=useState<Meta>({}); const [bookmarks,setBookmarks]=useState<(string|number)[]>([]); const [profile,setProfile]=useState<Profile|null>(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [notice,setNotice]=useState(''); const [selected,setSelected]=useState<Job|null>(null); const [roadmapJob,setRoadmapJob]=useState<Job|null>(null); const [profileOpen,setProfileOpen]=useState(false); const [drawer,setDrawer]=useState(false); const [paletteOpen,setPaletteOpen]=useState(false); const [syncing,setSyncing]=useState(false); const [view,setView]=useState<'all'|'state'|'forYou'|'saved'|'roadmaps'>('all'); const [quickState,setQuickState]=useState('Bihar'); const [visibleCount,setVisibleCount]=useState(24); const reduced=useReducedMotion();
  const profileMutationGeneration=useRef(0); const pendingBookmarks=useRef(new Set<string>()); const bookmarkMutations=useRef<BookmarkMutation[]>([]); const bookmarkSequence=useRef(0); const syncGeneration=useRef(0); const syncCommitted=useRef(0); const bookmarksSyncCommitted=useRef(0); const [generation,setGeneration]=useState(0);
  const [todayKey,setTodayKey]=useState(()=>istToday());
@@ -271,6 +279,7 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  })
  const resultsLoading = loading && !(view === 'saved' && savedJobsLoaded)
  const scopes = [['all', 'All Notices'], ['state', 'My State'], ['saved', 'Saved']] as const
+ const scopeLabel = activeScopeLabel(view, filters, stateBaseline)
  const status = normalizeStatus(filters.status)
  const eligibilitySelected = view === 'forYou'
  const quickFilters = [['', 'All'], ['week', 'Closing This Week'], ['eligible', 'Eligible for Me'], ['admit_card', 'Admit Card'], ['result', 'Result']] as const
@@ -340,6 +349,7 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  </div>}
  {view==='state'&&<div className="state-controls wrap">{!profile?.homeState&&<label>State <select value={quickState} onChange={e=>{setQuickState(e.target.value);setFilters({...filters,state:e.target.value})}}>{['Bihar','Uttar Pradesh','Delhi','Rajasthan','Maharashtra'].map(x=><option key={x}>{x}</option>)}</select></label>}<label><input type="checkbox" checked={filters.includeNational} onChange={e=>setFilters({...filters,includeNational:e.target.checked})}/> Include All-India Exams</label></div>}{view==='forYou'&&!configuredProfile&&<div className="preference-strip wrap">Set your age or qualification preferences to filter notices. <button onClick={()=>setProfileOpen(true)}>Set preferences</button></div>}{view==='roadmaps'?<div id="roadmap-view" className="roadmap-view"><RoadmapHub activeJob={roadmapJob} onViewNotices={query=>{setView('all');setFilters({...defaultFilters,search:query});scheduleScroll()}}/></div>:<section className="listings wrap">{notice && <p className="notice" role="status">{notice}</p>}<div className="results">{activeFilters.length>0&&<div className="active-filters">{activeFilters.map((x,i)=><button key={i} onClick={x.remove}>{x.label} ×</button>)}<button onClick={clearFilters}>Clear all</button></div>}<div className="results-heading">
   <strong aria-live="polite">{resultsLoading ? 'Finding notices' : error && view !== 'saved' ? 'Notices unavailable' : `${filtered.length} notice${filtered.length === 1 ? '' : 's'}`}</strong>
+  <span className="scope-indicator">{scopeLabel}</span>
   <div className="scope-switcher" role="group" aria-label="Notice scope">
    {scopes.map(([id, label]) => <button key={id} aria-pressed={view === id} onClick={() => switchView(id)}>{label}</button>)}
   </div>
