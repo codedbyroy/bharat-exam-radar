@@ -7,13 +7,73 @@ import { act, createElement, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ProfileModal } from './components/ProfileModal'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { eligibilityMatches, badgeEligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs } from './App'
+import App, { eligibilityMatches, badgeEligibilityMatches, matchesProfile, findTrendingJob, updateJob, uniqueJobs } from './App'
 import { JobCard } from './components/JobCard'
 import { JobDetailModal, destinationLabel, hasDistinctOfficialLink, loadCurrentDetail } from './components/JobDetailModal'
 import { SyncStatusBar } from './components/SyncStatusBar'
-import { emptyProfile, type Job } from './types'
+import { emptyProfile, type Job, type Profile } from './types'
 
 const job: Job = { id: '1', title: 'Exam notice', organization: 'Board', category: 'SSC', qualification: [], minAge: 0, maxAge: 0, state: 'All India', notificationUrl: 'https://example.org/notice', applyUrl: 'https://example.org/notice' }
+
+it('keeps manual state filters while the profile loads and resets national exclusion when cleared', async () => {
+ const { window, document } = parseHTML('<html><body><div id="app"></div></body></html>')
+ const replaceState = vi.fn()
+ vi.stubGlobal('window', window)
+ vi.stubGlobal('location', new URL('https://example.org/?state=Delhi&includeNational=false'))
+ vi.stubGlobal('history', { replaceState })
+ vi.stubGlobal('document', document)
+ vi.stubGlobal('localStorage', { getItem: () => 'en' })
+ vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+ let resolveProfile!: (profile: Profile) => void
+ const profile = new Promise<Profile>(resolve => { resolveProfile = resolve })
+ vi.spyOn(api, 'profile').mockReturnValue(profile)
+ vi.spyOn(api, 'meta').mockReturnValue(new Promise(() => {}))
+ vi.spyOn(api, 'jobs').mockResolvedValue([])
+ vi.spyOn(api, 'bookmarks').mockResolvedValue([])
+ vi.spyOn(api, 'savedJobs').mockResolvedValue([])
+ vi.spyOn(api, 'mergeSavedJobs').mockResolvedValue([])
+ const container = document.getElementById('app')!
+ const root = createRoot(container)
+ const click = (element: Element) => act(async () => {
+  element.dispatchEvent(new window.Event('click', { bubbles: true }))
+ })
+
+ try {
+  await act(async () => root.render(createElement(App)))
+  const myState = container.querySelectorAll<HTMLButtonElement>('.scope-switcher button')[1]
+  const mobileMyState = container.querySelector('.mobile-scope-picker option[value="state"]')!
+  const picker = container.querySelector<HTMLSelectElement>('#quick-state')!
+  const rajasthan = Array.from(container.querySelectorAll('.instant-picker-options button'))
+   .find(button => button.textContent === 'Rajasthan')!
+  expect(myState.disabled).toBe(true)
+  expect(mobileMyState.hasAttribute('disabled')).toBe(true)
+  await click(rajasthan)
+  expect(picker.value).toBe('Rajasthan')
+
+  await act(async () => resolveProfile({ ...emptyProfile, homeState: 'Bihar' }))
+  expect(myState.disabled).toBe(false)
+  expect(mobileMyState.hasAttribute('disabled')).toBe(false)
+  expect(picker.value).toBe('Rajasthan')
+
+  expect(container.querySelector('.active-filters')?.textContent).toContain('Exclude All-India exams')
+  await act(async () => {
+   picker.options[0].selected = true
+   picker.dispatchEvent(new window.Event('change', { bubbles: true }))
+  })
+  expect(picker.value).toBe('')
+  expect(container.querySelector('.active-filters')).toBeNull()
+  expect(replaceState).toHaveBeenLastCalledWith(null, '', '/')
+
+  document.getElementById('opportunities')!.scrollIntoView = vi.fn()
+  await click(myState)
+  expect(picker.value).toBe('Bihar')
+ } finally {
+  await act(async () => root.unmount())
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+ }
+})
+
 describe('notice presentation', () => {
  it('renders sanitized links and mobile layout classes in the modal', () => {
   const html = renderToStaticMarkup(createElement(JobDetailModal, {

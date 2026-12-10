@@ -3,7 +3,7 @@ import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-m
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Menu, Radar, SlidersHorizontal, UserRound, X } from 'lucide-react'
 import { api, pickFresherJob } from './api'
-import { categories, defaultFilters, emptyProfile, type Filters, type Job, type Meta, type Profile, type TrendingItem } from './types'
+import { categories, defaultFilters, emptyProfile, states, type Filters, type Job, type Meta, type Profile, type TrendingItem } from './types'
 import RoadmapHub from './components/RoadmapHub'
 import { FilterSidebar, getActiveFilters, type NoticeFilters } from './components/FilterSidebar'
 import { JobCard, translate, validCalendarDay, type Language } from './components/JobCard'
@@ -264,6 +264,7 @@ export function activeScopeLabel(view: string, filters: Filters, stateBaseline: 
  return filters.includeNational ? T(`${state} + All-India`, `${hindiState} + अखिल भारत`) : stateOnly
 }
 export default function App() { const [filters,setFilters]=useState(readFilters); const [jobs,setJobs]=useState<Job[]>([]); const [savedJobs,setSavedJobs]=useState<Job[]>([]); const [savedJobsLoaded,setSavedJobsLoaded]=useState(false); const [meta,setMeta]=useState<Meta>({}); const [bookmarks,setBookmarks]=useState<(string|number)[]>([]); const [profile,setProfile]=useState<Profile|null>(null); const [loading,setLoading]=useState(true); const [error,setError]=useState(''); const [notice,setNotice]=useState(''); const [selected,setSelected]=useState<Job|null>(null); const [roadmapJob,setRoadmapJob]=useState<Job|null>(null); const [profileOpen,setProfileOpen]=useState(false); const [drawer,setDrawer]=useState(false); const [paletteOpen,setPaletteOpen]=useState(false); const [syncing,setSyncing]=useState(false); const [view,setView]=useState<'all'|'state'|'forYou'|'saved'|'roadmaps'>('all'); const [quickState,setQuickState]=useState('Bihar'); const [visibleCount,setVisibleCount]=useState(24); const reduced=useReducedMotion();
+ const [profileReady, setProfileReady] = useState(false)
  const profileMutationGeneration=useRef(0); const pendingBookmarks=useRef(new Set<string>()); const bookmarkMutations=useRef<BookmarkMutation[]>([]); const bookmarkSequence=useRef(0); const syncGeneration=useRef(0); const syncCommitted=useRef(0); const bookmarksSyncCommitted=useRef(0); const [generation,setGeneration]=useState(0);
  const [todayKey,setTodayKey]=useState(()=>istToday());
  const [lang, setLang] = useState(readLanguage)
@@ -306,13 +307,40 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
 
  useEffect(()=>{let active=true; const onStorage=(event:StorageEvent)=>{if(event.key!==null && !event.key.startsWith('bharat-exam-radar:bookmarks'))return; const storageVersion=++storageGeneration.current; const start=++bookmarkSequence.current; bookmarksSyncCommitted.current++; setBookmarks(api.localBookmarks()); void api.savedJobs().then(snapshots=>{if(active && storageVersion===storageGeneration.current) setSavedJobs(old=>reconcileSavedJobs(snapshots,old,bookmarkMutations.current.slice(),start))}).catch(()=>{})}; window.addEventListener('storage',onStorage); return ()=>{active=false;window.removeEventListener('storage',onStorage)}},[]);
  useEffect(()=>{ const now=Date.now(); const midnight=Date.parse(istToday(now)+'T00:00:00Z') + 86400000 - 330*60000; const timeout=setTimeout(()=>setTodayKey(istToday()),Math.max(1,midnight-now)); return ()=>clearTimeout(timeout) },[todayKey]);
- useEffect(()=>{ const load=async()=>{const profileLoadGeneration=profileMutationGeneration.current; const loadGeneration=syncCommitted.current; const bookmarksLoadGeneration=bookmarksSyncCommitted.current; const storageLoadGeneration=storageGeneration.current; const bookmarkStart=bookmarkSequence.current;
+ useEffect(() => {
+  let active = true
+  const profileLoadGeneration = profileMutationGeneration.current
+  const loadProfile = async () => {
+   try {
+    const loadedProfile = await api.profile()
+    if (active && profileLoadGeneration === profileMutationGeneration.current) setProfile(normalizeProfile(loadedProfile))
+   } catch {
+    // My State falls back to the quick state when the profile cannot load.
+   } finally {
+    if (active) setProfileReady(true)
+   }
+  }
+  void loadProfile()
+  return () => { active = false }
+ }, [])
+ useEffect(()=>{ const load=async()=>{const loadGeneration=syncCommitted.current; const bookmarksLoadGeneration=bookmarksSyncCommitted.current; const storageLoadGeneration=storageGeneration.current; const bookmarkStart=bookmarkSequence.current;
   const loadSnapshots=async()=>{try { const snapshots=await api.savedJobs(); if(isCurrentLoad(loadGeneration,syncCommitted.current) && storageLoadGeneration===storageGeneration.current) setSavedJobs(old=>reconcileSavedJobs(snapshots,old,bookmarkMutations.current.slice(),bookmarkStart)) } catch { if(isCurrentLoad(loadGeneration,syncCommitted.current)) setNotice('Saved snapshots could not be refreshed.') } finally { setSavedJobsLoaded(true) }};
   setBookmarks(reconcileBookmarks(api.localBookmarks(),bookmarkMutations.current,bookmarkStart)); void loadSnapshots();
   const jobsPromise=api.jobs(); const bookmarksPromise=api.bookmarks();
   void bookmarksPromise.then(b=>{if(isCurrentLoad(bookmarksLoadGeneration,bookmarksSyncCommitted.current)) setBookmarks(reconcileBookmarks(Array.isArray(b)?b:b.bookmarks,bookmarkMutations.current,bookmarkStart))}).catch(()=>{if(isCurrentLoad(bookmarksLoadGeneration,bookmarksSyncCommitted.current)) setNotice('Could not load server bookmarks. Showing locally saved notices.')});
   void Promise.allSettled([jobsPromise,bookmarksPromise]).then(async ([j])=>{ if(j.status==='fulfilled' && isCurrentLoad(loadGeneration,syncCommitted.current)) try { await api.mergeSavedJobs(j.value); await loadSnapshots() } catch { if(isCurrentLoad(loadGeneration,syncCommitted.current)) setNotice('Saved snapshots could not be refreshed.') } });
-  try { const [j,m,p]=await Promise.allSettled([jobsPromise,api.meta(),api.profile()]); const mergedJobs=j.status==='fulfilled'?j.value:null; if(isCurrentLoad(loadGeneration,syncCommitted.current)) { if(mergedJobs) setJobs(uniqueJobs(mergedJobs)); else setError('Could not load opportunities. Check that the API is running, then refresh.'); if(m.status==='fulfilled') setMeta(m.value); } if(p.status==='fulfilled' && p.value && profileLoadGeneration===profileMutationGeneration.current) setProfile(normalizeProfile(p.value)) } catch { if(isCurrentLoad(loadGeneration,syncCommitted.current)) setError('Could not load opportunities. Check that the API is running, then refresh.') } finally { setLoading(false) } }; void load() },[])
+  void api.meta().then(loadedMeta => {
+   if (isCurrentLoad(loadGeneration, syncCommitted.current)) setMeta(loadedMeta)
+  }).catch(() => { /* Listings can render without metadata. */ })
+  try {
+   const listings = await jobsPromise
+   if (isCurrentLoad(loadGeneration, syncCommitted.current)) setJobs(uniqueJobs(listings))
+  } catch {
+   if (isCurrentLoad(loadGeneration, syncCommitted.current)) setError('Could not load opportunities. Check that the API is running, then refresh.')
+  } finally {
+   setLoading(false)
+  }
+ }; void load() },[])
  const selectedCategory = filters.categories[0] || ''
  useEffect(()=>{const q=new URLSearchParams(); if(filters.urgency)q.set('urgency',filters.urgency); if(filters.search)q.set('search',filters.search); if(filters.level!=='All')q.set('level',filters.level); if(filters.state)q.set('state',filters.state); if(selectedCategory)q.set('category',selectedCategory); if(!filters.includeNational)q.set('includeNational','false'); filters.centers.forEach(center=>q.append('center',center)); if(filters.qualification)q.set('qualification',filters.qualification); const age = normalizeAgeParam(filters.age); if(age)q.set('age',age); if(filters.status && !filters.urgency)q.set('status',normalizeStatus(filters.status)); if(filters.sort!=='Latest')q.set('sort',filters.sort); if(filters.bookmarked)q.set('bookmarked','true'); if(!filters.hideExpired)q.set('hideExpired','false'); const query=q.toString(); window.history.replaceState(null,'',`${window.location.pathname}${query?'?'+query:''}${window.location.hash}`) },[filters, selectedCategory]);
  useEffect(()=>{const onPop=()=>setFilters(readFilters()); window.addEventListener('popstate',onPop); return ()=>window.removeEventListener('popstate',onPop)},[])
@@ -326,7 +354,6 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
   return filtered;
  },[jobs,savedJobs,filters,bookmarks,view,configuredProfile,today,selectedCategory]);
  useEffect(()=>setVisibleCount(24),[filters,view,quickState,profile]);
- useEffect(()=>{if(view!=='roadmaps' && !drawerRef.current?.open && !loading && (!error || view==='saved') && filtered.length===0) document.getElementById('opportunities')?.scrollIntoView({behavior:reduced?'auto':'smooth',block:'start'})},[filters,view,loading,error,filtered.length,reduced]);
  const stateBaseline = profile?.homeState || quickState || 'Bihar'
  useEffect(() => {
   if (view === 'state') setFilters(current => current.state === stateBaseline ? current : { ...current, state: stateBaseline })
@@ -334,10 +361,26 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  const baseline = view === 'state' ? { ...defaultFilters, state: stateBaseline }
   : view === 'saved' ? { ...defaultFilters, hideExpired: false } : defaultFilters
  const clearFilters = () => setFilters(baseline)
+ const selectState = (state: string) => {
+  if (view === 'state') {
+   if (!state || (profile?.homeState && state !== profile.homeState)) setView('all')
+   else if (!profile?.homeState) setQuickState(state)
+  }
+  setFilters(current => ({
+   ...current,
+   state,
+   includeNational: state ? current.includeNational : defaultFilters.includeNational,
+   level: state && current.level === 'National' ? 'All' : current.level,
+  }))
+ }
+ const selectSector = (category: string) => {
+  setFilters(current => ({ ...current, category: '', categories: category ? [category] : [] }))
+ }
  const updateSidebarFilters = (next: NoticeFilters) => {
   if (view === 'state' && !next.state) setView('all')
   setFilters({
    ...next,
+   includeNational: next.state ? next.includeNational : defaultFilters.includeNational,
    categories: next.categories.slice(-1),
    urgency: next.status ? undefined : next.urgency,
   })
@@ -350,7 +393,7 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  const resultsLoading = loading && !(view === 'saved' && savedJobsLoaded)
  const scopes = [['all', T('All Notices', 'सभी सूचनाएँ')], ['state', T('My State', 'मेरा राज्य')], ['saved', T('Saved', 'सहेजी गई')]] as const
  const scopeLabel = activeScopeLabel(view, filters, stateBaseline, lang)
- const noticeCount = T(`${filtered.length} notice${filtered.length === 1 ? '' : 's'}`, `${filtered.length} ${filtered.length === 1 ? 'सूचना' : 'सूचनाएँ'}`)
+ const noticeCount = T(`${filtered.length} matching notice${filtered.length === 1 ? '' : 's'}`, `${filtered.length} मेल खाती ${filtered.length === 1 ? 'सूचना' : 'सूचनाएँ'}`)
  const status = normalizeStatus(filters.status)
  const eligibilitySelected = view === 'forYou'
  const quickFilters = [
@@ -376,7 +419,12 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
   scheduleScroll()
  }
  const savedCount = jobsForView(jobs, savedJobs, true).filter(job => bookmarks.some(id => String(id) === String(job.id))).length
- const switchView=(id:'all'|'state'|'forYou'|'saved'|'roadmaps')=>{ setView(id); setFilters(id==='state'?{...defaultFilters,state:stateBaseline}:{...defaultFilters,hideExpired:id!=='saved'}); scheduleScroll(id === 'roadmaps' ? 'roadmap-view' : 'opportunities') };
+ const switchView = (id: typeof view) => {
+  if (id === 'state' && !profileReady) return
+  setView(id)
+  setFilters(id === 'state' ? { ...defaultFilters, state: stateBaseline } : { ...defaultFilters, hideExpired: id !== 'saved' })
+  scheduleScroll(id === 'roadmaps' ? 'roadmap-view' : 'opportunities')
+ }
  const bookmark=async(job:Job)=>{const id=String(job.id); if(pendingBookmarks.current.has(id))return; pendingBookmarks.current.add(id); const saved=bookmarks.some(id=>String(id)===String(job.id)); try {if(saved)await api.removeBookmark(job.id); else await api.saveBookmark(job.id,job); const mutation={id:job.id,saved:!saved,sequence:++bookmarkSequence.current}; bookmarkMutations.current.push(mutation); setBookmarks(old=>reconcileBookmarks(old,[mutation],0));setSavedJobs(old=>saved?old.filter(item=>String(item.id)!==String(job.id)):uniqueJobs([job,...old]));setNotice('')}catch{setNotice('Could not update bookmark. Please try again.')}finally{pendingBookmarks.current.delete(id)}};
  const sync=async()=>{const storageStart=storageGeneration.current;const syncStartedAt=Date.now();const bookmarkStart=bookmarkSequence.current;const syncId=++syncGeneration.current;let committed=false;setGeneration(syncGeneration.current);setSyncing(true);setSyncStatus('');setNotice('');try{const result=await api.sync();if(syncId!==syncGeneration.current)return;const [jobsResult,metaResult,bookmarksResult]=await Promise.allSettled([api.jobs(),api.meta(),api.bookmarks()]);if(syncId!==syncGeneration.current)return;if(jobsResult.status==='rejected')throw jobsResult.reason;if(metaResult.status==='rejected')throw metaResult.reason;let j=jobsResult.value;const m=metaResult.value;let snapshots:Job[]|null=null;try{j=await api.mergeSavedJobs(j);snapshots=await api.savedJobs()}catch{}if(syncId!==syncGeneration.current)return;syncGeneration.current++;setGeneration(syncGeneration.current);syncCommitted.current++;committed=true;const mutations=bookmarkMutations.current.slice(); if(snapshots!==null && storageStart===storageGeneration.current) setSavedJobs(old=>reconcileSavedJobs(snapshots,old,mutations,bookmarkStart));setJobs(old=>mergeSyncJobs(j,old,syncStartedAt));if(bookmarksResult.status==='fulfilled' && storageStart===storageGeneration.current){bookmarksSyncCommitted.current++;const b=bookmarksResult.value;setBookmarks(reconcileBookmarks(Array.isArray(b)?b:b.bookmarks,bookmarkMutations.current,bookmarkStart))}setError('');setSelected(old=>old ? mergeSyncJobs(j,[old],syncStartedAt).find(job=>String(job.id)===String(old.id)) || null : null);const statuses=result.portalStatuses;setMeta({...m,portals:statuses.map(p=>({name:p.name,status:p.status,lastSynced:p.lastSyncedAt,error:p.error,fetchedCount:p.fetchedCount}))}); const ok=statuses.filter(p=>p.status==='ok').length; setSyncStatus(ok > 0 && ok === statuses.length ? 'Sync complete' : ok > 0 ? 'Sync partially failed' : 'Sync failed'); setNotice(ok===statuses.length && ok>0?(snapshots===null?'Sync succeeded, but saved snapshots could not be refreshed.':'Sync succeeded.'):ok>0?(snapshots===null?'Sync partially failed. Saved snapshots could not be refreshed.':'Sync partially failed. Retained listings may be stale.'):(snapshots===null?'Sync failed. Saved snapshots could not be refreshed.':'Sync failed. Retained listings may be stale.'))}catch{if(syncId===syncGeneration.current){setSyncStatus('Sync failed');setNotice('Could not sync portals. Please try again.')}}finally{if(syncGeneration.current===syncId || (committed && syncGeneration.current===syncId+1))setSyncing(false)}};
  return <><GridBackground/>
@@ -404,6 +452,42 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  </header>
  <main id="top">
  {view !== 'roadmaps' && <div id="opportunities" className="quick-filter-area wrap">
+  <section className="instant-picker" aria-label={T('Filter by state and sector', 'राज्य और क्षेत्र के अनुसार फ़िल्टर करें')}>
+   <div className="instant-picker-fields">
+    <div className="instant-picker-field">
+     <label htmlFor="quick-state">{T('State / UT', 'राज्य / केंद्र शासित प्रदेश')}</label>
+     <select id="quick-state" value={filters.state} onChange={event => selectState(event.target.value)}>
+      <option value="">{T('All states & UTs', 'सभी राज्य और केंद्र शासित प्रदेश')}</option>
+      {filters.state && !states.includes(filters.state) && <option value={filters.state}>{filters.state}</option>}
+      {states.map(state => <option key={state} value={state}>{T(state, quickStates.find(([name]) => name === state)?.[1] ?? state)}</option>)}
+     </select>
+     <div className="instant-picker-options" role="group" aria-label={T('State shortcuts', 'राज्य शॉर्टकट')}>
+      {quickStates.map(([state, hindi]) => <button key={state} type="button" aria-pressed={filters.state === state}
+       onClick={() => selectState(filters.state === state ? '' : state)}>{T(state, hindi)}</button>)}
+     </div>
+    </div>
+    <div className="instant-picker-field">
+     <label htmlFor="quick-sector">{T('Sector', 'क्षेत्र')}</label>
+     <select id="quick-sector" value={selectedCategory} onChange={event => selectSector(event.target.value)}>
+      <option value="">{T('All sectors', 'सभी क्षेत्र')}</option>
+      {categories.map(category => <option key={category} value={category}>{category}</option>)}
+     </select>
+     <div className="instant-picker-options" role="group" aria-label={T('Sector shortcuts', 'क्षेत्र शॉर्टकट')}>
+      {['SSC', 'Banking', 'Railways', 'State PSC', 'Police'].map(category => <button key={category} type="button" aria-pressed={selectedCategory === category}
+       onClick={() => selectSector(selectedCategory === category ? '' : category)}>{category}</button>)}
+     </div>
+    </div>
+   </div>
+   <div className="instant-picker-summary">
+    <strong role="status">{resultsLoading ? T('Finding notices', 'सूचनाएँ खोजी जा रही हैं') : error && view !== 'saved' ? T('Notices unavailable', 'सूचनाएँ उपलब्ध नहीं हैं') : noticeCount}</strong>
+    <span className="scope-indicator">{scopeLabel}</span>
+    {filters.state && filters.level === 'All' && <label className="national-toggle">
+     <input type="checkbox" checked={filters.includeNational}
+      onChange={event => setFilters({ ...filters, includeNational: event.target.checked })}/>
+     {T('Include All-India exams', 'अखिल भारतीय परीक्षाएँ शामिल करें')}
+    </label>}
+   </div>
+  </section>
   <div className="eligibility-strip" role="group" aria-label={T('Eligibility and urgency', 'पात्रता और अंतिम तिथि')}>
    <div className="eligibility-options">
     {quickFilters.map(([id, label]) => <button key={id} type="button"
@@ -421,18 +505,16 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
    </button>
   </div>
  </div>}
- {view==='state'&&<div className="state-controls wrap">{!profile?.homeState&&<label>{T('State', 'राज्य')} <select value={quickState} onChange={e=>{setQuickState(e.target.value);setFilters({...filters,state:e.target.value})}}>{quickStates.map(([state, hindi]) => <option key={state} value={state}>{T(state, hindi)}</option>)}</select></label>}<label><input type="checkbox" checked={filters.includeNational} onChange={e=>setFilters({...filters,includeNational:e.target.checked})}/> {T('Include All-India Exams', 'अखिल भारतीय परीक्षाएँ शामिल करें')}</label></div>}{view==='forYou'&&!configuredProfile&&<div className="preference-strip wrap">{T('Set your age or qualification preferences to filter notices.', 'सूचनाएँ फ़िल्टर करने के लिए अपनी आयु या योग्यता दर्ज करें।')} <button onClick={()=>setProfileOpen(true)}>{T('Set preferences', 'प्राथमिकताएँ तय करें')}</button></div>}{view==='roadmaps'?<div id="roadmap-view" className="roadmap-view"><RoadmapHub activeJob={roadmapJob} onViewNotices={query=>{setView('all');setFilters({...defaultFilters,search:query});scheduleScroll()}}/></div>:<section className="listings wrap">{notice && <p className="notice" role="status">{T(notice, hindiMessages[notice] ?? notice)}</p>}<div className="results">{activeFilters.length>0&&<div className="active-filters">{activeFilters.map((x,i)=><button key={i} onClick={x.remove}>{filterLabel(x.label, lang)} ×</button>)}<button onClick={clearFilters}>{T('Clear all', 'सभी हटाएँ')}</button></div>}<div className="results-heading">
-  <strong aria-live="polite">{resultsLoading ? T('Finding notices', 'सूचनाएँ खोजी जा रही हैं') : error && view !== 'saved' ? T('Notices unavailable', 'सूचनाएँ उपलब्ध नहीं हैं') : noticeCount}</strong>
-  <span className="scope-indicator">{scopeLabel}</span>
+ {view==='forYou'&&!configuredProfile&&<div className="preference-strip wrap">{T('Set your age or qualification preferences to filter notices.', 'सूचनाएँ फ़िल्टर करने के लिए अपनी आयु या योग्यता दर्ज करें।')} <button onClick={()=>setProfileOpen(true)}>{T('Set preferences', 'प्राथमिकताएँ तय करें')}</button></div>}{view==='roadmaps'?<div id="roadmap-view" className="roadmap-view"><RoadmapHub activeJob={roadmapJob} onViewNotices={query=>{setView('all');setFilters({...defaultFilters,search:query});scheduleScroll()}}/></div>:<section className="listings wrap">{notice && <p className="notice" role="status">{T(notice, hindiMessages[notice] ?? notice)}</p>}<div className="results">{activeFilters.length>0&&<div className="active-filters">{activeFilters.map((x,i)=><button key={i} onClick={x.remove}>{filterLabel(x.label, lang)} ×</button>)}<button onClick={clearFilters}>{T('Clear all', 'सभी हटाएँ')}</button></div>}<div className="results-heading">
   <div className="scope-switcher" role="group" aria-label={T('Notice scope', 'सूचनाओं का दायरा')}>
-   {scopes.map(([id, label]) => <button key={id} aria-pressed={view === id} onClick={() => switchView(id)}>{label}</button>)}
+   {scopes.map(([id, label]) => <button key={id} aria-pressed={view === id} disabled={id === 'state' && !profileReady} onClick={() => switchView(id)}>{label}</button>)}
   </div>
   <select className="mobile-scope-picker" aria-label={T('Notice scope', 'सूचनाओं का दायरा')} value={eligibilitySelected ? 'all' : view}
    onChange={event => {
     const scope = scopes.find(([id]) => id === event.target.value)
     if (scope) switchView(scope[0])
    }}>
-   {scopes.map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+   {scopes.map(([id, label]) => <option value={id} key={id} disabled={id === 'state' && !profileReady}>{label}</option>)}
   </select>
  </div>{resultsLoading?<div className="jobs-grid">{Array.from({length:4},(_,i)=><div className="skeleton" key={i}><div/><div/><div/></div>)}</div>:error && view!=='saved'?<div className="empty-state"><h3>{T('We couldn’t reach the radar.', 'परीक्षा रडार से संपर्क नहीं हो सका।')}</h3><p>{T(error, hindiMessages[error] ?? error)}</p><button className="secondary-button" onClick={()=>window.location.reload()}>{T('Try again', 'फिर से कोशिश करें')}</button></div>:filtered.length?<LayoutGroup><motion.div layout={!reduced} className="jobs-grid"><AnimatePresence mode="popLayout">{filtered.slice(0,visibleCount).map((job,i)=>{const matchScore = view === 'forYou' ? computeMatchScore(job, configuredProfile) : undefined; return <motion.div layout={!reduced} key={job.id} initial={reduced?false:{opacity:0,y:12}} animate={{opacity:1,y:0}} exit={reduced?{}:{opacity:0,scale:.97}} transition={{layout:{type:'spring',stiffness:320,damping:28},opacity:{duration:.2,delay:reduced?0:Math.min(i*.025,.3)}}}><JobCard job={job} lang={lang} matchScore={matchScore ?? undefined} onUrgency={isConfirmedUrgency(job, 'week') ? applyUrgency : undefined} eligibilityMatch={view === 'forYou' && !!configuredProfile && badgeEligibilityMatches(job, configuredProfile.qualification, configuredProfile.age)} bookmarked={bookmarks.some(id=>String(id)===String(job.id))} onBookmark={()=>void bookmark(job)} onOpen={()=>setSelected(job)}/>{matchScore === null && <p className="match-unavailable muted">{T('Match unavailable', 'प्रोफ़ाइल से मेल की जानकारी उपलब्ध नहीं है')}</p>}</motion.div>})}</AnimatePresence></motion.div>{visibleCount<filtered.length&&<button className="secondary-button" onClick={()=>setVisibleCount(count=>count+24)}>{T(`Show more (${filtered.length - visibleCount} remaining)`, `और दिखाएँ (${filtered.length - visibleCount} शेष)`)}</button>}</LayoutGroup>:<div className="empty-state"><Menu size={27}/><h3>{T('No notices found', 'कोई सूचना नहीं मिली')}</h3>{view==='saved' && savedCount===0?<><p>{T('No saved notices yet', 'अभी कोई सूचना सहेजी नहीं गई है')}</p><button className="secondary-button" onClick={()=>{setView('all');setFilters(defaultFilters);scheduleScroll()}}>{T('Browse all notices', 'सभी सूचनाएँ देखें')}</button></>:view!=='saved' && jobs.length===0?<><p>{T('No listings available yet. Verify extracted links and eligibility at the source.', 'अभी कोई सूचना उपलब्ध नहीं है। लिंक और पात्रता की पुष्टि आधिकारिक स्रोत से करें।')}</p><button className="secondary-button" onClick={()=>void sync()} disabled={syncing}>{import.meta.env.VITE_CF_DEPLOY ? T('Refresh listings', 'सूचनाएँ अपडेट करें') : T('Sync portals', 'पोर्टल सिंक करें')}</button></>:<><p>{T('Try another search or clear your filters to see more.', 'और सूचनाएँ देखने के लिए कुछ और खोजें या फ़िल्टर हटाएँ।')}</p><button className="secondary-button" onClick={clearFilters}>{T('Clear filters', 'फ़िल्टर हटाएँ')}</button></>}</div>}</div></section>}{view !== 'roadmaps' && !!meta.trending?.length && <details className="trending-disclosure wrap"><summary>{T('Trending notices', 'चर्चित सूचनाएँ')}</summary><TrendingTicker items={meta.trending || []} onSelect={item=>{const match=findTrendingJob(jobs,item); if(match){setSelected(match);return} setView('all');setFilters({...defaultFilters,search:item.title});scheduleScroll()}}/></details>}</main><footer className="wrap footer"><SyncStatusBar meta={meta} sync={sync} syncing={syncing} syncStatus={T(syncStatus, hindiMessages[syncStatus] ?? syncStatus)}/>
  <p className="footer-disclaimer">{T('Notices are automated leads and not verified — please verify dates, fees, and eligibility at the official source.', 'ये सूचनाएँ अपने आप इकट्ठी की जाती हैं और सत्यापित नहीं हैं। तिथियों, शुल्क और पात्रता की पुष्टि आधिकारिक स्रोत से करें।')}</p>
