@@ -47,9 +47,17 @@ export function eligibilityMatches(job: Job, qualification: string, age: number 
  return (!qualification || (!job.qualification?.length || job.qualification.includes(qualification))) &&
    (age === '' || ((!job.minAge || age >= job.minAge) && (!job.maxAge || age <= job.maxAge)))
 }
-export function explicitEligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
+function reservationAgeRelaxation(reservation?: string): number {
+ const key = (reservation || '').trim().toLowerCase().replace(/[^a-z]/g, '')
+ if (['obc', 'otherbackwardclass', 'otherbackwardclasses'].includes(key)) return 3
+ if (['sc', 'scheduledcaste', 'st', 'scheduledtribe', 'scst'].includes(key)) return 5
+ if (['pwd', 'pwbd', 'ph', 'personwithdisability', 'personswithdisabilities', 'physicallyhandicapped'].includes(key)) return 10
+ return 0
+}
+export function explicitEligibilityMatches(job: Job, qualification: string, age: number | '', reservation?: string): boolean {
+ const maxAge = job.maxAge ? job.maxAge + reservationAgeRelaxation(reservation) : 0
  return (!qualification || !!job.qualification?.includes(qualification)) &&
-   (age === '' || (!!job.minAge && !!job.maxAge && age >= job.minAge && age <= job.maxAge))
+   (age === '' || (!!job.minAge && !!job.maxAge && age >= job.minAge && age <= maxAge))
 }
 export function badgeEligibilityMatches(job: Job, qualification: string, age: number | ''): boolean {
  return !!job.qualification?.length && !!qualification && job.qualification.includes(qualification) &&
@@ -241,7 +249,7 @@ export default function App() { const [filters,setFilters]=useState(readFilters)
  useEffect(()=>{if(!selected&&!profileOpen)return; const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setSelected(null);setProfileOpen(false)}}; window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[selected,profileOpen]);
  const today = validCalendarDay(todayKey) - istOffset; const urgencyDeadline = (value?: string) => { const date = deadline(value); return date >= today ? date : Infinity };
  const hasCenters=!!meta.examCenters?.length||jobs.some(j=>!!j.examCenters?.length); const hasDeadlines=jobs.some(j=>Number.isFinite(urgencyDeadline(j.lastDate)));
- const filtered=useMemo(()=>{const term=filters.search.trim().toLowerCase(); const now=Date.now(); const candidates=jobsForView(jobs,savedJobs,view==='saved'||filters.bookmarked).filter(j=>{return showUnexpired(j,filters,now) && fuzzySearchMatch(j,term) && (filters.level==='All'||j.level===filters.level) && (!filters.state||j.state===filters.state||(filters.includeNational&&j.level==='National')) && (!selectedCategory||selectedCategory===j.category) && (view!=='saved'||bookmarks.some(id=>String(id)===String(j.id))) && (!filters.centers.length||filters.centers.some(center=>j.examCenters?.some(value=>matchesCenter(center,value)))) && explicitEligibilityMatches(j,filters.qualification,normalizeAgeParam(filters.age) ? Number(filters.age) : '') && statusMatches(j,filters.status,now) && (!filters.bookmarked||bookmarks.some(id=>String(id)===String(j.id))) });
+ const filtered=useMemo(()=>{const term=filters.search.trim().toLowerCase(); const now=Date.now(); const candidates=jobsForView(jobs,savedJobs,view==='saved'||filters.bookmarked).filter(j=>{return showUnexpired(j,filters,now) && fuzzySearchMatch(j,term) && (filters.level==='All'||j.level===filters.level) && (!filters.state||j.state===filters.state||(filters.includeNational&&j.level==='National')) && (!selectedCategory||selectedCategory===j.category) && (view!=='saved'||bookmarks.some(id=>String(id)===String(j.id))) && (!filters.centers.length||filters.centers.some(center=>j.examCenters?.some(value=>matchesCenter(center,value)))) && explicitEligibilityMatches(j,filters.qualification,normalizeAgeParam(filters.age) ? Number(filters.age) : '',filters.reservation) && statusMatches(j,filters.status,now) && (!filters.bookmarked||bookmarks.some(id=>String(id)===String(j.id))) });
   const { urgency } = filters;
   const matching = urgency ? candidates.filter(job => isConfirmedUrgency(job, urgency, now)) : candidates;
   const filtered = view === 'forYou' ? rankForYou(matching, configuredProfile, !!configuredProfile) : matching.sort((a,b)=>!filters.status && filters.sort==='Latest' ? (Number(['result','admit_card','answer_key','syllabus'].includes(normalizeStatus(a.status || ''))) - Number(['result','admit_card','answer_key','syllabus'].includes(normalizeStatus(b.status || '')))) || ((b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0)) : filters.sort==='Closing Soonest'?(urgencyDeadline(a.lastDate)-urgencyDeadline(b.lastDate)):filters.sort==='Most Vacancies'?(b.vacancies||0)-(a.vacancies||0):(b.publishedAt?Date.parse(b.publishedAt):0)-(a.publishedAt?Date.parse(a.publishedAt):0));
