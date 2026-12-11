@@ -6,8 +6,25 @@ import { getInitialPortalStatuses } from './services/aggregator.js';
 import { filterJobs, getFacets } from './services/filterEngine.js';
 import { readStore, updateStore } from './services/store.js';
 import type { ExamCategory, FilterQuery } from './types.js';
+import { assistJobs } from './services/llmAssist.js';
 const app=express(); app.use(cors()); app.use(express.json());
-app.get('/api/health',(_req,res)=>{res.set('Cache-Control', 'no-store'); res.json({status:'ok'});});
+app.get('/api/health',(_req,res)=>{res.set('Cache-Control', 'no-store'); res.json({status:'ok', providers:{groq:Boolean(process.env.GROQ_API_KEY||process.env.GROq_API_KEY), gemini:Boolean(process.env.GEMINI_API_KEY), openrouter:Boolean(process.env.OPENROUTER_API_KEY)}});});
+app.post('/api/assist', async (req, res, next) => {
+  try {
+    const body = req.body;
+    if (!body || typeof body !== 'object' || typeof body.query !== 'string' || !body.query.trim()) {
+      return res.status(400).json({ error: 'query required', code: 'invalid_query' });
+    }
+    const { jobs } = await readStore();
+    const result = await assistJobs(jobs, {
+      query: body.query,
+      state: typeof body.state === 'string' ? body.state : undefined,
+      category: typeof body.category === 'string' ? body.category : undefined,
+      lang: body.lang === 'hi' ? 'hi' : 'en',
+    });
+    res.json(result);
+  } catch (error) { next(error); }
+});
 app.get('/api/jobs',async(req,res,next)=>{try {const s=await readStore(); const q=req.query as Record<string,string>; const query:FilterQuery & {hideExpired?:boolean}={...q,category:undefined,categories:[req.query.category,req.query.targetCategories].flatMap(value=>Array.isArray(value)?value:[value]).flatMap(value=>typeof value==='string'?value.split(','):[]).map(c=>c.trim()).filter(Boolean) as ExamCategory[],includeNational:q.includeNational!=='false',hideExpired:q.hideExpired==='true',age:q.age?Number(q.age):undefined,bookmarkedOnly:q.bookmarkedOnly==='true',bookmarks:s.bookmarks}; res.set('Cache-Control', 'public, max-age=300'); res.json(filterJobs(s.jobs,query));}catch(e){next(e)}});
 // Sync enriches the stored listings. Detail reads serve that snapshot in both runtimes.
 app.get('/api/jobs/:id', async (req, res, next) => {
