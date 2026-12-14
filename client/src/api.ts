@@ -268,11 +268,11 @@ export const api = {
   jobDetail: (id: string | number): Promise<Job> => request<ApiJob>(`/jobs/${encodeURIComponent(id)}`).then(mapJob),
   mergeSavedJobs: (jobs: Job[]): Promise<Job[]> => withBookmarkLock(() => mergeSavedJobs(jobs), jobs.map(job => job.id)),
   savedJobs: async (): Promise<Job[]> => { const legacy = readLocal<Record<string, Job>>(snapshotsKey, {}); return localBookmarkIds().map(id => bookmarkSnapshot(id, legacy)).filter((job): job is Job => !!job) },
-  meta: () => request<ApiMeta>('/meta').then(mapMeta),
+  meta: () => request<ApiMeta>('/meta', { cache: 'no-store' }).then(mapMeta),
   bookmarks: async (): Promise<(string | number)[] | { bookmarks: (string | number)[] }> => migrateBookmarks(),
   saveBookmark: (id: string | number, job?: Job) => mutateBookmark(id, true, job),
   removeBookmark: (id: string | number) => mutateBookmark(id, false),
   profile: async (): Promise<Profile | null> => { const p = await migrate<(Profile & { name?: string }) | null>(profileKey, null, async () => { const p = await request<ApiProfile | null>('/profile', undefined, true); return p ? { ...(p.name ? { name: p.name } : {}), homeState: p.homeState, preferredCenters: p.preferredCenters, age: p.age ?? '', qualification: p.qualification ?? '', targetExams: p.targetCategories } : null }); return p && (p.name?.trim() || p.homeState?.trim() || p.age || p.qualification?.trim() || p.preferredCenters?.length || p.targetExams?.length) ? p : null },
   saveProfile: async (profile: Profile) => { localStorage.setItem(profileKey, JSON.stringify(profile)) },
-  sync: async (): Promise<SyncResult> => { if (!import.meta.env.VITE_CF_DEPLOY) return request<SyncResult>('/sync', json('POST', { bookmarkedIds: localBookmarkIds() })); const [jobs, meta] = await Promise.all([request<ApiJob[]>('/jobs', { cache: 'no-store' }), request<ApiMeta>('/meta')]); return { jobs, portalStatuses: meta.portalStatuses } },
+  sync: async (): Promise<SyncResult> => { if (!import.meta.env.VITE_CF_DEPLOY) return request<SyncResult>('/sync', json('POST', { bookmarkedIds: localBookmarkIds() })); const [jobs, meta] = await Promise.all([request<ApiJob[]>('/jobs', { cache: 'no-store' }), request<ApiMeta>('/meta?refresh=1', { cache: 'no-store' })]); return { jobs, portalStatuses: meta.portalStatuses } },
 }

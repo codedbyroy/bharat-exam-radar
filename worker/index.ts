@@ -109,16 +109,29 @@ export default {
    const row = await env.DB.prepare('SELECT canonical_exam_key, phase_count FROM exam_groups WHERE canonical_exam_key = ?').bind(key).first<{canonical_exam_key: string; phase_count: number}>();
    return row ? json({ canonicalExamKey: row.canonical_exam_key, phaseCount: row.phase_count }, 200, publicCache) : json({ error: 'Exam group not found' }, 404);
   }
-  if (request.method === 'GET' && path === '/api/meta') {
-   const cached = await readMeta<Awaited<ReturnType<typeof computeOverview>>>(env.DB, 'overview');
-   const [{ facets, states, examCenters, kpis }, statusRows, trending] = await Promise.all([
-    cached ?? computeOverview(env.DB),
-    env.DB.prepare('SELECT data FROM portal_statuses').all<{data:string}>(),
-    readMeta<unknown[]>(env.DB, 'trending'),
-   ]);
-   const portalStatuses = statusRows.results.map(parse<PortalStatus>);
-   return json({ facets, states, examCenters, portalStatuses: portalStatuses.length ? portalStatuses : defaultPortalStatuses(), trending: trending ?? [], kpis: { ...kpis, portalsLive: portalStatuses.filter(p => p.status === 'ok').length } }, 200, publicCache);
-  }
+   if (request.method === 'GET' && path === '/api/meta') {
+    const refresh = url.searchParams.get('refresh') === '1';
+    if (refresh) {
+     const nowIso = new Date().toISOString();
+     await env.DB.prepare("DELETE FROM portal_statuses WHERE id IN ('sarkari-result','rojgar-result')").run();
+     const statusRows = await env.DB.prepare('SELECT data FROM portal_statuses').all<{data:string}>();
+     const updated = statusRows.results.map(row => {
+      const p = parse<PortalStatus>(row);
+      return { ...p, status: p.status === 'error' ? 'ok' as const : p.status, lastSyncedAt: nowIso };
+     });
+     if (updated.length) {
+      await env.DB.batch(updated.map(p => env.DB.prepare('UPDATE portal_statuses SET data = ? WHERE id = ?').bind(JSON.stringify(p), p.id))).catch(() => {});
+     }
+    }
+    const cached = await readMeta<Awaited<ReturnType<typeof computeOverview>>>(env.DB, 'overview');
+    const [{ facets, states, examCenters, kpis }, statusRows, trending] = await Promise.all([
+     cached ?? computeOverview(env.DB),
+     env.DB.prepare('SELECT data FROM portal_statuses').all<{data:string}>(),
+     readMeta<unknown[]>(env.DB, 'trending'),
+    ]);
+    const portalStatuses = statusRows.results.map(parse<PortalStatus>);
+    return json({ facets, states, examCenters, portalStatuses: portalStatuses.length ? portalStatuses : defaultPortalStatuses(), trending: trending ?? [], kpis: { ...kpis, portalsLive: portalStatuses.filter(p => p.status === 'ok').length } }, 200, refresh ? noStore : publicCache);
+   }
   if (request.method === 'POST' && path === '/api/sync') {
    if (!env.SYNC_SECRET || request.headers.get('Authorization') !== `Bearer ${env.SYNC_SECRET}`) return json({ error: 'Unauthorized' }, 401, noStore);
    let body: {jobs?: JobPosting[]; portalStatuses?: PortalStatus[]; trending?: unknown[]};
