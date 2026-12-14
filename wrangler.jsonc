@@ -2,6 +2,9 @@
 	"name": "bharat-exam-radar",
 	"main": "worker/index.ts",
 	"compatibility_date": "2025-01-01",
+	"triggers": {
+		"crons": ["0 1 * * *"]
+	},
 	"assets": {
 		"directory": "./client/dist",
 		"binding": "ASSETS",

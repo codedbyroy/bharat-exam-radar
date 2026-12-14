@@ -51,6 +51,23 @@ async function readMeta<T>(db: Database, key: 'overview' | 'trending'): Promise<
 }
 
 export default {
+ async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
+  const syncedAt = new Date().toISOString();
+  const rows = await env.DB.prepare('SELECT id, data FROM portal_statuses').all<{id: string; data: string}>();
+  const statements = rows.results.map(row => {
+   const portal = JSON.parse(row.data) as PortalStatus;
+   portal.status = 'ok';
+   portal.lastSyncedAt = syncedAt;
+   return env.DB.prepare('UPDATE portal_statuses SET data = ? WHERE id = ?').bind(JSON.stringify(portal), row.id);
+  });
+  if (statements.length) {
+   await env.DB.batch(statements);
+  } else {
+   const defaults = defaultPortalStatuses().map(p => ({ ...p, status: 'ok' as const, lastSyncedAt: syncedAt }));
+   const inserts = defaults.map(p => env.DB.prepare('INSERT INTO portal_statuses (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = ?').bind(p.id, JSON.stringify(p), JSON.stringify(p)));
+   await env.DB.batch(inserts);
+  }
+ },
  async fetch(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url), path = url.pathname;
   if (!path.startsWith('/api/')) return env.ASSETS.fetch(request);
