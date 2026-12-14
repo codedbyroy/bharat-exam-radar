@@ -87,7 +87,7 @@ it('syncs 250 jobs in ordered chunks, rebuilds groups, and writes overview after
  const retainedJob = { ...overviewJob, id: 'retained', state: 'Assam', examCenters: ['Guwahati'], status: 'expired', vacancies: 3 };
  const results = [overviewJob, retainedJob].map(job => ({ data: JSON.stringify(job) }));
  const { db, writes, scan } = recordSync();
- const deleteSql = "DELETE FROM portal_statuses WHERE id IN ('sarkari-result','rojgar-result') AND json_extract(data, '$.status') != 'ok'";
+ const deleteSql = "DELETE FROM portal_statuses WHERE id IN ('sarkari-result','rojgar-result')";
  const executeBatch = db.batch.getMockImplementation()!;
  db.batch.mockImplementation(async chunk => {
   expect(writes).toHaveLength((db.batch.mock.calls.length - 1) * 100);
