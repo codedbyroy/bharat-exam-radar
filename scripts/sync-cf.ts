@@ -56,11 +56,31 @@ const trendingFailed = result.portals.find(status => status.id === 'free-job-ale
 const trending = trendingFailed
   ? (Array.isArray(previous.trending) ? previous.trending : undefined)
   : result.trending;
-const response = await fetch(new URL('/api/sync', endpoint), {
-  method: 'POST',
-  signal: AbortSignal.timeout(30000),
-  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-  body: JSON.stringify({ jobs, portalStatuses, trending }),
-});
-if (!response.ok) throw new Error(`Worker sync failed: ${response.status} ${await response.text()}`);
-console.log('Worker sync complete:', await response.text());
+const CHUNK_SIZE = 500;
+if (jobs.length === 0) {
+  const response = await fetch(new URL('/api/sync', endpoint), {
+    method: 'POST',
+    signal: AbortSignal.timeout(30000),
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+    body: JSON.stringify({ jobs: [], portalStatuses, trending }),
+  });
+  if (!response.ok) throw new Error(`Worker sync failed: ${response.status} ${await response.text()}`);
+  console.log('Worker sync complete:', await response.text());
+} else {
+  for (let i = 0; i < jobs.length; i += CHUNK_SIZE) {
+    const chunk = jobs.slice(i, i + CHUNK_SIZE);
+    const isLast = i + CHUNK_SIZE >= jobs.length;
+    const response = await fetch(new URL('/api/sync', endpoint), {
+      method: 'POST',
+      signal: AbortSignal.timeout(60000),
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({
+        jobs: chunk,
+        portalStatuses: isLast ? portalStatuses : [],
+        trending: isLast ? trending : undefined,
+      }),
+    });
+    if (!response.ok) throw new Error(`Worker sync failed at chunk ${i}: ${response.status} ${await response.text()}`);
+  }
+  console.log('Worker sync complete:', jobs.length, 'jobs synchronized successfully in chunks.');
+}
